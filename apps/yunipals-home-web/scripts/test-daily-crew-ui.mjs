@@ -76,7 +76,7 @@ const cards = [
 const modules = {
   "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
-  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={query}><DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/></QueryClientProvider></MemoryRouter>);`
+  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={query}>{location.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>}</QueryClientProvider></MemoryRouter>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "crew-ui-"));
 const server = await createServer({
@@ -111,7 +111,7 @@ const server = await createServer({
       },
       configureServer(vite) {
         vite.middlewares.use(async (req, res, next) => {
-          if (req.url !== "/__crew") return next();
+          if (!["/__crew", "/__crew-detail"].includes(req.url)) return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
             await vite.transformIndexHtml(
@@ -142,7 +142,17 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let drawQuotes = 0;
-  await page.route("**/fixture/v1/evolution/**", (route) => {
+  let crewFailure = false;
+  let crewGate;
+  await page.route("**/fixture/v1/evolution/**", async (route) => {
+    if (route.request().url().endsWith("/crew")) {
+      await crewGate;
+      if (crewFailure)
+        return route.fulfill({
+          status: 503,
+          json: { error: "Fixture outage" }
+        });
+    }
     if (route.request().url().includes("/crew/quote")) {
       drawQuotes++;
       return route.fulfill({
@@ -269,6 +279,131 @@ try {
     value: "125"
   });
   assert.equal(await page.evaluate(() => window.__rpcReads ?? 0), 0);
+  rules = { ...rules, day, ready: true, requestId: "10" };
+  let releaseCrew;
+  crewGate = new Promise((resolve) => {
+    releaseCrew = resolve;
+  });
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew-detail`
+  );
+  const detailLink = page.getByRole("link", {
+    name: "Build today's crew",
+    exact: true
+  });
+  const disabledAction = page.getByRole("button", {
+    name: "Build today's crew",
+    exact: true
+  });
+  await disabledAction.waitFor();
+  assert.equal(await disabledAction.isDisabled(), true);
+  releaseCrew();
+  await detailLink.waitFor();
+  assert.equal(await detailLink.getAttribute("href"), "/adventures#daily-crew");
+  assert.equal(await page.getByRole("listitem").count(), 3);
+  const showCard = async (value, props = {}) =>
+    page.evaluate(
+      ({ value, props }) =>
+        window.__detail({
+          card: value,
+          owned: true,
+          open: true,
+          busy: false,
+          ...props
+        }),
+      { value, props }
+    );
+  for (const [slot, value] of cards.slice(0, 3).entries()) {
+    await showCard(value);
+    await page
+      .getByRole("listitem")
+      .nth(slot)
+      .getByText("Matches this Yunipal", { exact: true })
+      .waitFor();
+    await detailLink.waitFor();
+  }
+  await page
+    .getByText(/This Yunipal meets the born-today requirement/)
+    .waitFor();
+  // Fusions match any source, as in the crew builder; a newborn is a crew-wide requirement.
+  await showCard({
+    ...cards[0],
+    level: 1,
+    sources: [card(8, 2, 1, 2).sources[0], cards[0].sources[0]]
+  });
+  await page
+    .getByRole("listitem")
+    .first()
+    .getByText("Matches this Yunipal", { exact: true })
+    .waitFor();
+  await detailLink.waitFor();
+  for (const [value, props, reason] of [
+    [card(7, 2, 1, 2), {}, /does not match any/],
+    [{ ...cards[0], graded: true }, {}, /Graded monsters/],
+    [{ ...cards[0], nextAdventureAt: rules.timestamp + 3600 }, {}, /cooldown/],
+    ...[
+      "pendingAdventure",
+      "pendingEvolution",
+      "pendingGrade",
+      "reservedBy"
+    ].map((key) => [
+      { ...cards[0], [key]: key === "reservedBy" ? owner : "99" },
+      {},
+      /pending action or is locked/
+    ]),
+    [{ ...cards[0], transferLocked: true }, {}, /pending action or is locked/],
+    [cards[0], { owned: false }, /owning wallet/],
+    [cards[0], { open: false }, /currently paused/],
+    [cards[0], { busy: true }, /Finish the current action/]
+  ]) {
+    await showCard(value, props);
+    await page.getByRole("status").filter({ hasText: reason }).waitFor();
+    assert.equal(await disabledAction.isDisabled(), true);
+    assert.equal(await detailLink.count(), 0);
+  }
+  await showCard(cards[0]);
+  await detailLink.waitFor();
+  for (const state of [
+    { ready: false },
+    { enabled: false },
+    { day: day - 1 }
+  ]) {
+    const saved = rules;
+    rules = { ...rules, ...state };
+    await page.evaluate(() => window.__refresh());
+    await disabledAction.waitFor();
+    assert.equal(await disabledAction.isDisabled(), true);
+    assert.equal(await page.getByRole("listitem").count(), 0);
+    rules = saved;
+    await page.evaluate(() => window.__refresh());
+    await detailLink.waitFor();
+  }
+  crewFailure = true;
+  await page.evaluate(() => window.__refresh());
+  await page.getByRole("alert").waitFor();
+  assert.equal(await disabledAction.isDisabled(), true);
+  crewFailure = false;
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await detailLink.waitFor();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-detail-desktop.png",
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-detail-mobile.png",
+    fullPage: true
+  });
+  assert.equal(await page.evaluate(() => window.__rpcReads ?? 0), 0);
+  console.log(
+    "PASS detail requirements: each slot, fused sources, newborn guidance, nonmatches, cooldown/locks/grades, ownership, paused/busy states, unavailable/unrevealed/stale rules, retry, desktop/mobile"
+  );
   assert.deepEqual(errors, []);
   console.log(
     "PASS real crew selection: wrong traits, newborn requirement, selected survivor, midnight rollover, desktop/mobile, API draw review, no browser contract reads or page errors"

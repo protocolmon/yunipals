@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { formatEther, type Address } from "viem";
-import { z } from "zod";
 import { adventureAbi } from "@protopals/yunipals-market-core/evolutionAbi";
 import {
   crewEligibility,
@@ -12,12 +11,12 @@ import {
 } from "@protopals/yunipals-market-core/serums";
 
 import { environment } from "@/environment";
+import { fetchDailyCrewDrawQuote, type AdventureCard } from "@/lib/evolution";
 import {
-  evolutionRequest,
-  fetchDailyCrewDrawQuote,
-  type AdventureCard
-} from "@/lib/evolution";
-import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
+  crewCardUnavailable,
+  dailyCrewLabels,
+  fetchDailyCrew
+} from "@/lib/dailyCrew";
 import { cn } from "@/lib/utils";
 import {
   AdventureCardTile,
@@ -25,15 +24,6 @@ import {
   adventureButton
 } from "./AdventureCards";
 
-const dailySchema = z.object({
-  enabled: z.boolean(),
-  day: z.number().int().positive(),
-  timestamp: z.number().int(),
-  requestId: z.string().regex(/^\d+$/),
-  ready: z.boolean(),
-  color: z.number().int().min(0).max(6),
-  monsterType: z.number().int().min(0).max(11)
-});
 export function DailyCrewBuilder({
   onReview,
   busy
@@ -59,8 +49,7 @@ export function DailyCrewBuilder({
   const [preparing, setPreparing] = useState(false);
   const daily = useQuery({
     queryKey: ["evolution", "daily-crew"],
-    queryFn: async ({ signal }) =>
-      dailySchema.parse(await evolutionRequest("/crew", signal)),
+    queryFn: ({ signal }) => fetchDailyCrew(signal),
     refetchInterval: 15000
   });
   const rules = daily.data;
@@ -80,11 +69,7 @@ export function DailyCrewBuilder({
       ? price.data
       : undefined;
   const labels = rules
-    ? [
-        `${tcgColors[rules.color - 1] ?? "Today's color"} monster`,
-        "Diamond-horn monster",
-        tcgSpecies[rules.monsterType - 1] ?? "Today's species"
-      ]
+    ? dailyCrewLabels(rules)
     : ["Today's color", "Diamond horn", "Today's species"];
   const cards = crew.filter((card): card is AdventureCard => card !== null);
   const eligibility = rules
@@ -148,15 +133,9 @@ export function DailyCrewBuilder({
   function choose(card: AdventureCard) {
     if (!rules) return;
     setError(null);
-    if (
-      card.graded ||
-      card.reservedBy ||
-      card.pendingGrade ||
-      card.nextAdventureAt > rules.timestamp
-    ) {
-      setError(
-        "Choose an ungraded monster without a pending action or cooldown."
-      );
+    const unavailable = crewCardUnavailable(card, rules.timestamp);
+    if (unavailable) {
+      setError(unavailable);
       return;
     }
     if (!crewSlotMatches(card, slot, rules)) {
