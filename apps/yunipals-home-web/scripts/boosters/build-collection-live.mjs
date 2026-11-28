@@ -231,6 +231,9 @@ const assets = [
         "images/card-effects/prismane-cursebreaker-cutout.svg",
         "images/portals/dragon-before.webp",
         "images/portals/dragon-after.webp",
+        "images/monster-actions/adventures-v1.webp",
+        "images/monster-actions/grading-v1.webp",
+        "images/monster-actions/history-v1.webp",
         ...[
           "01-holy-voidheart-avatar",
           "02-aggressive-bloom-fangs",
