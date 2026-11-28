@@ -27,13 +27,19 @@ import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {environment} from '/src/environment';
 import {BoosterArtwork} from '/src/pages/boosters/BoosterCollection';
+import {MonsterActionCards} from '/src/pages/boosters/MonsterActionCards';
+import {useBoosterArtwork} from '/src/hooks/useBoosterArtwork';
 import '/src/globals.css';
 environment.portalsEnabled=true;environment.portalGrading='0x1111111111111111111111111111111111111111';
 const q=new QueryClient({defaultOptions:{queries:{retryDelay:10}}});
 window.refresh=()=>q.invalidateQueries();
+function HistoryActions(){
+ const artwork=useBoosterArtwork(location.origin+'/original.json',{collection:'0x2222222222222222222222222222222222222222',tokenId:'1'});
+ return <MonsterActionCards tokenId="1" canAdventure={false} canGrade={false} hasHistory={artwork.hasHistory}/>;
+}
 createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
 <div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{['1','2'].map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
-</QueryClientProvider></MemoryRouter>);
+<HistoryActions/></QueryClientProvider></MemoryRouter>);
 `
 };
 const server = await createServer({
@@ -102,7 +108,8 @@ try {
   let originalFail = false,
     statusFail = true,
     gradedFail = false,
-    gradedVersion = "2";
+    gradedVersion = "2",
+    historyCount;
   let releaseOriginal;
   const originalGate = new Promise((resolve) => {
     releaseOriginal = resolve;
@@ -115,7 +122,10 @@ try {
     name,
     image,
     attributes: [],
-    yunipals: { status: "ready", ...(version ? { version } : {}) }
+    yunipals: {
+      status: "ready",
+      ...(version ? { version, historyCount } : {})
+    }
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -161,6 +171,11 @@ try {
   await page.goto(origin);
   const loaders = page.locator(".card-artwork-loader");
   await loaders.first().waitFor();
+  const historyLink = page.getByRole("link", { name: /View card history/ });
+  const actionSection = page.getByRole("region", {
+    name: "Explore this Yunipal"
+  });
+  assert.equal(await actionSection.count(), 0);
   assert.notEqual(
     await page
       .locator(".card-artwork-loader-face")
@@ -209,7 +224,9 @@ try {
   statusFail = false;
   await page.evaluate(() => window.refresh());
   await page.waitForFunction(() =>
-    document.querySelector('img[alt="Yunipal #1"]')?.src.endsWith("/graded.svg")
+    [...document.querySelectorAll('img[alt^="Yunipal #"]')].every((img) =>
+      img.src.endsWith("/graded.svg")
+    )
   );
   assert.equal(
     await page.getByText("Original artwork", { exact: true }).count(),
@@ -218,6 +235,7 @@ try {
   console.log(
     "PASS recovery replaces labelled original with current graded artwork"
   );
+  await historyLink.waitFor();
   statusFail = true;
   gradedFail = true;
   originalFail = true;
@@ -237,15 +255,16 @@ try {
   console.log(
     "PASS cached graded artwork survives background refresh failures"
   );
+  assert.equal(await historyLink.count(), 1);
   statusFail = false;
   gradedFail = false;
   originalFail = false;
   gradedVersion = "0";
   await page.evaluate(() => window.refresh());
   await page.waitForFunction(() =>
-    document
-      .querySelector('img[alt="Yunipal #1"]')
-      ?.src.endsWith("/original.svg")
+    [...document.querySelectorAll('img[alt^="Yunipal #"]')].every((img) =>
+      img.src.endsWith("/original.svg")
+    )
   );
   assert.equal(
     await page.getByText("Original artwork", { exact: true }).count(),
@@ -253,6 +272,19 @@ try {
   );
   console.log(
     "PASS ungraded cards retain their original artwork without a fallback notice"
+  );
+  await actionSection.waitFor({ state: "detached" });
+  historyCount = "1";
+  await page.evaluate(() => window.refresh());
+  await historyLink.waitFor();
+  historyCount = "0";
+  await page.evaluate(() => window.refresh());
+  await actionSection.waitFor({ state: "detached" });
+  gradedVersion = "1";
+  await page.evaluate(() => window.refresh());
+  await historyLink.waitFor();
+  console.log(
+    "PASS history cards require grading history or changed artwork; empty sections stay hidden"
   );
   assert.deepEqual(errors, []);
 } finally {

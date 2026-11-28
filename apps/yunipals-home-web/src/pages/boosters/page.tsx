@@ -202,6 +202,7 @@ export function BoosterMonsterPage() {
           tokenId={monster.tokenId}
           canAdventure={!monster.burned && environment.evolutionEnabled}
           canGrade={!monster.burned && artwork.canGrade}
+          hasHistory={artwork.hasHistory}
         />
       )}
     </main>

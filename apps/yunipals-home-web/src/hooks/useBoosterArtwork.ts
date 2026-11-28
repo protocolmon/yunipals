@@ -46,7 +46,11 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
       const artwork = await fetchMonsterArtwork(source, signal);
       // Preserve original foil layers before the first grade.
       return artwork.portalVersion === "0"
-        ? fetchMonsterArtwork(uri!, signal)
+        ? {
+            ...(await fetchMonsterArtwork(uri!, signal)),
+            portalVersion: artwork.portalVersion,
+            completedGrade: artwork.completedGrade
+          }
         : artwork;
     },
     enabled: Boolean(portalCard),
@@ -71,6 +75,10 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
         (!status.data || status.error || portalCard)
     ),
     portalCard,
+    hasHistory: Boolean(
+      portalCard &&
+        (query.data?.completedGrade || Number(query.data?.portalVersion) > 0)
+    ),
     canGrade: Boolean(
       portalCard &&
         query.data &&
