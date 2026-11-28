@@ -39,6 +39,7 @@ import {
   adventureButton
 } from "./AdventureCards";
 import { DailyCrewBuilder } from "./DailyCrewBuilder";
+import { AdventureCrewRequirements } from "./AdventureCrewRequirements";
 import { SerumArtwork, SerumCatalogue } from "./SerumArtwork";
 
 export function AdventurePage() {
@@ -391,12 +392,17 @@ export function AdventurePage() {
                       {Math.floor(cooldown % 60)}s
                     </p>
                   )}
-                  <Link
-                    className={cn(adventureButton, "mt-4 inline-flex")}
-                    to="/adventures#daily-crew"
-                  >
-                    Build today's crew
-                  </Link>
+                  <AdventureCrewRequirements
+                    card={card}
+                    owned={owned}
+                    open={
+                      adventurePause.isError ||
+                      adventurePause.data === undefined
+                        ? undefined
+                        : !adventurePause.data
+                    }
+                    busy={Boolean(actions.phase)}
+                  />
                   {card.localDoses === 11 && (
                     <p className="mt-2 text-sm">
                       All 11 local doses are used. You can still explore, but

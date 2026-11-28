@@ -7,12 +7,14 @@ type MonsterActionCardsProps = {
   tokenId: string;
   canAdventure: boolean;
   canGrade: boolean;
+  hasHistory: boolean;
 };
 
 export function MonsterActionCards({
   tokenId,
   canAdventure,
-  canGrade
+  canGrade,
+  hasHistory
 }: MonsterActionCardsProps) {
   const cards = [
     {
@@ -35,7 +37,7 @@ export function MonsterActionCards({
       alt: "A delighted purple Yunifairy flies toward the rainbow portal."
     },
     {
-      visible: true,
+      visible: hasHistory,
       title: "Artwork & grading history",
       description: "Look back through this card’s artwork and grading journey.",
       action: "View card history",
@@ -44,6 +46,8 @@ export function MonsterActionCards({
       alt: "A scrapbook captures blue and red Yuniturtles laughing and waving."
     }
   ].filter((card) => card.visible);
+
+  if (cards.length === 0) return null;
 
   return (
     <section
