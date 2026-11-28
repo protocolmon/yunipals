@@ -26,6 +26,37 @@ export function dailyCrewLabels(rules: DailyCrewRequirements) {
   ];
 }
 
+// Approved collection portraits illustrate traits, not live crew selections.
+const speciesPortraits = [
+  "yuniair-black",
+  "yunidonkey-red",
+  "yunibranch-green",
+  "yunidragon-blue",
+  "yunicursed-red",
+  "yunikles-green",
+  "yuniturtle-blue",
+  "yuniaqua-purple",
+  "yunichick-yellow",
+  "yunisheep-yellow",
+  "yunifairy-purple"
+];
+const colorPortraits = [
+  "yunichick-yellow",
+  "yunibranch-green",
+  "yunidragon-blue",
+  "yunicursed-red",
+  "yunifairy-purple",
+  "yuniair-black"
+];
+
+export function dailyCrewImages(rules: DailyCrewRequirements) {
+  return [
+    colorPortraits[rules.color - 1],
+    "yunikles-green", // This collection reference has a Diamond horn.
+    speciesPortraits[rules.monsterType - 1]
+  ].map((name) => (name ? `/images/adventure-crew/${name}.webp` : undefined));
+}
+
 export function crewCardUnavailable(card: AdventureCard, timestamp: number) {
   if (card.graded) return "Graded monsters cannot join an adventure.";
   if (

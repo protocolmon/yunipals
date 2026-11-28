@@ -232,6 +232,18 @@ const assets = [
         "images/portals/dragon-before.webp",
         "images/portals/dragon-after.webp",
         "images/monster-actions/adventures-v1.webp",
+        "images/adventure-crew/yuniair-black.webp",
+        "images/adventure-crew/yuniaqua-purple.webp",
+        "images/adventure-crew/yunibranch-green.webp",
+        "images/adventure-crew/yunichick-yellow.webp",
+        "images/adventure-crew/yunicursed-red.webp",
+        "images/adventure-crew/yunidonkey-red.webp",
+        "images/adventure-crew/yunidragon-blue.webp",
+        "images/adventure-crew/yunifairy-purple.webp",
+        "images/adventure-crew/yunikles-green.webp",
+        "images/adventure-crew/yunisheep-yellow.webp",
+        "images/adventure-crew/yuniturtle-blue.webp",
+
         "images/monster-actions/grading-v1.webp",
         "images/monster-actions/history-v1.webp",
         ...[

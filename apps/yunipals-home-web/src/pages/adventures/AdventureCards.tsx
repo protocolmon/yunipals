@@ -118,11 +118,10 @@ export function AdventureWallet({
 }
 export function SerumHistory({ history }: { history: DoseHistory }) {
   return (
-    <div className="space-y-3 rounded-2xl border border-line p-4">
+    <div className="space-y-3">
       <p className="font-semibold">
-        {history.level ? evolutionKind(history.level) : "Source"} #
-        {history.tokenId} · {history.doses.length}/11 local doses ·{" "}
-        {cardFinishes[history.finish]} finish
+        Yunipal #{history.tokenId} · {history.doses.length} of 11 serums used
+        {history.finish > 0 && ` · ${cardFinishes[history.finish]} finish`}
       </p>
       {history.doses.length ? (
         <ol
@@ -147,12 +146,15 @@ export function SerumHistory({ history }: { history: DoseHistory }) {
           })}
         </ol>
       ) : (
-        <p className="text-sm text-muted">No local doses applied.</p>
+        <p className="text-sm text-muted">
+          No serums used yet. Each one will leave its own mark on this
+          companion’s look and story.
+        </p>
       )}
       {history.parents.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold">
-            Inherited effects from both parents
+            Stories carried over from their companions
           </summary>
           <div className="mt-3 space-y-3">
             {history.parents.map((p) => (
