@@ -26,35 +26,15 @@ export function dailyCrewLabels(rules: DailyCrewRequirements) {
   ];
 }
 
-// Approved collection portraits illustrate traits, not live crew selections.
-const speciesPortraits = [
-  "yuniair-black",
-  "yunidonkey-red",
-  "yunibranch-green",
-  "yunidragon-blue",
-  "yunicursed-red",
-  "yunikles-green",
-  "yuniturtle-blue",
-  "yuniaqua-purple",
-  "yunichick-yellow",
-  "yunisheep-yellow",
-  "yunifairy-purple"
-];
-const colorPortraits = [
-  "yunichick-yellow",
-  "yunibranch-green",
-  "yunidragon-blue",
-  "yunicursed-red",
-  "yunifairy-purple",
-  "yuniair-black"
-];
-
+// Generated trait emblems describe requirements without suggesting sample NFTs.
 export function dailyCrewImages(rules: DailyCrewRequirements) {
+  const color = tcgColors[rules.color - 1]?.toLowerCase();
+  const species = tcgSpecies[rules.monsterType - 1]?.toLowerCase();
   return [
-    colorPortraits[rules.color - 1],
-    "yunikles-green", // This collection reference has a Diamond horn.
-    speciesPortraits[rules.monsterType - 1]
-  ].map((name) => (name ? `/images/adventure-crew/${name}.webp` : undefined));
+    color ? `/images/adventure-traits/color-${color}-v1.webp` : undefined,
+    "/images/adventure-traits/horn-diamond-v1.webp",
+    species ? `/images/adventure-traits/species-${species}-v1.webp` : undefined
+  ];
 }
 
 export function crewCardUnavailable(card: AdventureCard, timestamp: number) {

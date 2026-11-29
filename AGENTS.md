@@ -82,6 +82,8 @@ Networking & State Libraries
 - Centralize environment-derived values in `src/environment.ts`; for Vite, envs must be prefixed with `VITE_` to be injected.
 
 Visual Storytelling
+- Use the Codex image-generation skill and built-in image generator for all new or revised illustrative images. Before generating, research the best-fitting actual Yunipals references on yunipals.com, inspect them, and supply them as inspiration images so the artwork stays recognizable as Yunipals. Record the reference sources and final prompts with the artwork.
+- References guide identity, signature traits and materials; they do not require copying the original pose or expression. Use varied, expressive Yunipals when characters appear. For trait requirements, illustrate the relevant trait itself rather than showing an arbitrary sample monster. Keep actual NFT artwork sourced from its collection metadata.
 - Make every customer-facing page feel like Yunipals: use relevant artwork, character images, cards, or illustrated scenes as a core part of the design, including empty and pre-launch states. Avoid text-only feature pages and walls of dashboard panels.
 - Lead with an inviting visual and a clear action; keep long rules and technical explanations secondary or progressively disclosed.
 - Prefer actual Yunipals collection artwork and approved transformation examples. Clearly label examples and previews so they cannot be mistaken for live NFTs, grades, balances, or active portals.
