@@ -30,6 +30,7 @@ import {
   evolutionRequest,
   presencePreviews
 } from "@/lib/evolution";
+import { DataTable } from "@/components/ui/table";
 import { DialogSurface } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
@@ -478,19 +479,20 @@ export function AdventurePage() {
                       : {card.effectiveSequence}. Tier range: {odds!.min}–
                       {odds!.max}. Adventures do not raise your tier.
                     </p>
-                    <dl className="mt-3 grid grid-cols-2 gap-1">
-                      {["Nothing found", ...serumRarities].map((label, i) => (
-                        <div key={label} className="flex justify-between gap-3">
-                          <dt>{label}</dt>
-                          <dd>
-                            {(odds!.weights[i] / 10000).toFixed(
-                              i === 6 ? 3 : 2
-                            )}
-                            %
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
+                    <DataTable
+                      className="mt-3"
+                      caption={`Tier ${odds!.tier} serum odds`}
+                      headers={["Outcome", "Chance"]}
+                      rows={["Nothing found", ...serumRarities].map(
+                        (label, i) => ({
+                          key: label,
+                          label,
+                          values: [
+                            `${(odds!.weights[i] / 10000).toFixed(i === 6 ? 3 : 2)}%`
+                          ]
+                        })
+                      )}
+                    />
                   </details>
                 </div>
               </section>
@@ -841,15 +843,19 @@ export function AdventurePage() {
                     fusion completes.
                   </p>
                 )}
-                <p className="mt-3">
-                  Presence:{" "}
-                  {fusionPresenceOdds(
+                <DataTable
+                  className="mt-3"
+                  caption="Fusion Presence odds"
+                  headers={["Presence", "Chance"]}
+                  rows={fusionPresenceOdds(
                     actions.review.quote.cards[0].presence,
                     actions.review.quote.cards[1].presence
-                  )
-                    .map((p) => `${serumPresences[p.presence]} ${p.percent}%`)
-                    .join(" or ")}
-                </p>
+                  ).map(({ presence, percent }) => ({
+                    key: String(presence),
+                    label: serumPresences[presence],
+                    values: [`${percent}%`]
+                  }))}
+                />
               </>
             )}
             {actions.review.quote.kind === "serum" && (
@@ -864,14 +870,31 @@ export function AdventurePage() {
                 . Earlier physical effects remain.
               </p>
             )}
-            {actions.review.quote.kind !== "adventure" && (
-              <p className="mt-4 text-sm">
-                {actions.review.quote.kind === "fusion" ||
-                actions.review.quote.cards[0].finish === 0
-                  ? "New finish: Normal 70% · Golden 25% · Black 5%. This result stays through later serums and grading. Retrying generation never rerolls it."
-                  : `Finish stays ${cardFinishes[actions.review.quote.cards[0].finish]}; no new finish roll.`}
-              </p>
-            )}
+            {actions.review.quote.kind !== "adventure" &&
+              (actions.review.quote.kind === "fusion" ||
+              actions.review.quote.cards[0].finish === 0 ? (
+                <div className="mt-4">
+                  <DataTable
+                    caption="New finish odds"
+                    headers={["New finish", "Chance"]}
+                    rows={finishOdds.map(({ finish, percent }) => ({
+                      key: String(finish),
+                      label: cardFinishes[finish],
+                      values: [`${percent}%`]
+                    }))}
+                  />
+                  <p className="mt-3 text-sm">
+                    This result stays through later serums and grading. Retrying
+                    generation never rerolls it.
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-4 text-sm">
+                  Finish stays{" "}
+                  {cardFinishes[actions.review.quote.cards[0].finish]}; no new
+                  finish roll.
+                </p>
+              ))}
             <p className="mt-4 font-semibold">
               {actions.review.quote.fee === "0"
                 ? actions.review.quote.kind !== "adventure"

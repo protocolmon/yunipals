@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+import { DataTable } from "@/components/ui/table";
 import { useArenaDeployment, useArenaRequest } from "@/lib/arenaDeployment";
 import { ArenaArtwork } from "../ArenaArtwork";
 import { ArenaLoading } from "./ArenaFeedback";
@@ -186,20 +187,20 @@ export function ArenaRulesPage() {
             <p className="text-sm font-semibold text-ink">
               Entry: {deployment.entry} USDC per fighter on Base
             </p>
-            <dl className="mt-4 grid gap-4 border-t border-grape/10 pt-4 sm:grid-cols-3">
-              {[
+            <DataTable
+              className="mt-4"
+              caption="Full tournament payouts"
+              headers={["Recipient", "Payout (USDC)"]}
+              rows={[
                 { label: "Champion", value: deployment.champion },
                 { label: "Island host", value: isAnime ? "0.20" : "0.40" },
                 { label: "Operations", value: isAnime ? "0.60" : "1.60" }
-              ].map(({ label, value }) => (
-                <div key={label}>
-                  <dt className="text-xs">{label}</dt>
-                  <dd className="mt-1 text-lg font-bold text-ink">
-                    {value} <span className="text-xs font-medium">USDC</span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
+              ].map(({ label, value }) => ({
+                key: label,
+                label,
+                values: [value]
+              }))}
+            />
             <p className="mt-4 text-xs">Payouts shown for a full tournament.</p>
           </div>
           <p>
