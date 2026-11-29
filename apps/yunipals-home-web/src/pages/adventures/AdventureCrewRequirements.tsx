@@ -165,7 +165,7 @@ export function AdventureCrewRequirements({
       ) : (
         <Link
           className={cn(adventureButton, "mt-4 inline-flex")}
-          to="/adventures#daily-crew"
+          to={`/adventures?crewCard=${card.tokenId}#daily-crew`}
         >
           Build today's crew
         </Link>

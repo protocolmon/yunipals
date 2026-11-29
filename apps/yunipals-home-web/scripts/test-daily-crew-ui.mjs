@@ -76,7 +76,7 @@ const cards = [
 const modules = {
   "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
-  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={query}>{location.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>}</QueryClientProvider></MemoryRouter>);`
+  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}function App(){const route=useLocation();return route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "crew-ui-"));
 const server = await createServer({
@@ -111,7 +111,8 @@ const server = await createServer({
       },
       configureServer(vite) {
         vite.middlewares.use(async (req, res, next) => {
-          if (!["/__crew", "/__crew-detail"].includes(req.url)) return next();
+          if (!["/__crew", "/__crew-detail"].includes(req.url.split("?")[0]))
+            return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
             await vite.transformIndexHtml(
@@ -144,6 +145,8 @@ try {
   let drawQuotes = 0;
   let crewFailure = false;
   let crewGate;
+  let linkedCardOverride;
+  let cardGate;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
     if (route.request().url().endsWith("/crew")) {
       await crewGate;
@@ -165,6 +168,20 @@ try {
             Math.floor(Date.now() / 1000) + 300,
             (day + 1) * 86400 - 1
           )
+        }
+      });
+    }
+    const linkedId = new URL(route.request().url()).pathname.match(
+      /\/cards\/(\d+)$/
+    )?.[1];
+    if (linkedId) {
+      await cardGate;
+      return route.fulfill({
+        json: {
+          card:
+            linkedCardOverride ??
+            cards.find((card) => card.tokenId === linkedId),
+          timestamp: rules.timestamp
         }
       });
     }
@@ -299,7 +316,10 @@ try {
   assert.equal(await disabledAction.isDisabled(), true);
   releaseCrew();
   await detailLink.waitFor();
-  assert.equal(await detailLink.getAttribute("href"), "/adventures#daily-crew");
+  assert.equal(
+    await detailLink.getAttribute("href"),
+    "/adventures?crewCard=1#daily-crew"
+  );
   assert.equal(await page.getByRole("listitem").count(), 3);
   // Every daily trait must decode and be included in the curated deployment.
   const assetManifest = await readFile(
@@ -454,6 +474,99 @@ try {
   assert.equal(await page.evaluate(() => window.__rpcReads ?? 0), 0);
   console.log(
     "PASS detail requirements: each slot, fused sources, newborn guidance, nonmatches, cooldown/locks/grades, ownership, paused/busy states, unavailable/unrevealed/stale rules, retry, desktop/mobile"
+  );
+  // Exercise the actual detail CTA through the router into the real builder.
+  let releaseCard;
+  cardGate = new Promise((resolve) => {
+    releaseCard = resolve;
+  });
+  await detailLink.click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Loading your selected Yunipal" })
+    .waitFor();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  releaseCard();
+  const slots = page.locator("#daily-crew > div.grid > div");
+  await slots.nth(0).getByRole("radio").waitFor();
+  assert.equal(await slots.nth(0).getByRole("radio").isChecked(), true);
+  assert.equal(
+    await slots.nth(1).getByRole("button").getAttribute("aria-pressed"),
+    "true"
+  );
+  // A refresh of daily data must not replace a deliberate survivor choice.
+  await choose(2);
+  await slots.nth(1).getByRole("radio").check();
+  await page.evaluate(() => window.__refresh());
+  assert.equal(await slots.nth(1).getByRole("radio").isChecked(), true);
+  // A direct link (or reload) works for every slot, independently of wallet pagination.
+  for (const [index, value] of cards.slice(0, 3).entries()) {
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=${value.tokenId}`
+    );
+    await slots.nth(index).getByRole("radio").waitFor();
+    assert.equal(await page.getByRole("radio").count(), 1);
+    assert.equal(await slots.nth(index).getByRole("radio").isChecked(), true);
+  }
+  // The selected blue card is fetched directly even when absent from the wallet page.
+  rules = { ...rules, color: 3 };
+  linkedCardOverride = card(504, 3, 2, 3);
+  linkedCardOverride.sources[0].sequence = 0;
+  linkedCardOverride.effectiveSequence = 0;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=504`
+  );
+  await slots.nth(0).getByRole("radio").waitFor();
+  await slots.nth(0).getByText("#504 · Sequence 0", { exact: true }).waitFor();
+  assert.equal(await slots.nth(0).getByRole("radio").isChecked(), true);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-prefilled-desktop.png",
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-prefilled-mobile.png",
+    fullPage: true
+  });
+  rules = { ...rules, color: 1 };
+  // A card matching several traits occupies only the first matching slot.
+  linkedCardOverride = card(1, 1, 2, 1);
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=1`
+  );
+  await slots.nth(0).getByRole("radio").waitFor();
+  assert.equal(await page.getByRole("radio").count(), 1);
+  for (const [value, reason] of [
+    [
+      { ...cards[0], owner: "0x2222222222222222222222222222222222222222" },
+      /owning wallet/
+    ],
+    [{ ...cards[0], graded: true }, /Graded monsters/],
+    [{ ...cards[0], pendingAdventure: "99" }, /pending action/],
+    [{ ...cards[0], nextAdventureAt: rules.timestamp + 3600 }, /cooldown/],
+    [card(1, 2, 1, 2), /does not match an empty slot/]
+  ]) {
+    linkedCardOverride = value;
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=1`
+    );
+    await page.getByRole("alert").filter({ hasText: reason }).waitFor();
+    assert.equal(await page.getByRole("radio").count(), 0);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Review crew and sacrifices" })
+        .isDisabled(),
+      true
+    );
+  }
+  console.log(
+    "PASS detail-to-builder navigation, delayed card loading, every matching slot, reload, single assignment, survivor preservation and fresh eligibility/ownership checks"
   );
   assert.deepEqual(errors, []);
   console.log(

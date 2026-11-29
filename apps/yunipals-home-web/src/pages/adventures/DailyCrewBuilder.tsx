@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { formatEther, type Address } from "viem";
@@ -11,7 +12,11 @@ import {
 } from "@protopals/yunipals-market-core/serums";
 
 import { environment } from "@/environment";
-import { fetchDailyCrewDrawQuote, type AdventureCard } from "@/lib/evolution";
+import {
+  fetchAdventureCard,
+  fetchDailyCrewDrawQuote,
+  type AdventureCard
+} from "@/lib/evolution";
 import {
   crewCardUnavailable,
   dailyCrewLabels,
@@ -32,6 +37,16 @@ export function DailyCrewBuilder({
   busy: boolean;
 }) {
   const { address, chainId } = useAccount();
+  const [params] = useSearchParams();
+  const initialId = params.get("crewCard");
+  const validInitialId = !!initialId && /^[1-9][0-9]{0,77}$/.test(initialId);
+  const appliedInitialCard = useRef<string>();
+  const initialCard = useQuery({
+    queryKey: ["evolution", "crew-initial-card", initialId, address],
+    queryFn: ({ signal }) => fetchAdventureCard(initialId!, signal),
+    enabled: validInitialId && !!address,
+    retry: 1
+  });
   const client = usePublicClient({ chainId: environment.portalChainId });
   const wallet = useWalletClient();
   const latestWallet = useRef({ address, chainId, wallet: wallet.data });
@@ -53,6 +68,68 @@ export function DailyCrewBuilder({
     refetchInterval: 15000
   });
   const rules = daily.data;
+  useEffect(() => {
+    const key = `${initialId}:${address}`;
+    if (
+      !address ||
+      !validInitialId ||
+      !rules?.enabled ||
+      !rules.ready ||
+      rules.day !== Math.floor(Date.now() / 86400000) ||
+      daily.isError ||
+      initialCard.isFetching ||
+      initialCard.isError ||
+      !initialCard.data ||
+      appliedInitialCard.current === key
+    )
+      return;
+    appliedInitialCard.current = key;
+    const card = initialCard.data.card;
+    const unavailable =
+      card.owner.toLowerCase() !== address.toLowerCase()
+        ? "Connect the owning wallet to add this Yunipal to your crew."
+        : crewCardUnavailable(
+            card,
+            Math.min(rules.timestamp, Math.floor(Date.now() / 1000))
+          );
+    if (unavailable) {
+      setError(unavailable);
+      return;
+    }
+    const next =
+      rules.day === selectionDay && selectionOwner === address
+        ? [...selected]
+        : [null, null, null];
+    if (next.some((member) => member?.tokenId === card.tokenId)) return;
+    const matchingSlot = next.findIndex(
+      (member, index) => !member && crewSlotMatches(card, index, rules)
+    );
+    if (matchingSlot === -1) {
+      setError("This Yunipal does not match an empty slot in today's crew.");
+      return;
+    }
+    next[matchingSlot] = card;
+    setSelected(next);
+    setSelectionDay(rules.day);
+    setSelectionOwner(address);
+    // The card chosen on the detail page should return, rather than be sacrificed.
+    setSurvivor(card.tokenId);
+    const emptySlot = next.findIndex((member) => !member);
+    setSlot(emptySlot === -1 ? matchingSlot : emptySlot);
+    setError(null);
+  }, [
+    address,
+    initialId,
+    validInitialId,
+    rules,
+    daily.isError,
+    initialCard.data,
+    initialCard.isFetching,
+    initialCard.isError,
+    selected,
+    selectionDay,
+    selectionOwner
+  ]);
   const crew =
     rules?.day === selectionDay && selectionOwner === address
       ? selected
@@ -172,6 +249,22 @@ export function DailyCrewBuilder({
         (UTC). Choose who returns with a guaranteed serum; the other two are
         permanently sacrificed.
       </p>
+      {validInitialId && address && initialCard.isPending && (
+        <p role="status" className="mt-4">
+          Loading your selected Yunipal…
+        </p>
+      )}
+      {validInitialId && initialCard.isError && (
+        <p role="alert" className="mt-4">
+          Could not load your selected Yunipal.{" "}
+          <button
+            className="underline"
+            onClick={() => void initialCard.refetch()}
+          >
+            Retry
+          </button>
+        </p>
+      )}
       {daily.isPending && (
         <p role="status" className="mt-4 animate-pulse">
           Discovering today's expedition…

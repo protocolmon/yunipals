@@ -1,5 +1,3 @@
-import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
-import { dialogButtonVariants } from "@/components/ui/dialog";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
@@ -8,6 +6,14 @@ import {
   serumPresences,
   serumDefinition
 } from "@protopals/yunipals-market-core/serums";
+
+import {
+  CollectionCardContent,
+  collectionCardClassName
+} from "@/components/CollectionCardContent";
+import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
+import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
+import { dialogButtonVariants } from "@/components/ui/dialog";
 import {
   fetchAdventureCards,
   type AdventureCard,
@@ -24,34 +30,58 @@ export function AdventureCardTile({
   card: AdventureCard;
   onSelect?: (card: AdventureCard) => void;
 }) {
+  const source = card.level === 0 ? card.sources[0] : undefined;
+  const color = source ? tcgColors[source.color - 1] : undefined;
+  const name = source
+    ? (tcgSpecies[source.monsterType - 1] ?? "Yunipal")
+    : evolutionKind(card.level);
+  const badges = source
+    ? [
+        { label: color ?? "Unknown color" },
+        { label: source.horn === 2 ? "Diamond" : "Spiral" },
+        ...(source.glitter === 1 ? [{ label: "Glitter", accent: true }] : [])
+      ]
+    : [{ label: `${card.sources.length} companions` }];
   const body = (
-    <>
-      <BoosterArtwork
-        uri={card.metadataURI}
-        label={`Yunipal #${card.tokenId}, ${serumPresences[card.presence]} Presence`}
-        display="thumbnail"
-      />
-      <div className="p-3">
-        <p className="font-bold">
-          {evolutionKind(card.level)} #{card.tokenId}
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          {serumPresences[card.presence]} · {cardFinishes[card.finish]} finish ·{" "}
-          {card.graded ? "Graded" : `${card.localDoses}/11 doses`}
-        </p>
-      </div>
-    </>
+    <CollectionCardContent
+      name={name}
+      subtitle={`#${card.tokenId}${source?.isOriginal ? " · Original" : ` · Sequence ${card.effectiveSequence}`}`}
+      color={color}
+      badges={badges}
+      artwork={
+        <BoosterArtwork
+          uri={card.metadataURI}
+          label={`Yunipal #${card.tokenId}, ${serumPresences[card.presence]} Presence`}
+          display="thumbnail"
+        />
+      }
+    >
+      <p className="mt-3 text-xs text-muted">
+        {serumPresences[card.presence]} ·{" "}
+        {card.graded ? "Graded" : `${card.localDoses}/11 doses`}
+        {card.finish > 0 && ` · ${cardFinishes[card.finish]} finish`}
+      </p>
+    </CollectionCardContent>
   );
   const className =
-    "block overflow-hidden rounded-3xl border border-line bg-white text-left transition hover:border-grape focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape";
-  return onSelect ? (
-    <button className={className} onClick={() => onSelect(card)}>
-      {body}
-    </button>
-  ) : (
-    <Link to={`/adventures/cards/${card.tokenId}`} className={className}>
-      {body}
-    </Link>
+    "block w-full rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-badge";
+  return (
+    <article className={collectionCardClassName}>
+      {onSelect ? (
+        <button
+          type="button"
+          aria-label={`Choose Yunipal #${card.tokenId}`}
+          className={className}
+          onClick={() => onSelect(card)}
+        >
+          {body}
+        </button>
+      ) : (
+        <Link to={`/adventures/cards/${card.tokenId}`} className={className}>
+          {body}
+        </Link>
+      )}
+    </article>
   );
 }
 export function AdventureWallet({
