@@ -107,6 +107,8 @@ jobs:
           python3 scripts/evolution/export-abi.py --out out-permit --check
       - name: Portal unit and recovery tests
         run: pnpm --filter @protopals/yunipals-indexer test:portals
+      - name: Shared controls and input focus
+        run: pnpm --filter @protopals/yunipals-home-web test:select:ui --playwright "$PORTALS_TEST_PLAYWRIGHT"
       - name: Portal card picker and player guide
         run: |
           pnpm --filter @protopals/yunipals-home-web test:portals:picker
