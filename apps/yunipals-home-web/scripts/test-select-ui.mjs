@@ -33,11 +33,17 @@ import React,{useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Select,SelectItem} from '/src/components/ui/select';
 import '/src/globals.css';
+import {registerFocusInput} from '/src/lib/focusInput';
+registerFocusInput();
 function Demo(){
  const [origin,setOrigin]=useState('all'),[duration,setDuration]=useState('day'),[submitted,setSubmitted]=useState('');
  const dialog=useRef(null);
  return <main className="mx-auto max-w-xl space-y-6 p-4">
   <h1 className="text-xl font-bold">Shared dropdown check</h1>
+  <details><summary>Which companions can fuse?</summary><p>Compatible companions</p></details>
+  <a href="#collection">Collection</a>
+  <div role="button" tabIndex={0} className="focus-visible:ring-2 focus-visible:ring-grape shadow-card">Inspect card</div>
+  <label>Search collection<input aria-label="Search collection" className="focus:outline focus:outline-2 focus:outline-grape" /></label>
   <form onSubmit={e=>{e.preventDefault();setSubmitted(new FormData(e.currentTarget).get('origin'));}}>
    <label htmlFor="origin">Island origin</label>
    <Select id="origin" name="origin" value={origin} onValueChange={setOrigin} className="w-full px-3">
@@ -81,7 +87,7 @@ const server = await createServer({
           if (req.url !== "/__select-check") return next();
           const html = await vite.transformIndexHtml(
             req.url,
-            `<html><body><div id="root"></div><script type="module" src="/@id/__x00__${virtual}"></script></body></html>`
+            `<!doctype html><html><body><div id="root"></div><script type="module" src="/@id/__x00__${virtual}"></script></body></html>`
           );
           res.setHeader("Content-Type", "text/html");
           res.end(html);
@@ -101,6 +107,87 @@ const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 try {
   await page.goto(`http://127.0.0.1:${address.port}/__select-check`);
+  const summary = page.locator("summary");
+  await summary.waitFor();
+  const hasOutline = (element) =>
+    element.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return (
+        style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0
+      );
+    });
+  await page.keyboard.press("Tab");
+  assert(await hasOutline(summary), "Tab must show keyboard focus");
+  await page.keyboard.press("Enter");
+  assert(
+    await hasOutline(summary),
+    "Keyboard activation must keep focus visible"
+  );
+  await summary.click();
+  assert.equal(
+    await hasOutline(summary),
+    false,
+    "Clicking a keyboard-focused summary must clear its outline"
+  );
+  assert(
+    await summary.evaluate((node) => node === document.activeElement),
+    "Click must retain focus and tab position"
+  );
+  await page.keyboard.press("Tab");
+  assert(
+    await hasOutline(
+      page.getByRole("link", { name: "Collection", exact: true })
+    ),
+    "Tab after a click must restore focus styles"
+  );
+  const collection = page.getByRole("link", {
+    name: "Collection",
+    exact: true
+  });
+  await collection.click();
+  assert.equal(
+    await hasOutline(collection),
+    false,
+    "Clicked links must not retain an outline"
+  );
+  const card = page.getByRole("button", { name: "Inspect card" });
+  const decorativeShadow = await card.evaluate(
+    (node) => getComputedStyle(node).boxShadow
+  );
+  await page.keyboard.press("Tab");
+  const keyboardShadow = await card.evaluate(
+    (node) => getComputedStyle(node).boxShadow
+  );
+  await card.click();
+  const pointerShadow = await card.evaluate(
+    (node) => getComputedStyle(node).boxShadow
+  );
+  assert.notEqual(
+    pointerShadow,
+    keyboardShadow,
+    "Pointer input must clear custom Tailwind focus rings"
+  );
+  assert.equal(
+    pointerShadow,
+    decorativeShadow,
+    "The card's decorative shadow must remain"
+  );
+  const search = page.getByRole("textbox", { name: "Search collection" });
+  await search.click();
+  assert(
+    await hasOutline(search),
+    "Text fields must retain their editing focus cue"
+  );
+  await page.emulateMedia({ forcedColors: "active" });
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  assert(
+    await hasOutline(summary),
+    "Keyboard focus must remain visible in forced colors"
+  );
+  await summary.click();
+  assert.equal(await hasOutline(summary), false);
+  await page.emulateMedia({ forcedColors: "none" });
   const origin = page.getByRole("combobox", { name: "Island origin" });
   await origin.waitFor();
   const inset = await origin.evaluate(
@@ -127,6 +214,10 @@ try {
       "airdrop"
   );
   await page.waitForFunction(() => document.activeElement?.id === "origin");
+  assert(
+    await hasOutline(origin),
+    "Keyboard selection must restore visible focus to the trigger"
+  );
   assert.equal(await origin.getAttribute("data-select-value"), "airdrop");
   assert.equal(await page.evaluate(() => document.activeElement.id), "origin");
   await page.getByRole("button", { name: "Submit selection" }).click();
@@ -142,18 +233,49 @@ try {
   );
   assert.equal(await selected.getAttribute("aria-selected"), "true");
   assert((await selected.locator("svg").count()) > 0);
+  const selectionColor = await selected.evaluate(
+    (node) => getComputedStyle(node).backgroundColor
+  );
+  assert.notEqual(
+    selectionColor,
+    "rgba(0, 0, 0, 0)",
+    "Selected options must keep their highlight"
+  );
+  await selected.click();
+  await page.waitForFunction(() => document.activeElement?.id === "origin");
+  assert.equal(
+    await hasOutline(origin),
+    false,
+    "Mouse selection must restore focus without an outline"
+  );
+  await origin.click();
   await page.keyboard.press("Escape");
+  assert(
+    await hasOutline(origin),
+    "Escape must restore keyboard focus styling"
+  );
   assert.equal(await page.getByRole("listbox").count(), 0);
   await page.getByRole("button", { name: "Open order dialog" }).click();
   const duration = page.getByRole("combobox", { name: "Expires after" });
   await duration.click();
   assert.equal(await page.getByRole("dialog").getByRole("listbox").count(), 1);
   await page.getByRole("option", { name: "Thirty days", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "duration");
+  assert.equal(
+    await hasOutline(duration),
+    false,
+    "Dialog dropdown must not retain a pointer outline"
+  );
   assert.equal(await duration.getAttribute("data-select-value"), "month");
   await duration.click();
   await page.keyboard.press("Escape");
   assert.equal(await page.getByRole("dialog").count(), 1);
   await page.getByRole("button", { name: "Close dialog" }).click();
+  assert.equal(
+    await hasOutline(page.getByRole("button", { name: "Open order dialog" })),
+    false,
+    "Closing a dialog by mouse must not outline its trigger"
+  );
   assert(
     await page
       .getByRole("combobox", { name: "Unavailable control" })
@@ -173,6 +295,23 @@ try {
   await page.setViewportSize({ width: 1100, height: 900 });
   await origin.click();
   await page.screenshot({ path: "/tmp/yunipals-shared-select-desktop.png" });
+  const touch = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true
+  });
+  const touchPage = await touch.newPage();
+  await touchPage.goto(`http://127.0.0.1:${address.port}/__select-check`);
+  const touchSummary = touchPage.locator("summary");
+  await touchSummary.focus();
+  assert(await hasOutline(touchSummary));
+  await touchSummary.tap();
+  assert.equal(
+    await hasOutline(touchSummary),
+    false,
+    "Touch must clear a previously visible outline"
+  );
+  await touch.close();
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify(
@@ -180,6 +319,9 @@ try {
         sharedControlsOnly: true,
         arrowInset: inset,
         keyboardAndFocus: true,
+        pointerAndTouchFocus: true,
+        textEditingFocus: true,
+        forcedColorsFocus: true,
         formValue: true,
         disabledChoices: true,
         nativeDialogPortal: true,

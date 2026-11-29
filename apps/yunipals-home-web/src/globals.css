@@ -45,6 +45,23 @@ summary {
   outline: none;
 }
 
+/* Browsers may retain :focus-visible after clicking a keyboard-focused control
+   or restoring focus from a dialog. Keep focus/tab order, but hide that stale
+   decoration for mouse, touch and pen input. Editing fields keep their cues. */
+:root[data-focus-input="pointer"]
+  :focus:is(
+    :not(input, textarea, [contenteditable]),
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="checkbox"],
+    input[type="radio"]
+  ) {
+  outline: none;
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
 @media (forced-colors: active) {
   :is(button, [role="button"], a, summary):focus-visible {
     outline-color: Highlight;

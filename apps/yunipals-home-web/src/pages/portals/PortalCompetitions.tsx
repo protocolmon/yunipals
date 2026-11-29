@@ -14,6 +14,7 @@ import {
   portalCompetitionAbi,
   portalGradingAbi
 } from "@protopals/yunipals-market-core/portalAbi";
+import { DataTable } from "@/components/ui/table";
 import { usePortalTransactions } from "@/hooks/usePortalTransactions";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
@@ -272,32 +273,28 @@ export function PortalCompetitions() {
               </span>
               <span className="text-lg font-semibold text-white/80">USDC</span>
             </p>
-            <ol
-              className="mt-5 grid grid-cols-3 gap-3 border-t border-white/20 pt-4"
-              aria-label="Prize split"
-            >
-              {[
+            <DataTable
+              className="mt-5"
+              tone="dark"
+              caption="Prize split"
+              headers={["Place", "Share", "Prize (USDC)"]}
+              rows={[
                 { place: "1st", share: 50 },
                 { place: "2nd", share: 30 },
                 { place: "3rd", share: 20 }
-              ].map(({ place, share }) => (
-                <li key={place}>
-                  <p className="text-xs font-semibold text-white/70">
-                    {place} · {share}%
-                  </p>
-                  <p className="mt-1 text-lg font-bold">
-                    {fullPool
-                      ? portalPrice(
-                          ((BigInt(fullPool) * BigInt(share)) / 100n).toString()
-                        )
-                      : "—"}
-                    <span className="block text-xs font-normal text-white/70">
-                      USDC
-                    </span>
-                  </p>
-                </li>
-              ))}
-            </ol>
+              ].map(({ place, share }) => ({
+                key: place,
+                label: place,
+                values: [
+                  `${share}%`,
+                  fullPool
+                    ? portalPrice(
+                        ((BigInt(fullPool) * BigInt(share)) / 100n).toString()
+                      )
+                    : "—"
+                ]
+              }))}
+            />
             <p className="mt-4 text-xs leading-relaxed text-white/70">
               {contribution
                 ? `${portalPrice(contribution)} USDC from each paid spell funds the pool. Prizes unlock when every entry is graded.`
