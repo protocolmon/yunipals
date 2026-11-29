@@ -35,9 +35,9 @@ import { cn } from "@/lib/utils";
 import {
   AdventureWallet,
   AdventureCardTile,
-  SerumHistory,
   adventureButton
 } from "./AdventureCards";
+import { AdventureJourney } from "./AdventureJourney";
 import { DailyCrewBuilder } from "./DailyCrewBuilder";
 import { AdventureCrewRequirements } from "./AdventureCrewRequirements";
 import { SerumArtwork, SerumCatalogue } from "./SerumArtwork";
@@ -333,58 +333,116 @@ export function AdventurePage() {
             </p>
           )}
           {card && (
-            <section className="grid gap-8 md:grid-cols-2">
-              <div>
-                <BoosterArtwork
-                  uri={card.metadataURI}
-                  label={`Current artwork of Yunipal #${card.tokenId}`}
-                  interactive
-                />
-                <Link
-                  to={`/grading/cards/${card.tokenId}`}
-                  className="mt-3 inline-block text-sm underline"
-                >
-                  Artwork and grading history
-                </Link>
-              </div>
-              <div>
-                <p className="text-sm text-muted">
-                  {card.level
-                    ? `${evolutionKind(card.level)} · ${card.sources.length} sources`
-                    : "Yunipals TCG"}
-                </p>
-                <h1 className="mt-2 font-display text-4xl font-bold">
-                  Yunipal #{card.tokenId}
-                </h1>
-                <p className="mt-3 text-lg">
-                  {serumPresences[card.presence]} Presence · {card.localDoses}
-                  /11 doses · {cardFinishes[card.finish]} finish
-                </p>
-                {card.graded && (
-                  <p className="mt-5 rounded-2xl bg-lavender/20 p-4">
-                    This card has been graded. Its artwork is complete:
-                    adventures, serums and fusion are closed.
+            <div className="space-y-10">
+              <section
+                aria-label="Your Yunipal"
+                className="grid items-center gap-8 rounded-3xl bg-lavender/20 p-5 sm:p-8 md:grid-cols-2"
+              >
+                <div className="mx-auto w-full max-w-sm">
+                  <BoosterArtwork
+                    uri={card.metadataURI}
+                    label={`Current artwork of Yunipal #${card.tokenId}`}
+                    interactive
+                  />
+                </div>
+                <div>
+                  <p className="text-sm text-muted">
+                    {card.level
+                      ? `${evolutionKind(card.level)} · ${card.sources.length} companions united`
+                      : "Yunipals TCG"}
                   </p>
-                )}
-                {card.reservedBy && (
-                  <p
-                    role="status"
-                    className="mt-5 rounded-2xl bg-lavender/20 p-4"
+                  <h1 className="mt-2 font-display text-4xl font-bold">
+                    Yunipal #{card.tokenId}
+                  </h1>
+                  <p className="mt-3 max-w-md text-muted">
+                    {card.graded
+                      ? "Their final look is captured. Explore the companions and transformations that made this Yunipal who they are."
+                      : "Every adventure adds to their story. Discover a serum, find a fusion partner, or capture their look with a grade."}
+                  </p>
+                  <dl className="mt-6 grid grid-cols-3 gap-3 border-y border-grape/10 py-5 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted">Presence</dt>
+                      <dd className="mt-1 font-semibold">
+                        {serumPresences[card.presence]}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Serums used</dt>
+                      <dd className="mt-1 font-semibold">
+                        {card.localDoses} of 11
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">Finish</dt>
+                      <dd className="mt-1 font-semibold">
+                        {card.finish
+                          ? cardFinishes[card.finish]
+                          : "Yet to discover"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <nav
+                    aria-label="Explore this Yunipal"
+                    className="mt-6 flex flex-wrap gap-2 text-sm font-semibold"
                   >
-                    {card.pendingAdventure
-                      ? "Exploring — the result arrives when randomness settles. Crew members remain locked until settlement."
-                      : "Transformation in progress. Your current artwork stays visible while generation completes; this card is reserved."}
+                    <a
+                      href="#adventure"
+                      className="rounded-full bg-white px-4 py-2 text-grape shadow-sm focus-visible:outline-grape"
+                    >
+                      Adventure ↓
+                    </a>
+                    <a
+                      href="#alchemy"
+                      className="rounded-full bg-white px-4 py-2 text-grape shadow-sm focus-visible:outline-grape"
+                    >
+                      Alchemy ↓
+                    </a>
+                    <a
+                      href="#journey"
+                      className="rounded-full bg-white px-4 py-2 text-grape shadow-sm focus-visible:outline-grape"
+                    >
+                      Their journey ↓
+                    </a>
+                  </nav>
+                  {card.graded && (
+                    <p className="mt-5 rounded-2xl bg-lavender/20 p-4">
+                      This card has been graded. Its artwork is complete:
+                      adventures, serums and fusion are closed.
+                    </p>
+                  )}
+                  {card.reservedBy && (
+                    <p
+                      role="status"
+                      className="mt-5 rounded-2xl bg-lavender/20 p-4"
+                    >
+                      {card.pendingAdventure
+                        ? "Exploring — the result arrives when randomness settles. Crew members remain locked until settlement."
+                        : "Transformation in progress. Your current artwork stays visible while generation completes; this card is reserved."}
+                    </p>
+                  )}
+                </div>
+              </section>
+              <section
+                id="adventure"
+                className="grid scroll-mt-8 gap-6 rounded-3xl border border-line p-5 sm:p-8 lg:grid-cols-3"
+              >
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-grape">
+                    01 · Explore together
                   </p>
-                )}
-                <div className="mt-6 rounded-3xl border border-line p-5">
                   <h2 className="font-display text-xl font-bold">
                     Take an adventure
                   </h2>
                   <p className="mt-2 text-sm text-muted">
-                    A crew of three earns a guaranteed serum for its chosen
-                    survivor. The other two monsters are permanently sacrificed.
-                    The new serum replaces the survivor’s unused serum.
+                    Three companions. One adventure. A guaranteed serum for your
+                    chosen survivor.
                   </p>
+                  <p className="mt-4 rounded-2xl bg-lavender/30 p-4 text-sm">
+                    The other two monsters are permanently sacrificed. The new
+                    serum replaces the survivor’s unused serum.
+                  </p>
+                </div>
+                <div className="lg:col-span-2">
                   {cooldown > 0 && (
                     <p className="mt-2 text-sm">
                       Ready in {Math.floor(cooldown / 3600)}h{" "}
@@ -405,8 +463,8 @@ export function AdventurePage() {
                   />
                   {card.localDoses === 11 && (
                     <p className="mt-2 text-sm">
-                      All 11 local doses are used. You can still explore, but
-                      cannot drink another serum on this card.
+                      All 11 serums have been used on this card. You can still
+                      explore, but cannot drink another serum.
                     </p>
                   )}
                   <details className="mt-4 text-sm">
@@ -435,107 +493,188 @@ export function AdventurePage() {
                     </dl>
                   </details>
                 </div>
-                <div className="mt-4 rounded-3xl border border-line p-5">
-                  <h2 className="font-display text-xl font-bold">
-                    {serum?.name ?? "Your next discovery"}
-                  </h2>
-                  {serum ? (
-                    <>
-                      <div className="mt-3 flex items-center gap-4">
-                        <SerumArtwork serumId={serum.id} />
-                        <div className="min-w-0 text-sm">
-                          <p className="font-semibold">{serum.rarity}</p>
-                          <p className="mt-1">{serum.presence} Presence</p>
-                          <p className="mt-1 text-muted">
-                            Found by this companion
-                          </p>
+              </section>
+              <section id="alchemy" className="scroll-mt-8">
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-grape">
+                  02 · A little transformation
+                </p>
+                <h2 className="mb-5 font-display text-2xl font-bold">
+                  What comes next?
+                </h2>
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div className="rounded-3xl border border-line p-5 sm:p-6">
+                    <h3 className="font-display text-xl font-bold">
+                      {serum?.name ?? "A discovery waiting to happen"}
+                    </h3>
+                    {serum ? (
+                      <>
+                        <div className="mt-3 flex items-center gap-4">
+                          <SerumArtwork serumId={serum.id} />
+                          <div className="min-w-0 text-sm">
+                            <p className="font-semibold">{serum.rarity}</p>
+                            <p className="mt-1">{serum.presence} Presence</p>
+                            <p className="mt-1 text-muted">
+                              Found by this companion
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      <p className="mt-2 text-sm">
-                        Presence: {serumPresences[card.presence]} →{" "}
-                        {serum.presence}. Physical effects stack, including
-                        repeat doses. The background transforms too.{" "}
-                        {card.finish === 0
-                          ? "Your first dose also rolls a finish; the ETH randomness cost is quoted before signing."
-                          : `Your ${cardFinishes[card.finish]} finish stays.`}
-                      </p>
-                      <button
-                        className={cn(adventureButton, "mt-4")}
-                        disabled={
-                          unavailable ||
-                          evolutionPause.data !== false ||
-                          card.localDoses >= 11 ||
-                          !canWallet
-                        }
-                        onClick={() =>
-                          void actions.prepare("serum", card.tokenId)
-                        }
-                      >
-                        {sponsorship.data && !sponsorship.isError
-                          ? sponsorship.data.remaining > 0
-                            ? "Drink serum · AI sponsored"
-                            : "Drink serum · 0.10 USDC"
-                          : "Drink serum · review fee"}
-                      </button>
-                      {sponsorship.data && !sponsorship.isError && (
-                        <p className="mt-2 text-sm text-muted">
-                          {sponsorship.data.remaining > 0
-                            ? `${sponsorship.data.remaining} of 1,000 sponsored uses remain at the latest confirmed update. Your slot is reserved when consumption is accepted onchain. Gas and any randomness fee still apply.`
-                            : "All 1,000 sponsored uses have been claimed. The standard AI fee applies."}
+                        <p className="mt-2 text-sm">
+                          Presence: {serumPresences[card.presence]} →{" "}
+                          {serum.presence}. Physical effects stack, including
+                          repeat doses. The background transforms too.{" "}
+                          {card.finish === 0
+                            ? "Your first dose also rolls a finish; the ETH randomness cost is quoted before signing."
+                            : `Your ${cardFinishes[card.finish]} finish stays.`}
                         </p>
-                      )}
-                    </>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted">
-                      A serum found on your adventure will wait here.
-                    </p>
-                  )}
-                </div>
-                <div className="mt-4 rounded-3xl border border-line p-5">
-                  <h2 className="font-display text-xl font-bold">
-                    Fuse with a companion
-                  </h2>
-                  <p className="mt-2 text-sm">
-                    {card.level >= 2
-                      ? "This card has reached the final fusion level."
-                      : card.level === 1
-                        ? "Choose a first fusion from a different original lineage."
-                        : "Choose a neighbouring sequence from the same lineage, or a Singularity twin: same UTC mint date, pack type, species, color, horn, glitter and sequence. Both must be unfused and ungraded."}
-                  </p>
-                  <button
-                    className={cn(adventureButton, "mt-4")}
-                    disabled={
-                      unavailable ||
-                      evolutionPause.data !== false ||
-                      card.level >= 2 ||
-                      !canWallet
-                    }
-                    onClick={() => setChoosing(!choosing)}
-                  >
-                    Choose fusion partner
-                  </button>
-                  {fusionSponsorship.data && !fusionSponsorship.isError && (
-                    <p className="mt-2 text-sm">
-                      {fusionSponsorship.data.remaining > 0
-                        ? `${fusionSponsorship.data.remaining} of 1,000 sponsored fusions remain. AI fee: 0 USDC; gas and randomness fees still apply. Your slot is reserved when the fusion is accepted onchain.`
-                        : "All 1,000 sponsored fusions have been claimed. The standard 0.10 USDC AI fee applies."}
-                    </p>
-                  )}
-                </div>
-                {!card.graded && (
-                  <p className="mt-5 text-sm">
-                    <Link
-                      to={`/grading?card=${card.tokenId}`}
-                      className="underline"
+                        <button
+                          className={cn(adventureButton, "mt-4")}
+                          disabled={
+                            unavailable ||
+                            evolutionPause.data !== false ||
+                            card.localDoses >= 11 ||
+                            !canWallet
+                          }
+                          onClick={() =>
+                            void actions.prepare("serum", card.tokenId)
+                          }
+                        >
+                          {sponsorship.data && !sponsorship.isError
+                            ? sponsorship.data.remaining > 0
+                              ? "Drink serum · AI sponsored"
+                              : "Drink serum · 0.10 USDC"
+                            : "Drink serum · review fee"}
+                        </button>
+                        {sponsorship.data && !sponsorship.isError && (
+                          <p className="mt-2 text-sm text-muted">
+                            {sponsorship.data.remaining > 0
+                              ? `${sponsorship.data.remaining} of 1,000 sponsored uses remain at the latest confirmed update. Your slot is reserved when consumption is accepted onchain. Gas and any randomness fee still apply.`
+                              : "All 1,000 sponsored uses have been claimed. The standard AI fee applies."}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <div className="mt-4 flex items-center gap-4 rounded-2xl bg-lavender/20 p-4">
+                        <figure className="shrink-0 text-center">
+                          <SerumArtwork serumId={1} className="h-24 w-24" />
+                          <figcaption className="text-xs text-muted">
+                            Serum preview
+                          </figcaption>
+                        </figure>
+                        <p className="text-sm text-muted">
+                          Your next adventure could change everything. Any serum
+                          this Yunipal finds will wait here, ready to shape
+                          their next look.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="rounded-3xl border border-line p-5 sm:p-6">
+                    <h3 className="font-display text-xl font-bold">
+                      Better together
+                    </h3>
+                    <div className="mt-4 flex items-center gap-4">
+                      <figure className="shrink-0 text-center">
+                        <div className="flex -space-x-5">
+                          <img
+                            src="/images/adventure-crew/yuniturtle-blue.webp"
+                            alt="Blue Yuniturtle fusion example"
+                            width={80}
+                            height={80}
+                            loading="lazy"
+                            className="h-20 w-20 rounded-full border-4 border-white object-cover"
+                          />
+                          <img
+                            src="/images/adventure-crew/yunidonkey-red.webp"
+                            alt="Red Yunidonkey fusion example"
+                            width={80}
+                            height={80}
+                            loading="lazy"
+                            className="h-20 w-20 rounded-full border-4 border-white object-cover"
+                          />
+                        </div>
+                        <figcaption className="mt-1 text-xs text-muted">
+                          Collection examples
+                        </figcaption>
+                      </figure>
+                      <p className="text-sm text-muted">
+                        Bring two companions’ traits and stories together in a
+                        new Yunipal. Both cards are permanently consumed by the
+                        fusion.
+                      </p>
+                    </div>
+                    <details className="mt-4 text-sm">
+                      <summary className="cursor-pointer font-semibold">
+                        Which companions can fuse?
+                      </summary>
+                      <p className="mt-2 text-muted">
+                        {card.level >= 2
+                          ? "This card has reached the final fusion level."
+                          : card.level === 1
+                            ? "Choose a first fusion from a different original lineage."
+                            : "Choose a neighbouring sequence from the same lineage, or a Singularity twin: same UTC mint date, pack type, species, color, horn, glitter and sequence. Both must be unfused and ungraded."}
+                      </p>
+                    </details>
+                    <button
+                      className={cn(adventureButton, "mt-4")}
+                      disabled={
+                        unavailable ||
+                        evolutionPause.data !== false ||
+                        card.level >= 2 ||
+                        !canWallet
+                      }
+                      onClick={() => setChoosing(!choosing)}
                     >
-                      Enter a grading portal
+                      Choose fusion partner
+                    </button>
+                    {fusionSponsorship.data && !fusionSponsorship.isError && (
+                      <p className="mt-2 text-sm">
+                        {fusionSponsorship.data.remaining > 0
+                          ? `${fusionSponsorship.data.remaining} of 1,000 sponsored fusions remain. AI fee: 0 USDC; gas and randomness fees still apply. Your slot is reserved when the fusion is accepted onchain.`
+                          : "All 1,000 sponsored fusions have been claimed. The standard 0.10 USDC AI fee applies."}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-5 flex flex-col gap-5 overflow-hidden rounded-3xl border border-line sm:flex-row sm:items-center">
+                  <img
+                    src="/images/monster-actions/grading-v1.webp"
+                    alt="Illustration of a Yunifairy approaching a rainbow portal"
+                    width={768}
+                    height={512}
+                    loading="lazy"
+                    className="aspect-[3/2] w-full object-cover sm:w-48"
+                  />
+                  <div className="px-5 pb-5 sm:py-5 sm:pl-0">
+                    <p className="text-xs font-bold uppercase tracking-wider text-grape">
+                      {card.graded ? "A finished chapter" : "Love their look?"}
+                    </p>
+                    <h3 className="mt-1 font-display text-lg font-bold">
+                      {card.graded
+                        ? "Preserved with a grade"
+                        : "Make it a keeper"}
+                    </h3>
+                    <p className="mt-2 text-sm text-muted">
+                      {card.graded
+                        ? "Revisit this Yunipal’s artwork and grading journey."
+                        : "A completed grade preserves their final look and permanently ends adventures, serum use and fusion."}
+                    </p>
+                    <Link
+                      to={
+                        card.graded
+                          ? `/grading/cards/${card.tokenId}`
+                          : `/grading?card=${card.tokenId}`
+                      }
+                      className="mt-3 inline-block text-sm font-bold text-grape underline"
+                    >
+                      {card.graded
+                        ? "View artwork & grading history"
+                        : "Explore grading portals"}{" "}
+                      →
                     </Link>
-                    . A completed grade permanently ends adventures, serum use
-                    and fusion.
-                  </p>
-                )}
-              </div>
-            </section>
+                  </div>
+                </div>
+              </section>
+            </div>
           )}
           {choosing && card && account.address && (
             <section className="mt-10">
@@ -552,35 +691,7 @@ export function AdventurePage() {
               />
             </section>
           )}
-          {card && (
-            <section className="mt-10 grid gap-6 md:grid-cols-2">
-              <div>
-                <h2 className="mb-4 font-display text-2xl font-bold">
-                  The story so far
-                </h2>
-                <SerumHistory history={card.history} />
-              </div>
-              <div>
-                <h2 className="mb-4 font-display text-2xl font-bold">
-                  Original sources
-                </h2>
-                <ul className="space-y-3">
-                  {card.sources.map((s) => (
-                    <li
-                      key={s.tokenId}
-                      className="rounded-2xl border border-line p-4"
-                    >
-                      Card #{s.tokenId} · sequence {s.sequence}
-                      <p className="mt-1 text-sm text-muted">
-                        Original lineage #{s.originalTokenId}
-                        {s.isOriginal ? " · original source" : ""}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </section>
-          )}
+          {card && <AdventureJourney card={card} />}
           {!tokenId && (
             <section id="your-cards" className="mt-12 scroll-mt-8">
               <h2 className="mb-4 font-display text-2xl font-bold">

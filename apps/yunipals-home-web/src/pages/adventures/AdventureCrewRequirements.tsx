@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Gem, Palette, PawPrint } from "lucide-react";
+import { Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   crewSlotMatches,
@@ -11,13 +11,14 @@ import { environment } from "@/environment";
 import {
   crewCardUnavailable,
   dailyCrewLabels,
+  dailyCrewImages,
   fetchDailyCrew
 } from "@/lib/dailyCrew";
 import type { AdventureCard } from "@/lib/evolution";
 import { cn } from "@/lib/utils";
 import { adventureButton } from "./AdventureCards";
 
-const slotIcons = [Palette, Gem, PawPrint];
+const slots = [0, 1, 2];
 
 export function AdventureCrewRequirements({
   card,
@@ -50,7 +51,7 @@ export function AdventureCrewRequirements({
     rules?.enabled && rules.ready && current && !daily.isError
   );
   const matches = rules
-    ? slotIcons.map((_, slot) => crewSlotMatches(card, slot, rules))
+    ? slots.map((_, slot) => crewSlotMatches(card, slot, rules))
     : [];
   const unavailable = crewCardUnavailable(
     card,
@@ -84,24 +85,31 @@ export function AdventureCrewRequirements({
     <div className="mt-4" aria-label="Today's crew requirements">
       {ready && rules && (
         <>
-          <h3 className="text-sm font-bold">Today's crew</h3>
-          <ul className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-bold">Today's crew</h3>
+            <p className="text-xs text-muted">
+              Collection examples · one companion per slot
+            </p>
+          </div>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-3">
             {dailyCrewLabels(rules).map((label, slot) => {
-              const Icon = slotIcons[slot];
               return (
                 <li
                   key={slot}
                   className={cn(
-                    "flex items-center gap-3 rounded-2xl border border-line p-3 text-sm",
+                    "relative flex overflow-hidden rounded-2xl border border-line bg-white text-sm sm:flex-col",
                     matches[slot] && "border-grape/30 bg-lavender/20"
                   )}
                 >
-                  <Icon
-                    size={20}
-                    className="shrink-0 text-grape"
-                    aria-hidden="true"
+                  <img
+                    src={dailyCrewImages(rules)[slot]}
+                    alt={`${label} collection example`}
+                    width={400}
+                    height={400}
+                    loading="lazy"
+                    className="aspect-square w-24 shrink-0 object-cover sm:w-full"
                   />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 self-center p-3 sm:self-auto">
                     <p className="font-bold">{label}</p>
                     <p className="text-xs text-muted">
                       {matches[slot]
@@ -111,8 +119,8 @@ export function AdventureCrewRequirements({
                   </div>
                   {matches[slot] && (
                     <Check
-                      size={18}
-                      className="shrink-0 text-grape"
+                      size={26}
+                      className="absolute right-2 top-2 rounded-full bg-white p-1 text-grape"
                       aria-hidden="true"
                     />
                   )}

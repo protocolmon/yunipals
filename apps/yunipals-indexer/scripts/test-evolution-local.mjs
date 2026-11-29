@@ -716,8 +716,8 @@ try {
   assert.equal(enhanced.graded, false);
   await page.reload();
   await page
-    .getByText(/1\/11 doses/)
-    .first()
+    .getByRole("region", { name: "Your Yunipal", exact: true })
+    .getByText("1 of 11", { exact: true })
     .waitFor();
   await page
     .getByRole("button", { name: "Choose fusion partner", exact: true })

@@ -301,6 +301,11 @@ try {
   await detailLink.waitFor();
   assert.equal(await detailLink.getAttribute("href"), "/adventures#daily-crew");
   assert.equal(await page.getByRole("listitem").count(), 3);
+  // A failed portrait request must not silently leave an empty crew slot.
+  for (const image of await page.getByRole("listitem").getByRole("img").all()) {
+    await image.scrollIntoViewIfNeeded();
+    await image.evaluate((element) => element.decode());
+  }
   const showCard = async (value, props = {}) =>
     page.evaluate(
       ({ value, props }) =>
