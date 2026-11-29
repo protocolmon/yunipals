@@ -5,6 +5,7 @@ import { useAccount, useReadContract, useSwitchChain } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useQuery } from "@tanstack/react-query";
 import { formatEther, isAddress } from "viem";
+import { ArrowLeft } from "lucide-react";
 import {
   adventureAbi,
   evolutionAbi
@@ -178,12 +179,17 @@ export function AdventurePage() {
     account.address && account.chainId === environment.portalChainId;
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-7 flex items-center gap-3">
+        <Link
+          to="/collection?edition=tcg"
+          aria-label="Back to TCG collection"
+          title="Back to TCG collection"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-lavender/30 hover:text-grape focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape"
+        >
+          <ArrowLeft size={20} aria-hidden="true" />
+        </Link>
         <Link to="/adventures" className="font-display text-xl font-bold">
           Adventures & alchemy
-        </Link>
-        <Link to="/collection?edition=tcg" className="text-sm underline">
-          TCG collection
         </Link>
       </div>
       {!tokenId && (

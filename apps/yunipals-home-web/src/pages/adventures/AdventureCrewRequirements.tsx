@@ -88,7 +88,7 @@ export function AdventureCrewRequirements({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-bold">Today's crew</h3>
             <p className="text-xs text-muted">
-              Collection examples · one companion per slot
+              Required traits · one companion per slot
             </p>
           </div>
           <ul className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -103,7 +103,7 @@ export function AdventureCrewRequirements({
                 >
                   <img
                     src={dailyCrewImages(rules)[slot]}
-                    alt={`${label} collection example`}
+                    alt={`${label} trait illustration`}
                     width={400}
                     height={400}
                     loading="lazy"

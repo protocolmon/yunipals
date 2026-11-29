@@ -1,6 +1,6 @@
 // Real crew builder, wallet picker and response validation; wallet/RPC/API are fixtures.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -116,7 +116,7 @@ const server = await createServer({
           res.end(
             await vite.transformIndexHtml(
               req.url,
-              '<html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:crew-entry.tsx"></script></body></html>'
+              '<!doctype html><html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:crew-entry.tsx"></script></body></html>'
             )
           );
         });
@@ -301,11 +301,57 @@ try {
   await detailLink.waitFor();
   assert.equal(await detailLink.getAttribute("href"), "/adventures#daily-crew");
   assert.equal(await page.getByRole("listitem").count(), 3);
-  // A failed portrait request must not silently leave an empty crew slot.
-  for (const image of await page.getByRole("listitem").getByRole("img").all()) {
-    await image.scrollIntoViewIfNeeded();
-    await image.evaluate((element) => element.decode());
+  // Every daily trait must decode and be included in the curated deployment.
+  const assetManifest = await readFile(
+    join(root, "scripts/boosters/build-collection-live.mjs"),
+    "utf8"
+  );
+  const renderedTraits = new Set();
+  const savedRules = rules;
+  for (let species = 1; species <= 11; species += 1) {
+    rules = {
+      ...savedRules,
+      color: ((species - 1) % 6) + 1,
+      monsterType: species
+    };
+    const previousImages = await page
+      .getByRole("listitem")
+      .getByRole("img")
+      .evaluateAll((images) => images.map((image) => image.src).join());
+    await page.evaluate(() => window.__refresh());
+    if (species > 1)
+      await page.waitForFunction(
+        (previous) =>
+          Array.from(document.querySelectorAll("li img"))
+            .map((image) => image.src)
+            .join() !== previous,
+        previousImages
+      );
+    for (const image of await page
+      .getByRole("listitem")
+      .getByRole("img")
+      .all()) {
+      await image.scrollIntoViewIfNeeded();
+      await image.evaluate((element) => element.decode());
+      const src = await image.getAttribute("src");
+      assert(src.startsWith("/images/adventure-traits/"));
+      assert(
+        assetManifest.includes(`"${src.slice(1)}"`),
+        `Missing deployed trait: ${src}`
+      );
+      renderedTraits.add(src);
+    }
   }
+  assert.equal(
+    renderedTraits.size,
+    18,
+    "All six colors, eleven species and the diamond horn must load"
+  );
+  rules = savedRules;
+  await page.evaluate(() => window.__refresh());
+  await page
+    .getByRole("img", { name: "Yuniair trait illustration", exact: true })
+    .waitFor();
   const showCard = async (value, props = {}) =>
     page.evaluate(
       ({ value, props }) =>
