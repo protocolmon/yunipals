@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
@@ -121,20 +122,9 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
   );
   return (
     <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-16">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="sr-only">
-          {own ? "Your TCG Collection" : "TCG Collection"}
-        </h1>
-        <p className="min-w-0 truncate text-sm text-muted" title={ownerInput}>
-          {ownerInput.startsWith("0x") ? shortAddress(ownerInput) : ownerInput}
-        </p>
-        <Link
-          to="/boosters"
-          className="inline-flex min-h-11 items-center rounded-full border border-line px-4 py-2 text-sm font-bold text-grape focus-visible:ring-2 focus-visible:ring-grape"
-        >
-          Open packs
-        </Link>
-      </header>
+      <h1 className="sr-only">
+        {own ? "Your TCG Collection" : "TCG Collection"}
+      </h1>
       {!valid ? (
         <QueryError message="Enter a valid wallet address or ENS name." />
       ) : resolution.isError && !owner ? (
@@ -182,11 +172,13 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
               {own && <CollectionDailyPulls />}
               <button
                 type="button"
+                aria-label="Refresh collection"
+                title="Refresh collection"
                 disabled={!cards.enabled || cards.query.isFetching}
                 onClick={() => void cards.query.refetch()}
-                className="min-h-11 rounded-full border border-line px-4 font-bold disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-grape"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line transition-colors hover:bg-lavender/30 hover:text-grape disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-grape"
               >
-                Refresh
+                <RefreshCw className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
           </div>
