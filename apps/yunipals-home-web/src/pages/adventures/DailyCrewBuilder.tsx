@@ -393,7 +393,20 @@ export function DailyCrewBuilder({
               <h3 className="mb-3 font-display text-xl">
                 Choose your {labels[slot]}
               </h3>
-              <AdventureWallet owner={address} onSelect={choose} />
+              <AdventureWallet
+                owner={address}
+                onSelect={choose}
+                filterCard={(card) =>
+                  card.owner.toLowerCase() === address.toLowerCase() &&
+                  !crewCardUnavailable(card, rules.timestamp) &&
+                  crewSlotMatches(card, slot, rules) &&
+                  !crew.some(
+                    (member, index) =>
+                      index !== slot && member?.tokenId === card.tokenId
+                  )
+                }
+                emptyMessage="No eligible companions for this slot among your loaded cards."
+              />
             </div>
           )}
         </>

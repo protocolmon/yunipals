@@ -87,11 +87,15 @@ export function AdventureCardTile({
 export function AdventureWallet({
   owner,
   compatibleWith,
-  onSelect
+  onSelect,
+  filterCard,
+  emptyMessage
 }: {
   owner: string;
   compatibleWith?: string;
   onSelect?: (card: AdventureCard) => void;
+  filterCard?: (card: AdventureCard) => boolean;
+  emptyMessage?: string;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["evolution", "owned", owner.toLowerCase(), compatibleWith],
@@ -102,7 +106,8 @@ export function AdventureWallet({
     refetchInterval: 12000,
     retry: 1
   });
-  const cards = query.data?.pages.flatMap((p) => p.cards) ?? [];
+  const loadedCards = query.data?.pages.flatMap((p) => p.cards) ?? [];
+  const cards = filterCard ? loadedCards.filter(filterCard) : loadedCards;
   return (
     <div>
       {query.isPending && (
@@ -129,9 +134,17 @@ export function AdventureWallet({
       </div>
       {!query.isPending && !query.isError && !cards.length && (
         <p className="py-6 text-muted">
-          {compatibleWith
-            ? "No compatible partner on this page. First fusions need neighbouring sequence positions from the same original; second fusions need a different original lineage. Singularity pairs need the same UTC mint date, pack type, species, color, horn, glitter and sequence."
-            : "No cards found for this wallet yet. Your base cards and fusions appear together here."}
+          {emptyMessage ? (
+            <>
+              {emptyMessage}
+              {query.hasNextPage &&
+                " Load more cards to check the rest of your collection."}
+            </>
+          ) : compatibleWith ? (
+            "No compatible partner on this page. First fusions need neighbouring sequence positions from the same original; second fusions need a different original lineage. Singularity pairs need the same UTC mint date, pack type, species, color, horn, glitter and sequence."
+          ) : (
+            "No cards found for this wallet yet. Your base cards and fusions appear together here."
+          )}
         </p>
       )}
       {query.hasNextPage && (

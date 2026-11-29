@@ -68,11 +68,21 @@ const card = (id, color, horn, monsterType, bornToday = false) => ({
   metadataURI: "/fixture.json"
 });
 const cards = [
-  card(1, 1, 1, 2),
+  card(1, 1, 2, 2),
   card(2, 2, 2, 2),
   card(3, 2, 1, 1, true),
   card(4, 2, 1, 1)
 ];
+const unavailableCards = [
+  { graded: true },
+  { nextAdventureAt: day * 86400 + 3600 },
+  { pendingAdventure: "99" },
+  { pendingEvolution: "99" },
+  { pendingGrade: "99" },
+  { reservedBy: owner },
+  { transferLocked: true },
+  { owner: "0x2222222222222222222222222222222222222222" }
+].map((state, index) => ({ ...card(20 + index, 1, 2, 1), ...state }));
 const modules = {
   "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
@@ -147,6 +157,7 @@ try {
   let crewGate;
   let linkedCardOverride;
   let cardGate;
+  let paginatedWallet = false;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
     if (route.request().url().endsWith("/crew")) {
       await crewGate;
@@ -188,7 +199,11 @@ try {
     return route.fulfill({
       json: route.request().url().includes("/crew")
         ? rules
-        : { cards, nextAfter: null }
+        : paginatedWallet
+          ? new URL(route.request().url()).searchParams.has("after")
+            ? { cards: [cards[0]], nextAfter: null }
+            : { cards: unavailableCards, nextAfter: "more" }
+          : { cards: [...cards, ...unavailableCards], nextAfter: null }
     });
   });
   await page.goto(
@@ -201,13 +216,38 @@ try {
     page
       .getByRole("button", { name: new RegExp(`Yunipal #${id}(?:\\s|$)`) })
       .click();
-  // Wrong role must be rejected, and each role requires a separate card.
-  await choose(2);
-  assert.match(await page.getByRole("alert").innerText(), /slot needs/);
+  // Only available cards matching the current slot can be selected.
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Choose Yunipal #2", exact: true })
+      .count(),
+    0
+  );
+  for (const value of unavailableCards) {
+    assert.equal(
+      await page
+        .getByRole("button", {
+          name: `Choose Yunipal #${value.tokenId}`,
+          exact: true
+        })
+        .count(),
+      0
+    );
+  }
   await choose(1);
   await page
     .getByRole("button", { name: "Diamond-horn monster", exact: true })
     .click();
+  // Card 1 also has a diamond horn, but is already occupying the color slot.
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+      .count(),
+    0
+  );
   await choose(2);
   await page
     .locator("#daily-crew > div.grid > div")
@@ -567,6 +607,36 @@ try {
   }
   console.log(
     "PASS detail-to-builder navigation, delayed card loading, every matching slot, reload, single assignment, survivor preservation and fresh eligibility/ownership checks"
+  );
+  // An empty filtered page must still allow finding eligible cards on later pages.
+  rules = { ...rules, timestamp: day * 86400 + 100 };
+  paginatedWallet = true;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew`
+  );
+  await page.getByText(/No eligible companions for this slot/).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /^Choose Yunipal/ }).count(),
+    0
+  );
+  await page
+    .getByRole("button", { name: "Load more cards", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  await choose(1);
+  await slots.nth(0).getByRole("radio").waitFor();
+  await slots.nth(1).getByRole("button").click();
+  await page.getByText(/No eligible companions for this slot/).waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Load more cards", exact: true })
+      .count(),
+    0
+  );
+  console.log(
+    "PASS crew picker filters grades, cooldowns, locks, pending actions, ownership, wrong traits and duplicate slots; empty filtered pages retain pagination"
   );
   assert.deepEqual(errors, []);
   console.log(
