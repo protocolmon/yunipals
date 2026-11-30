@@ -75,6 +75,11 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
         (!status.data || status.error || portalCard)
     ),
     portalCard,
+    isActionsPending: Boolean(
+      inspect &&
+        ((!status.data && status.isPending) ||
+          (portalCard && !query.data && query.isPending))
+    ),
     hasHistory: Boolean(
       portalCard &&
         (query.data?.completedGrade || Number(query.data?.portalVersion) > 0)

@@ -1,6 +1,8 @@
-import { ArrowRight } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, ImageOff } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { cn } from "@/lib/utils";
 
 type MonsterActionCardsProps = {
@@ -8,13 +10,63 @@ type MonsterActionCardsProps = {
   canAdventure: boolean;
   canGrade: boolean;
   hasHistory: boolean;
+  loading?: boolean;
 };
+
+function ActionIllustration({
+  image,
+  alt,
+  title
+}: {
+  image: string;
+  alt: string;
+  title: string;
+}) {
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading"
+  );
+  return (
+    <div className="relative aspect-[3/2] overflow-hidden bg-lavender/20">
+      {status === "loading" && (
+        <div className="absolute inset-0">
+          <CardArtworkLoader
+            label={title}
+            message="Loading illustration…"
+            className="h-full aspect-auto rounded-none"
+          />
+        </div>
+      )}
+      {status === "error" ? (
+        <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted">
+          <ImageOff size={28} aria-hidden="true" />
+          <span>Illustration unavailable</span>
+        </div>
+      ) : (
+        <img
+          src={`/images/monster-actions/${image}-v1.webp`}
+          alt={alt}
+          width={768}
+          height={512}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setStatus("ready")}
+          onError={() => setStatus("error")}
+          className={cn(
+            "relative h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105",
+            status !== "ready" && "opacity-0"
+          )}
+        />
+      )}
+    </div>
+  );
+}
 
 export function MonsterActionCards({
   tokenId,
   canAdventure,
   canGrade,
-  hasHistory
+  hasHistory,
+  loading = false
 }: MonsterActionCardsProps) {
   const cards = [
     {
@@ -47,7 +99,7 @@ export function MonsterActionCards({
     }
   ].filter((card) => card.visible);
 
-  if (cards.length === 0) return null;
+  if (cards.length === 0 && !loading) return null;
 
   return (
     <section
@@ -63,41 +115,58 @@ export function MonsterActionCards({
       <div
         className={cn(
           "grid gap-5",
-          cards.length === 1 ? "max-w-sm" : "sm:grid-cols-2",
-          cards.length === 3 && "lg:grid-cols-3"
+          !loading && cards.length === 1 ? "max-w-sm" : "sm:grid-cols-2",
+          !loading && cards.length === 3 && "lg:grid-cols-3"
         )}
       >
-        {cards.map((card) => (
-          <Link
-            key={card.image}
-            to={card.href}
-            className="group flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition-shadow hover:shadow-cardHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-reduce:transition-none"
-          >
-            <div className="aspect-[3/2] overflow-hidden bg-lavender/20">
-              <img
-                src={`/images/monster-actions/${card.image}-v1.webp`}
+        {loading ? (
+          <>
+            <p role="status" className="sr-only">
+              Loading options for this Yunipal…
+            </p>
+            {[0, 1].map((index) => (
+              <div
+                key={index}
+                aria-hidden="true"
+                className="overflow-hidden rounded-card border border-line bg-surface shadow-card"
+              >
+                <div className="aspect-[3/2] bg-lavender/30 motion-safe:animate-pulse" />
+                <div className="space-y-3 p-5 motion-safe:animate-pulse">
+                  <div className="h-6 w-3/4 rounded bg-line" />
+                  <div className="h-4 w-full rounded bg-line/60" />
+                  <div className="h-4 w-2/3 rounded bg-line/60" />
+                  <div className="h-5 w-1/3 rounded bg-lavender/40" />
+                </div>
+              </div>
+            ))}
+          </>
+        ) : (
+          cards.map((card) => (
+            <Link
+              key={card.image}
+              to={card.href}
+              className="group flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition-shadow hover:shadow-cardHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-reduce:transition-none"
+            >
+              <ActionIllustration
+                image={card.image}
                 alt={card.alt}
-                width={768}
-                height={512}
-                loading="lazy"
-                decoding="async"
-                className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105"
+                title={card.title}
               />
-            </div>
-            <div className="flex flex-1 flex-col p-5">
-              <h3 className="text-lg font-bold leading-snug text-ink">
-                {card.title}
-              </h3>
-              <p className="mb-5 mt-2 text-sm leading-relaxed text-muted">
-                {card.description}
-              </p>
-              <span className="mt-auto flex items-center justify-between gap-3 text-sm font-bold text-grape">
-                {card.action}
-                <ArrowRight size={18} aria-hidden="true" />
-              </span>
-            </div>
-          </Link>
-        ))}
+              <div className="flex flex-1 flex-col p-5">
+                <h3 className="text-lg font-bold leading-snug text-ink">
+                  {card.title}
+                </h3>
+                <p className="mb-5 mt-2 text-sm leading-relaxed text-muted">
+                  {card.description}
+                </p>
+                <span className="mt-auto flex items-center justify-between gap-3 text-sm font-bold text-grape">
+                  {card.action}
+                  <ArrowRight size={18} aria-hidden="true" />
+                </span>
+              </div>
+            </Link>
+          ))
+        )}
       </div>
     </section>
   );

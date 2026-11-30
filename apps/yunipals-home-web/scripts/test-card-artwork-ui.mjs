@@ -35,11 +35,12 @@ const q=new QueryClient({defaultOptions:{queries:{retryDelay:10}}});
 window.refresh=()=>q.invalidateQueries();
 function HistoryActions(){
  const artwork=useBoosterArtwork(location.origin+'/original.json',{collection:'0x2222222222222222222222222222222222222222',tokenId:'1'});
- return <MonsterActionCards tokenId="1" canAdventure={false} canGrade={false} hasHistory={artwork.hasHistory}/>;
+ return <MonsterActionCards tokenId="1" canAdventure={false} canGrade={false} hasHistory={artwork.hasHistory} loading={artwork.isActionsPending}/>;
 }
+function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
 createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
 <div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{['1','2'].map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
-<HistoryActions/></QueryClientProvider></MemoryRouter>);
+<ActionPreview/></QueryClientProvider></MemoryRouter>);
 `
 };
 const server = await createServer({
@@ -77,7 +78,7 @@ const server = await createServer({
           if (req.url !== "/") return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
-            '<div id="root"></div><script type="module" src="/@id/__x00__virtual:artwork-entry.tsx"></script>'
+            '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:artwork-entry.tsx"></script></body></html>'
           );
         });
       }
@@ -110,6 +111,10 @@ try {
     gradedFail = false,
     gradedVersion = "2",
     historyCount;
+  let releaseStatus;
+  const statusGate = new Promise((resolve) => {
+    releaseStatus = resolve;
+  });
   let releaseOriginal;
   const originalGate = new Promise((resolve) => {
     releaseOriginal = resolve;
@@ -130,7 +135,8 @@ try {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== new URL(origin).origin) return route.abort();
-    if (url.pathname === "/status")
+    if (url.pathname === "/status") {
+      await statusGate;
       return route.fulfill({
         status: statusFail ? 503 : 200,
         json: statusFail
@@ -144,6 +150,7 @@ try {
               }
             }
       });
+    }
     if (url.pathname === "/original.json") {
       await originalGate;
       return route.fulfill({
@@ -175,7 +182,13 @@ try {
   const actionSection = page.getByRole("region", {
     name: "Explore this Yunipal"
   });
-  assert.equal(await actionSection.count(), 0);
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Loading options for this Yunipal" })
+    .waitFor();
+  assert.equal(await actionSection.getByRole("link").count(), 0);
+  releaseStatus();
+  await actionSection.waitFor({ state: "detached" });
   assert.notEqual(
     await page
       .locator(".card-artwork-loader-face")
@@ -285,6 +298,83 @@ try {
   await historyLink.waitFor();
   console.log(
     "PASS history cards require grading history or changed artwork; empty sections stay hidden"
+  );
+  let releaseActions;
+  const actionGate = new Promise((resolve) => {
+    releaseActions = resolve;
+  });
+  await page.route("**/images/monster-actions/*", async (route) => {
+    await actionGate;
+    if (route.request().url().includes("grading-v1")) return route.abort();
+    return route.continue();
+  });
+  await page.evaluate(() =>
+    window.__actions({
+      tokenId: "1",
+      canAdventure: true,
+      canGrade: true,
+      hasHistory: false
+    })
+  );
+  await actionSection.scrollIntoViewIfNeeded();
+  const actionLoaders = actionSection.locator(".card-artwork-loader");
+  await page.waitForFunction(
+    () => document.querySelectorAll("section .card-artwork-loader").length === 2
+  );
+  const adventureLink = actionSection.getByRole("link", {
+    name: /Explore adventures/
+  });
+  assert.equal(await adventureLink.getAttribute("href"), "/adventures/cards/1");
+  await page.setViewportSize({ width: 1200, height: 1000 });
+  await page.screenshot({
+    path: "/tmp/yunipals-action-loading-desktop.png",
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  assert.equal(
+    await actionLoaders
+      .first()
+      .locator(".card-artwork-loader-face")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none"
+  );
+  const before = await adventureLink.boundingBox();
+  await page.screenshot({
+    path: "/tmp/yunipals-action-loading-mobile.png",
+    fullPage: true
+  });
+  releaseActions();
+  await page.waitForFunction(
+    () => document.querySelectorAll("section .card-artwork-loader").length === 0
+  );
+  const after = await adventureLink.boundingBox();
+  assert.ok(
+    Math.abs(before.height - after.height) < 1,
+    "Illustration loading must preserve the card height"
+  );
+  assert.equal(
+    await actionSection.getByText("Illustration unavailable").count(),
+    1
+  );
+  assert.equal(await actionSection.getByRole("link").count(), 2);
+  assert.equal(
+    await actionSection
+      .locator('img[alt^="A grinning"]')
+      .evaluate(
+        (img) =>
+          img.complete &&
+          img.naturalWidth > 0 &&
+          getComputedStyle(img).opacity === "1"
+      ),
+    true
+  );
+  console.log(
+    "PASS action availability skeleton, delayed illustrations, stable layout, usable links, failed image fallback and reduced motion on desktop/mobile"
   );
   assert.deepEqual(errors, []);
 } finally {

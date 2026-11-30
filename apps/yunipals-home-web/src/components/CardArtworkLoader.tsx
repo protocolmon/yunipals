@@ -1,9 +1,22 @@
 import { Sparkles } from "lucide-react";
 
-export function CardArtworkLoader({ label }: { label: string }) {
+import { cn } from "@/lib/utils";
+
+export function CardArtworkLoader({
+  label,
+  message = "Loading your pal…",
+  className
+}: {
+  label: string;
+  message?: string;
+  className?: string;
+}) {
   return (
     <div
-      className="card-artwork-loader flex aspect-[2/3] w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-card bg-lavender/30 p-3 text-grape"
+      className={cn(
+        "card-artwork-loader flex aspect-[2/3] w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-card bg-lavender/30 p-3 text-grape",
+        className
+      )}
       role="status"
       aria-label={`Loading artwork for ${label}`}
     >
@@ -14,9 +27,7 @@ export function CardArtworkLoader({ label }: { label: string }) {
         </span>
         <Sparkles className="card-artwork-loader-spark h-5 w-5" />
       </div>
-      <span className="text-center text-xs font-semibold">
-        Loading your pal…
-      </span>
+      <span className="text-center text-xs font-semibold">{message}</span>
     </div>
   );
 }
