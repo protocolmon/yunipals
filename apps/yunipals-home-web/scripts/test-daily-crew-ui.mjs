@@ -254,7 +254,15 @@ try {
     .nth(2)
     .getByRole("button")
     .click();
-  await choose(4);
+  await page
+    .getByText("Showing companions born today (UTC) to complete your crew.")
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Choose Yunipal #4", exact: true })
+      .count(),
+    0
+  );
   assert.equal(
     await page
       .getByRole("button", { name: /Review crew and sacrifices/ })
@@ -703,6 +711,10 @@ try {
   await page
     .getByRole("button", { name: "Choose Yunipal #1", exact: true })
     .waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: "Open packs", exact: true }).count(),
+    0
+  );
   await choose(1);
   await slots.nth(0).getByRole("radio").waitFor();
   await slots.nth(1).getByRole("button").click();
@@ -715,6 +727,59 @@ try {
   );
   console.log(
     "PASS crew picker filters grades, cooldowns, locks, pending actions, ownership, wrong traits and duplicate slots; empty filtered pages retain pagination"
+  );
+  // Any last slot must supply the newborn; replacing the only newborn must preserve it.
+  paginatedWallet = false;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew`
+  );
+  await choose(1);
+  await slots.nth(2).getByRole("button").click();
+  await choose(4);
+  await slots.nth(1).getByRole("button").click();
+  await page.getByText(/No matching companions born today/).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /^Choose Yunipal/ }).count(),
+    0
+  );
+  const openPacks = page.getByRole("link", { name: "Open packs", exact: true });
+  assert.equal(await openPacks.getAttribute("href"), "/boosters");
+  await slots
+    .nth(2)
+    .getByRole("button", { name: "Yuniair", exact: true })
+    .click();
+  await choose(3);
+  await slots.nth(1).getByRole("button").click();
+  await choose(2);
+  assert.equal(await openPacks.count(), 0);
+  await slots
+    .nth(2)
+    .getByRole("button", { name: "Yuniair", exact: true })
+    .click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Choose Yunipal #4", exact: true })
+      .count(),
+    0
+  );
+  await page
+    .getByRole("button", { name: "Remove Yunipal #3 from crew", exact: true })
+    .click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Choose Yunipal #4", exact: true })
+      .count(),
+    0
+  );
+  await page
+    .getByRole("button", { name: "Remove Yunipal #2 from crew", exact: true })
+    .click();
+  await slots.nth(2).getByRole("button").click();
+  await page
+    .getByRole("button", { name: "Choose Yunipal #4", exact: true })
+    .waitFor();
+  console.log(
+    "PASS newborn filtering for the final slot and replacements, eligibility recalculated after removal, and pack-opening CTA for empty matches"
   );
   // The prominent indicator also covers delayed rules when card data arrives first.
   let releaseRules;

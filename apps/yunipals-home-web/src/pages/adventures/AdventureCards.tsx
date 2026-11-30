@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import type { ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   cardFinishes,
@@ -89,13 +90,15 @@ export function AdventureWallet({
   compatibleWith,
   onSelect,
   filterCard,
-  emptyMessage
+  emptyMessage,
+  emptyAction
 }: {
   owner: string;
   compatibleWith?: string;
   onSelect?: (card: AdventureCard) => void;
   filterCard?: (card: AdventureCard) => boolean;
   emptyMessage?: string;
+  emptyAction?: ReactNode;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["evolution", "owned", owner.toLowerCase(), compatibleWith],
@@ -133,19 +136,22 @@ export function AdventureWallet({
         ))}
       </div>
       {!query.isPending && !query.isError && !cards.length && (
-        <p className="py-6 text-muted">
-          {emptyMessage ? (
-            <>
-              {emptyMessage}
-              {query.hasNextPage &&
-                " Load more cards to check the rest of your collection."}
-            </>
-          ) : compatibleWith ? (
-            "No compatible partner on this page. First fusions need neighbouring sequence positions from the same original; second fusions need a different original lineage. Singularity pairs need the same UTC mint date, pack type, species, color, horn, glitter and sequence."
-          ) : (
-            "No cards found for this wallet yet. Your base cards and fusions appear together here."
-          )}
-        </p>
+        <div className="py-6">
+          <p className="text-muted">
+            {emptyMessage ? (
+              <>
+                {emptyMessage}
+                {query.hasNextPage &&
+                  " Load more cards to check the rest of your collection."}
+              </>
+            ) : compatibleWith ? (
+              "No compatible partner on this page. First fusions need neighbouring sequence positions from the same original; second fusions need a different original lineage. Singularity pairs need the same UTC mint date, pack type, species, color, horn, glitter and sequence."
+            ) : (
+              "No cards found for this wallet yet. Your base cards and fusions appear together here."
+            )}
+          </p>
+          {emptyAction && <div className="mt-4">{emptyAction}</div>}
+        </div>
       )}
       {query.hasNextPage && (
         <button

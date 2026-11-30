@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Gift, X } from "lucide-react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { formatEther, type Address } from "viem";
 import { adventureAbi } from "@protopals/yunipals-market-core/evolutionAbi";
@@ -165,6 +165,14 @@ export function DailyCrewBuilder({
     ? dailyCrewLabels(rules)
     : ["Today's color", "Diamond horn", "Today's species"];
   const cards = crew.filter((card): card is AdventureCard => card !== null);
+  const requiresNewborn = Boolean(
+    rules &&
+      crew.every(
+        (member, index) =>
+          index === slot ||
+          (member !== null && !isCrewNewborn(member, rules.day))
+      )
+  );
   const eligibility = rules
     ? crewEligibility(cards, rules)
     : "Loading today's requirements…";
@@ -233,6 +241,10 @@ export function DailyCrewBuilder({
     }
     if (!crewSlotMatches(card, slot, rules)) {
       setError(`This slot needs ${labels[slot]}.`);
+      return;
+    }
+    if (requiresNewborn && !isCrewNewborn(card, rules.day)) {
+      setError("Choose a companion born today (UTC) to complete your crew.");
       return;
     }
     if (
@@ -440,6 +452,11 @@ export function DailyCrewBuilder({
               <h3 className="mb-3 font-display text-xl">
                 Choose your {labels[slot]}
               </h3>
+              {requiresNewborn && (
+                <p className="mb-4 text-sm text-muted">
+                  Showing companions born today (UTC) to complete your crew.
+                </p>
+              )}
               <AdventureWallet
                 owner={address}
                 onSelect={choose}
@@ -447,12 +464,23 @@ export function DailyCrewBuilder({
                   card.owner.toLowerCase() === address.toLowerCase() &&
                   !crewCardUnavailable(card, rules.timestamp) &&
                   crewSlotMatches(card, slot, rules) &&
+                  (!requiresNewborn || isCrewNewborn(card, rules.day)) &&
                   !crew.some(
                     (member, index) =>
                       index !== slot && member?.tokenId === card.tokenId
                   )
                 }
-                emptyMessage="No eligible companions for this slot among your loaded cards."
+                emptyMessage={
+                  requiresNewborn
+                    ? "No matching companions born today (UTC) among your loaded cards. Open packs to discover new Yunipals."
+                    : "No eligible companions for this slot among your loaded cards."
+                }
+                emptyAction={
+                  <Link to="/boosters" className={adventureButton}>
+                    <Gift size={18} aria-hidden="true" />
+                    Open packs
+                  </Link>
+                }
               />
             </div>
           )}
