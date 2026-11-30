@@ -62,6 +62,10 @@ Layout & Spacing
 - Respect the container and radius tokens defined in Tailwind/config: `container.center`, `padding: 2rem`, and `--radius`.
 - Buttons and inputs should use rounded-full/rounded tokens consistent with `button.tsx` variants.
 
+Action Controls
+- Refresh and recheck actions should use compact icon-only buttons, placed beside the related primary action where possible. Include an accessible label and tooltip, preserve visible keyboard focus, and disable the button while refreshing.
+- Avoid link-style action buttons where possible; use the standard button styles for actions. Keep semantic links for navigation, including navigation CTAs styled as buttons.
+
 Accessibility
 - Use semantic HTML (buttons for actions; links for navigation).
 - Provide `aria-*` attributes and labels for interactive elements (menus, dialogs, toggles).

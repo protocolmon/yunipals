@@ -161,12 +161,14 @@ try {
   let availabilityOverride;
   let availabilityGate;
   let availabilityFailure = 0;
+  let availabilityReads = 0;
   let walletReads = 0;
   let checkedWalletPages;
   let walletFailure = false;
   let walletGate;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
     if (route.request().url().includes("/crew/availability")) {
+      availabilityReads++;
       await availabilityGate;
       return route.fulfill(
         availabilityFailure
@@ -883,9 +885,50 @@ try {
     path: "/tmp/yunipals-crew-open-packs-desktop.png",
     fullPage: true
   });
+  // The settled result stays put beyond the old polling interval and on focus/reconnect.
+  const settledReads = availabilityReads;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await page.waitForTimeout(16000);
+  assert.equal(availabilityReads, settledReads);
+  const refreshCrew = page.getByRole("button", {
+    name: "Refresh crew availability",
+    exact: true
+  });
+  assert.equal(await refreshCrew.textContent(), "");
+  assert.equal(
+    await refreshCrew
+      .locator("..")
+      .getByRole("link", { name: "Open packs", exact: true })
+      .count(),
+    1
+  );
+  availabilityGate = new Promise((resolve) => {
+    releaseAvailability = resolve;
+  });
+  await refreshCrew.click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('button[aria-label="Refresh crew availability"]')
+        ?.disabled
+  );
+  assert.equal(await refreshCrew.getAttribute("aria-busy"), "true");
+  assert.equal(availabilityReads, settledReads + 1);
+  releaseAvailability();
+  availabilityGate = undefined;
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('button[aria-label="Refresh crew availability"]')
+        ?.disabled
+  );
   // The fast endpoint can fail without falling back to manual pagination.
   availabilityFailure = 503;
-  await page.getByRole("button", { name: "Check again", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Refresh crew availability", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Choose Yunipal #1", exact: true })
     .waitFor();
@@ -953,7 +996,9 @@ try {
     oldCards.filter((value) => value.tokenId !== cards[2].tokenId),
     [cards[2]]
   ];
-  await page.getByRole("button", { name: "Check again", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Refresh crew availability", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Choose Yunipal #1", exact: true })
     .waitFor();

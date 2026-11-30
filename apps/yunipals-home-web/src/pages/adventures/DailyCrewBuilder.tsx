@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Gift, X } from "lucide-react";
+import { Gift, RefreshCw, X } from "lucide-react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { formatEther, type Address } from "viem";
 import { adventureAbi } from "@protopals/yunipals-market-core/evolutionAbi";
@@ -83,8 +83,10 @@ export function DailyCrewBuilder({
     ],
     enabled: Boolean(address && rules?.enabled && rules.ready),
     queryFn: ({ signal }) => fetchCrewAvailability(address!, rules!, signal),
-    refetchInterval: 15000,
-    retry: 1
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false
   });
   const placingInitialCard = Boolean(
     validInitialId &&
@@ -462,23 +464,31 @@ export function DailyCrewBuilder({
                         : "Open a pack to discover new companions for your crew."}{" "}
                       Pack contents are random, so a match isn’t guaranteed.
                     </p>
-                    <Link
-                      to="/boosters"
-                      className={cn(adventureButton, "mt-4")}
-                    >
-                      <Gift size={18} aria-hidden="true" />
-                      Open packs
-                    </Link>
+                    <div className="mt-4 flex items-center justify-center gap-3 sm:justify-start">
+                      <Link to="/boosters" className={adventureButton}>
+                        <Gift size={18} aria-hidden="true" />
+                        Open packs
+                      </Link>
+                      <button
+                        type="button"
+                        aria-label="Refresh crew availability"
+                        title="Refresh crew availability"
+                        aria-busy={availability.isFetching}
+                        disabled={availability.isFetching}
+                        onClick={() => void availability.refetch()}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-white text-grape transition-colors hover:bg-lavender/30 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-grape"
+                      >
+                        <RefreshCw
+                          className={cn(
+                            "h-5 w-5",
+                            availability.isFetching &&
+                              "animate-spin motion-reduce:animate-none"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="mt-4 flex flex-wrap items-center gap-4">
-                  <button
-                    className="text-sm font-bold text-grape underline"
-                    disabled={availability.isFetching}
-                    onClick={() => void availability.refetch()}
-                  >
-                    {availability.isFetching ? "Checking…" : "Check again"}
-                  </button>
                 </div>
               </div>
             )}
