@@ -1,11 +1,12 @@
-// Actual artwork hook, loader and thumbnails; only network responses are fixtures.
+// Render real artwork using only the assets included in the curated release.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { createServer, transformWithEsbuild } from "vite";
+import { evolutionPublicAssets } from "./boosters/evolution-public-assets.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -15,6 +16,13 @@ const { values } = parseArgs({
 });
 const root = fileURLToPath(new URL("..", import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), "card-artwork-test-"));
+// Vite normally serves every public file and would hide release omissions.
+const publicDir = join(cacheDir, "release-public");
+for (const asset of evolutionPublicAssets) {
+  const target = join(publicDir, asset);
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(join(root, "public", asset), target);
+}
 const modules = {
   "virtual:artwork-entry.tsx": `
 import React from 'react';import {createRoot} from 'react-dom/client';
@@ -27,6 +35,7 @@ createRoot(document.getElementById('root')).render(<main className="mx-auto max-
 const server = await createServer({
   root,
   cacheDir,
+  publicDir,
   configFile: false,
   esbuild: { jsx: "automatic" },
   resolve: {
@@ -124,6 +133,12 @@ try {
       )
     );
   }
+  const sheetUrl = await page
+    .getByRole("link", { name: "View all 121 bottles" })
+    .getAttribute("href");
+  const sheet = await page.request.get(new URL(sheetUrl, page.url()).href);
+  assert.equal(sheet.status(), 200);
+  assert.match(sheet.headers()["content-type"], /^image\/webp/);
   await page.getByRole("combobox", { name: "Form", exact: true }).click();
   await page.getByRole("option", { name: "Veil", exact: true }).click();
   await page.screenshot({
@@ -138,6 +153,11 @@ try {
     await trigger.click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("dialog img")].some(
+        (img) => img.complete && img.naturalWidth > 0
+      )
+    );
     const viewer = dialog.getByRole("group", {
       name: "Interactive Yunipal card",
       exact: true

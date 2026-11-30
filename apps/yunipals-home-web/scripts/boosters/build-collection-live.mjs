@@ -12,6 +12,7 @@ import { resolve, relative, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
+import { evolutionPublicAssets } from "./evolution-public-assets.mjs";
 import { validateBoosterSetup } from "../../src/lib/boosterSetup.ts";
 import { ypalFrontendDeployment } from "./ypal-frontend-deployment.mjs";
 import { animeDeploymentPackageSha256 } from "../../src/lib/animeDeployment.ts";
@@ -264,23 +265,7 @@ const assets = [
 
         "images/monster-actions/grading-v1.webp",
         "images/monster-actions/history-v1.webp",
-        ...[
-          "01-holy-voidheart-avatar",
-          "02-aggressive-bloom-fangs",
-          "03-calm-frost-runes",
-          "04-chill-ember-wings",
-          "05-happy-solar-veil",
-          "06-panicked-storm-spines",
-          "07-mischievous-dreadthorn-talons",
-          "08-proud-bloodmoon-sovereign",
-          "09-curious-crystal-crest",
-          "10-melancholic-tidal-wraith",
-          "11-sinister-starlight-hide",
-          "finishes/normal",
-          "finishes/golden",
-          "finishes/black",
-          ...Array.from({ length: 121 }, (_, i) => `serums/${i + 1}`)
-        ].map((name) => `images/evolution/${name}.webp`),
+        ...evolutionPublicAssets,
         "images/bitcoin-unidragon-square.webp",
         "images/brandkit/yunipals-logo.png",
         "images/brandkit/yunipals-brandkit.zip",
