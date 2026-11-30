@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import {
@@ -70,7 +71,22 @@ const schema = z.object({
 
 export function PortalCompetitions() {
   const { tracker } = usePortalTransactions();
-  const [before, setBefore] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedBefore = searchParams.get("before");
+  const before =
+    requestedBefore &&
+    /^[1-9][0-9]{0,77}$/.test(requestedBefore) &&
+    BigInt(requestedBefore) < 2n ** 256n
+      ? requestedBefore
+      : undefined;
+  const setBefore = (value: string | undefined) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set("before", value);
+      else next.delete("before");
+      return next;
+    });
+  };
   const query = useQuery({
     queryKey: ["portals", "competitions", before],
     queryFn: async ({ signal }) =>

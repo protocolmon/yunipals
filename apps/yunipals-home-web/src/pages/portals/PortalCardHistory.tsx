@@ -6,6 +6,7 @@ import { CardLightbox } from "@/components/CardLightbox";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { fetchPortalCard, portalImage } from "@/lib/portals";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
+import { PortalGradingNotes } from "./PortalGradingNotes";
 import { PortalSpellProgress } from "./PortalSpellProgress";
 
 export function PortalCardHistory() {
@@ -142,42 +143,10 @@ export function PortalCardHistory() {
                         </p>
                       )}
                       {publication && (
-                        <details className="mt-6 border-t border-line pt-5 text-sm">
-                          <summary className="cursor-pointer rounded font-semibold text-grape focus-visible:ring-2 focus-visible:ring-grape">
-                            Spell and grading notes
-                          </summary>
-                          <p className="mt-3 whitespace-pre-wrap break-words">
-                            {publication.spell}
-                          </p>
-                          {publication.result.gradingReason && (
-                            <p className="mt-3 text-muted">
-                              {publication.result.gradingReason}
-                            </p>
-                          )}
-                          {publication.result.originality?.reason && (
-                            <p className="mt-3 text-muted">
-                              {publication.result.originality.reason}
-                            </p>
-                          )}
-                          {publication.result.originality?.sources?.map(
-                            (source) => (
-                              <blockquote
-                                key={source.requestId}
-                                className="mt-3 border-l-2 border-lavender pl-3"
-                              >
-                                <p className="font-semibold">
-                                  Earlier spell #{source.requestId}
-                                </p>
-                                <p className="mt-1 whitespace-pre-wrap break-words">
-                                  {source.excerpt}
-                                </p>
-                                <p className="mt-1 text-muted">
-                                  {source.reason}
-                                </p>
-                              </blockquote>
-                            )
-                          )}
-                        </details>
+                        <PortalGradingNotes
+                          publication={publication}
+                          reportURI={attempt.result.reportURI}
+                        />
                       )}
                       {publication?.result.slab && (
                         <button

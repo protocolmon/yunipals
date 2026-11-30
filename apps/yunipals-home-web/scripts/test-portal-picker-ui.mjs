@@ -128,12 +128,16 @@ export function usePortals(){
  const address=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>owner);
  return {address,chainId:8453,client,busy:false,phase:'idle',prepare:async(tokenId,spell)=>{window.__prepared={tokenId,spell};}};
 }
+export const useAccount=()=>({});
+export const usePublicClient=()=>undefined;
+export const useWalletClient=()=>({});
 export const useSwitchChain=()=>({switchChain:()=>{}});
 export const useConnectModal=()=>({openConnectModal:()=>window.__wallet('${owner}')});`,
-  "virtual:portal-unrelated.tsx": `export const boosterButtonClass='rounded-full bg-grape p-3 text-white';export const PortalCompetitions=()=>null;`,
+  "virtual:portal-unrelated.tsx": `export const boosterButtonClass='rounded-full bg-grape p-3 text-white';export const PortalCompetitions=()=>null;export const usePortalTransactions=()=>({tracker:null});`,
   "virtual:portal-entry.tsx": `
 import React from 'react';import {createRoot} from 'react-dom/client';
-import {MemoryRouter,Routes,Route} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter,Routes,Route,useNavigate} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {PortalCompetitions} from '/src/pages/portals/PortalCompetitions.tsx';
 import {PortalPage} from '/src/pages/portals/PortalPage';import {PortalCardHistory} from '/src/pages/portals/PortalCardHistory';import {environment} from '/src/environment';import '/src/globals.css';
 environment.portalApiUrl=new URL('/fixture',location.href).href;
 environment.yunipalsIndexerUrl=new URL('/fixture',location.href).href;
@@ -141,7 +145,8 @@ const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindo
 window.__refresh=()=>query.invalidateQueries({queryKey:['portals','active']});
 window.__refreshCounts=()=>query.invalidateQueries({queryKey:['portals','matching-cards']});
 window.__refreshCard=()=>query.invalidateQueries({queryKey:['portals','card']});
-createRoot(document.getElementById('root')).render(<React.StrictMode><MemoryRouter initialEntries={[location.pathname==='/__portal-progress'?'/grading/cards/508':'/grading?card=4']}><QueryClientProvider client={query}><Routes><Route path="/grading/cards/:tokenId" element={<PortalCardHistory/>}/><Route path="*" element={<PortalPage/>}/></Routes></QueryClientProvider></MemoryRouter></React.StrictMode>);`
+function GradingPage(){window.__navigate=useNavigate();return location.pathname==='/__portal-progress'?<PortalCompetitions/>:<PortalPage/>;}
+createRoot(document.getElementById('root')).render(<React.StrictMode><MemoryRouter initialEntries={[location.pathname==='/__portal-progress'?'/grading/cards/508':'/grading?card=4']}><QueryClientProvider client={query}><Routes><Route path="/grading/cards/:tokenId" element={<PortalCardHistory/>}/><Route path="*" element={<GradingPage/>}/></Routes></QueryClientProvider></MemoryRouter></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "portal-picker-vite-"));
 const server = await createServer({
@@ -178,6 +183,7 @@ const server = await createServer({
           return "\0virtual:portal-wallet.ts";
         if (
           id.endsWith("/BoosterActionButton") ||
+          id.endsWith("/usePortalTransactions") ||
           id.endsWith("/PortalCompetitions")
         )
           return "\0virtual:portal-unrelated.tsx";
@@ -242,7 +248,10 @@ try {
   });
   page.setDefaultTimeout(15000);
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+    console.error(error.message);
+  });
   let countMode = "normal";
   const progressCard = {
     tokenId: "508",
@@ -262,10 +271,56 @@ try {
   };
   const selectedRounds = [];
   let cardRpcChecks = 0;
+  let reportReads = 0;
+  let reportFails = false;
+  let reportTheme = { batchId: "3", title: "Moonlit guardians" };
+  let reportRequestId = "7";
+  const competitionPages = [];
   const countRequests = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== "127.0.0.1") return route.abort();
+    if (url.pathname.startsWith("/images/test-grading-report")) {
+      reportReads++;
+      return route.fulfill({
+        status: reportFails ? 503 : 200,
+        json: { requestId: reportRequestId, competitionTheme: reportTheme }
+      });
+    }
+    if (url.pathname === "/fixture/v1/portals/competitions") {
+      const before = url.searchParams.get("before");
+      competitionPages.push(before);
+      const id = before ? String(BigInt(before) - 1n) : "10";
+      return route.fulfill({
+        json: {
+          competition: {
+            address: other,
+            fee: "100000",
+            batchSize: "111",
+            nextBatch: "10",
+            accepting: true,
+            phase: "open",
+            theme: { title: "Current challenge", brief: "Today's theme", hash }
+          },
+          batches: [
+            {
+              id,
+              funded: 111,
+              completed: 111,
+              settled: true,
+              ready: true,
+              pool: "11100000",
+              theme: {
+                title: id === "3" ? "Moonlit guardians" : "Another challenge",
+                brief: "Fixture theme"
+              },
+              leaders: []
+            }
+          ],
+          nextBefore: id === "10" ? "5" : null
+        }
+      });
+    }
     if (url.pathname === "/images/test-graded-slab.svg")
       return route.fulfill({
         contentType: "image/svg+xml",
@@ -780,7 +835,7 @@ try {
         artwork: progressCard.originalArtwork,
         scores: [87, 79, 69, 89],
         copied: false,
-        reportURI: "fixture:report",
+        reportURI: "/images/test-grading-report.json",
         spellURI: "fixture:spell",
         completedAt: "2"
       }
@@ -819,7 +874,20 @@ try {
   assert(await original.isVisible());
   await page.keyboard.press("Enter");
   assert.equal(await original.isVisible(), false);
+  assert.equal(
+    reportReads,
+    0,
+    "Collapsed notes must not fetch grading reports"
+  );
   await page.getByText("Spell and grading notes", { exact: true }).click();
+  const challengeLink = page.getByRole("link", {
+    name: "View grading challenge #3 · Moonlit guardians"
+  });
+  await challengeLink.waitFor();
+  assert.equal(
+    await challengeLink.getAttribute("href"),
+    "/grading?before=4#competition-standings"
+  );
   await page
     .getByText(progressCard.publication[0].spell, { exact: true })
     .waitFor();
@@ -937,6 +1005,64 @@ try {
     await originalToggle.click();
     await page.emulateMedia({ reducedMotion: "reduce" });
   }
+  await challengeLink.focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("article", { name: "Competition 3 standings" })
+    .waitFor();
+  assert.equal(competitionPages.at(-1), "4");
+  await page.getByRole("button", { name: "Latest competitions" }).click();
+  await page
+    .getByRole("article", { name: "Competition 10 standings" })
+    .waitFor();
+  assert.equal(competitionPages.at(-1), null);
+  await page.evaluate(() => window.__navigate(-1));
+  await page
+    .getByRole("article", { name: "Competition 3 standings" })
+    .waitFor();
+  await page.evaluate(() => window.__navigate(-1));
+  await page.getByText("Spell and grading notes", { exact: true }).click();
+  await challengeLink.waitFor();
+  assert.equal(
+    reportReads,
+    1,
+    "Immutable reports should be reused after navigation"
+  );
+
+  // Old reports without a challenge and failed/mismatched reports must never
+  // send collectors to the current challenge or an unrelated attempt.
+  reportTheme = null;
+  progressCard.history[0].result.reportURI =
+    "/images/test-grading-report-legacy.json";
+  await page.evaluate(() => window.__refreshCard());
+  await page.waitForFunction(
+    () => !document.querySelector('a[href*="before=4"]')
+  );
+  await page
+    .getByText(progressCard.publication[0].spell, { exact: true })
+    .waitFor();
+  reportFails = true;
+  progressCard.history[0].result.reportURI =
+    "/images/test-grading-report-retry.json";
+  await page.evaluate(() => window.__refreshCard());
+  const retryChallenge = page.getByRole("button", {
+    name: "Retry grading challenge"
+  });
+  await retryChallenge.waitFor();
+  assert.equal(await challengeLink.count(), 0);
+  reportFails = false;
+  reportTheme = { batchId: "3", title: "Moonlit guardians" };
+  await retryChallenge.click();
+  await challengeLink.waitFor();
+  reportRequestId = "99";
+  progressCard.history[0].result.reportURI =
+    "/images/test-grading-report-mismatch.json";
+  await page.evaluate(() => window.__refreshCard());
+  await retryChallenge.waitFor();
+  assert.equal(await challengeLink.count(), 0);
+  console.log(
+    "PASS: lazy grading report, archived challenge navigation, browser back, legacy reports and report failure recovery"
+  );
   assert.deepEqual(errors, []);
   console.log(
     "PASS: grading copy, eligibility, pagination, selection, review, keyboard focus, portal/wallet changes, retry, empty state, mobile layout and graded-card lightbox tilt"
