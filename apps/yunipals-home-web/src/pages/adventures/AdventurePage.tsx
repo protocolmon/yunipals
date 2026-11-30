@@ -72,7 +72,6 @@ export function AdventurePage() {
     query: { enabled: environment.evolutionEnabled, refetchInterval: 10000 }
   });
   const [choosing, setChoosing] = useState(false);
-  const [showCompanions, setShowCompanions] = useState(false);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const dialog = useRef<HTMLDialogElement>(null);
   const validId = !!tokenId && /^[1-9][0-9]{0,77}$/.test(tokenId);
@@ -668,24 +667,6 @@ export function AdventurePage() {
             </section>
           )}
           {card && <AdventureJourney card={card} />}
-          {!tokenId && (
-            <section id="your-cards" className="mt-12 scroll-mt-8">
-              <h2 className="mb-4 font-display text-2xl font-bold">
-                Your companions, together
-              </h2>
-              {account.address &&
-                (showCompanions ? (
-                  <AdventureWallet owner={account.address} />
-                ) : (
-                  <button
-                    className={adventureButton}
-                    onClick={() => setShowCompanions(true)}
-                  >
-                    Browse your companions
-                  </button>
-                ))}
-            </section>
-          )}
           {!account.address ? (
             <button
               className={cn(adventureButton, "mt-6")}
