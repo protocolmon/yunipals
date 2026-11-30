@@ -160,14 +160,14 @@ try {
   let paginatedWallet = false;
   let availabilityOverride;
   let availabilityGate;
-  let availabilityFailure = false;
+  let availabilityFailure = 0;
   let walletReads = 0;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
     if (route.request().url().includes("/crew/availability")) {
       await availabilityGate;
       return route.fulfill(
         availabilityFailure
-          ? { status: 503, json: { error: "Crew check unavailable" } }
+          ? { status: availabilityFailure, body: "" }
           : {
               json: {
                 day: rules.day,
@@ -843,7 +843,7 @@ try {
       .getAttribute("href"),
     "/boosters"
   );
-  availabilityFailure = true;
+  availabilityFailure = 503;
   await page.getByRole("button", { name: "Check again", exact: true }).click();
   await page
     .getByRole("button", { name: "Retry crew check", exact: true })
@@ -854,17 +854,48 @@ try {
       .count(),
     0
   );
-  availabilityFailure = false;
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  assert.ok(walletReads > readsBeforeCheck);
+  // An older API may not have the optimization endpoint during a rollout.
+  availabilityFailure = 404;
+  linkedCardOverride = cards[0];
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=1`
+  );
+  await page
+    .getByRole("button", { name: "Retry crew check", exact: true })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
+    .waitFor();
+  await page.getByRole("heading", { name: /^Choose your/ }).waitFor();
+  for (const value of unavailableCards) {
+    assert.equal(
+      await page
+        .getByRole("button", {
+          name: `Choose Yunipal #${value.tokenId}`,
+          exact: true
+        })
+        .count(),
+      0
+    );
+  }
+  availabilityFailure = 0;
   availabilityOverride = undefined;
   await page
     .getByRole("button", { name: "Retry crew check", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .getByRole("button", { name: "Retry crew check", exact: true })
+    .waitFor({ state: "hidden" });
+  await page
+    .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
     .waitFor();
   assert.ok(walletReads > readsBeforeCheck);
   console.log(
-    "PASS lightweight preflight blocks wallet loading, explains missing traits/newborns, and retries without reporting outages as missing cards"
+    "PASS lightweight preflight blocks wallet loading, explains missing traits/newborns, and falls back on 503/404 without losing preselection or eligibility filtering"
   );
   let releaseRules;
   crewGate = new Promise((resolve) => {

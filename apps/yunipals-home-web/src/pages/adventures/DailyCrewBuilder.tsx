@@ -381,8 +381,9 @@ export function DailyCrewBuilder({
             />
           )}
           {availability.isError && (
-            <p role="alert" className="mt-5">
-              We couldn’t check your crew yet. {availability.error.message}{" "}
+            <p role="status" className="mt-5 text-sm text-muted">
+              The quick crew check is unavailable. You can still choose from
+              your eligible companions below.{" "}
               <button
                 className="underline"
                 onClick={() => void availability.refetch()}
@@ -463,11 +464,14 @@ export function DailyCrewBuilder({
             )}
         </>
       )}
+      {/* Availability is an optimization; the picker and quote still validate
+          eligibility when that endpoint is missing or temporarily unavailable. */}
       {rules?.enabled &&
         rules.ready &&
         !placingInitialCard &&
         (!address ||
-          (availability.data?.canFormCrew && !availability.isError)) && (
+          availability.isError ||
+          availability.data?.canFormCrew) && (
           <>
             <p className="mt-3 text-sm text-muted">
               Requirements change at 00:00 UTC. Each participating monster has a
