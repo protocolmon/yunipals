@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronDown, Sparkles } from "lucide-react";
+import { Expand, ChevronDown, Sparkles } from "lucide-react";
 import { useParams, Link } from "react-router-dom";
+import { CardLightbox } from "@/components/CardLightbox";
 import { fetchPortalCard, portalImage } from "@/lib/portals";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { PortalSpellProgress } from "./PortalSpellProgress";
@@ -9,6 +10,10 @@ import { PortalSpellProgress } from "./PortalSpellProgress";
 export function PortalCardHistory() {
   const { tokenId = "" } = useParams();
   const [before, setBefore] = useState<string | undefined>();
+  const [expandedArtwork, setExpandedArtwork] = useState<{
+    image: string;
+    name: string;
+  } | null>(null);
   const query = useQuery({
     queryKey: ["portals", "card", tokenId, before],
     queryFn: () => fetchPortalCard(tokenId, before),
@@ -47,6 +52,14 @@ export function PortalCardHistory() {
                 const publication = card.publication.find(
                   (p) => p.requestId === attempt.id
                 );
+                const slab = publication?.result.slab;
+                const openSlab = () => {
+                  if (slab)
+                    setExpandedArtwork({
+                      image: portalImage(slab.uri),
+                      name: `${slab.cardName ?? `Graded card #${tokenId}`} · Artwork version ${slab.version}`
+                    });
+                };
                 return (
                   <article
                     key={attempt.id}
@@ -54,10 +67,10 @@ export function PortalCardHistory() {
                   >
                     <div className="flex items-center justify-center bg-gradient-to-br from-lavender/30 via-sky/10 to-grape/5 p-6 sm:p-8">
                       {publication?.result.slab ? (
-                        <a
-                          href={publication.result.slab.uri}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={openSlab}
+                          aria-haspopup="dialog"
                           className="block w-full max-w-72 rounded-2xl transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-safe:hover:-translate-y-1"
                           aria-label={`Open graded slab for artwork version ${publication.result.slab.version}`}
                         >
@@ -69,7 +82,7 @@ export function PortalCardHistory() {
                             height={1360}
                             loading={index === 0 ? "eager" : "lazy"}
                           />
-                        </a>
+                        </button>
                       ) : (
                         <p
                           role="status"
@@ -166,18 +179,15 @@ export function PortalCardHistory() {
                         </details>
                       )}
                       {publication?.result.slab && (
-                        <a
-                          href={publication.result.slab.uri}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={openSlab}
+                          aria-haspopup="dialog"
                           className="mt-6 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm font-bold transition-colors hover:bg-lavender/20 focus-visible:ring-2 focus-visible:ring-grape"
                         >
                           View full-size card
-                          <ArrowUpRight
-                            className="h-4 w-4"
-                            aria-hidden="true"
-                          />
-                        </a>
+                          <Expand className="h-4 w-4" aria-hidden="true" />
+                        </button>
                       )}
                     </div>
                   </article>
@@ -242,6 +252,13 @@ export function PortalCardHistory() {
             </div>
           </>
         )
+      )}
+      {expandedArtwork && (
+        <CardLightbox
+          artwork={expandedArtwork}
+          label={expandedArtwork.name}
+          onClose={() => setExpandedArtwork(null)}
+        />
       )}
     </main>
   );

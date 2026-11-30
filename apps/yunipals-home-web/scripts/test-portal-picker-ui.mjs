@@ -266,6 +266,11 @@ try {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== "127.0.0.1") return route.abort();
+    if (url.pathname === "/images/test-graded-slab.svg")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1360"><rect x="4" y="4" width="712" height="1352" rx="60" fill="lavender" stroke="purple" stroke-width="8"/><text x="360" y="100" text-anchor="middle" font-size="32">Graded slab test fixture</text><rect x="40" y="280" width="640" height="1020" rx="30" fill="plum"/></svg>'
+      });
     if (url.pathname === "/fixture/v1/portals/cards/508")
       return route.fulfill({ json: progressCard });
     if (url.pathname === "/fixture/v1/portals") {
@@ -746,6 +751,7 @@ try {
       result: {
         slab: {
           ...progressCard.originalArtwork,
+          uri: "/images/test-graded-slab.svg",
           version: "1",
           renderer: "fixture",
           manifest: progressCard.originalArtwork,
@@ -775,23 +781,120 @@ try {
   await page
     .getByText(progressCard.publication[0].spell, { exact: true })
     .waitFor();
-  assert.equal(
-    await page
-      .getByRole("link", { name: "View full-size card" })
-      .getAttribute("href"),
-    progressCard.originalArtwork.uri
-  );
+  const fullSize = page.getByRole("button", { name: "View full-size card" });
+  const slabPreview = page.getByRole("button", {
+    name: "Open graded slab for artwork version 1"
+  });
   for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: 1000 });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth
       )
     );
+    await fullSize.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", {
+      name: "Prismatic Dreamweaver · Artwork version 1"
+    });
+    await dialog.waitFor();
+    assert.equal(page.context().pages().length, 1);
+    const viewer = dialog.getByRole("group", {
+      name: "Interactive Yunipal card"
+    });
+    const tiltCard = viewer.locator(".tilt-card");
+    const image = viewer.locator("img");
+    assert.equal(
+      await image.getAttribute("src"),
+      progressCard.publication[0].result.slab.uri
+    );
+    await page.waitForFunction(() => {
+      const img = document.querySelector("dialog .tilt-card img");
+      return img?.complete && img.naturalWidth > 0;
+    });
+    assert(
+      await image.evaluate((img) => {
+        const bounds = img.getBoundingClientRect();
+        return (
+          getComputedStyle(img).objectFit === "contain" &&
+          bounds.left >= 0 &&
+          bounds.right <= innerWidth &&
+          bounds.top >= 0 &&
+          bounds.bottom <= innerHeight
+        );
+      })
+    );
+    // Reduced motion stays still; enabling motion restores the shared tilt controls.
+    await viewer.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(
+      await tiltCard.evaluate((el) => el.style.getPropertyValue("--rotate-y")),
+      "0deg"
+    );
+    await page.screenshot({ path: `/tmp/graded-card-viewer-${width}.png` });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(
+      () =>
+        parseFloat(
+          document
+            .querySelector("dialog .tilt-card")
+            .style.getPropertyValue("--rotate-y")
+        ) > 0
+    );
+    const bounds = await viewer.boundingBox();
+    await page.mouse.move(
+      bounds.x + bounds.width * 0.2,
+      bounds.y + bounds.height * 0.3
+    );
+    await page.waitForFunction(
+      () =>
+        parseFloat(
+          document
+            .querySelector("dialog .tilt-card")
+            .style.getPropertyValue("--rotate-y")
+        ) < 0
+    );
+    if (width === 390) {
+      const session = await page.context().newCDPSession(page);
+      const touch = (x) => [{ x, y: bounds.y + bounds.height / 2 }];
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: touch(bounds.x + bounds.width * 0.3)
+      });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: touch(bounds.x + bounds.width * 0.8)
+      });
+      await page.waitForFunction(
+        () =>
+          parseFloat(
+            document
+              .querySelector("dialog .tilt-card")
+              .style.getPropertyValue("--rotate-y")
+          ) > 0
+      );
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: []
+      });
+      await session.detach();
+    }
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert(await fullSize.evaluate((el) => el === document.activeElement));
+    assert.equal(await page.evaluate(() => document.body.style.overflow), "");
+    await slabPreview.click();
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: "Close large card view" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert(await slabPreview.evaluate((el) => el === document.activeElement));
+    await page.emulateMedia({ reducedMotion: "reduce" });
   }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: grading copy, eligibility, pagination, selection, review, keyboard focus, portal/wallet changes, retry, empty state and mobile layout"
+    "PASS: grading copy, eligibility, pagination, selection, review, keyboard focus, portal/wallet changes, retry, empty state, mobile layout and graded-card lightbox tilt"
   );
 } finally {
   await browser?.close();
