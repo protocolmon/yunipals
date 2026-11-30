@@ -362,17 +362,16 @@ try {
     1
   );
   assert.equal(await actionSection.getByRole("link").count(), 2);
-  assert.equal(
-    await actionSection
-      .locator('img[alt^="A grinning"]')
-      .evaluate(
-        (img) =>
-          img.complete &&
-          img.naturalWidth > 0 &&
-          getComputedStyle(img).opacity === "1"
-      ),
-    true
-  );
+  // Removing the loader and painting the image can land on different frames,
+  // even with the reduced-motion transition. Wait for the visible result.
+  await page.waitForFunction(() => {
+    const img = document.querySelector('section img[alt^="A grinning"]');
+    return (
+      img?.complete &&
+      img.naturalWidth > 0 &&
+      getComputedStyle(img).opacity === "1"
+    );
+  });
   console.log(
     "PASS action availability skeleton, delayed illustrations, stable layout, usable links, failed image fallback and reduced motion on desktop/mobile"
   );
