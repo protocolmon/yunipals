@@ -28,6 +28,7 @@ import { PortalUserError } from "../portals/errors.js";
 import type { EvolutionReadContext } from "../../../../packages/yunipals-indexer-server/src/evolution.js";
 import type { PoolClient } from "pg";
 import { isUnsupportedEvolutionCard } from "./chain.js";
+import { crewAvailability } from "./crewAvailability.js";
 import {
   createEvolutionAssetRuntime,
   readPublishedEvolutionAsset,
@@ -375,6 +376,121 @@ export function registerEvolutionRoutes(
       })
     )
   );
+  router.get("/v1/evolution/crew/availability", async (c) => {
+    const owner = c.req.query("owner")?.toLowerCase();
+    if (!owner || !isAddress(owner))
+      throw new PortalUserError("Invalid owner.", 400);
+    return reply(
+      await snapshot(async (r, db, ctx) => {
+        const day = Math.floor(ctx.timestamp / 86400);
+        const requestedDay = z.coerce
+          .number()
+          .int()
+          .positive()
+          .parse(c.req.query("day"));
+        if (requestedDay !== day)
+          throw new PortalUserError(
+            "Waiting for today's confirmed crew requirements. Please retry.",
+            409
+          );
+        const [enabled, rule] = await Promise.all([
+          r.chain.client.readContract({
+            address: ctx.adventures as Address,
+            abi: adventureAbi,
+            functionName: "crewMode",
+            blockNumber: ctx.block
+          }),
+          r.chain.client.readContract({
+            address: ctx.adventures as Address,
+            abi: adventureAbi,
+            functionName: "dailyCrew",
+            args: [BigInt(day)],
+            blockNumber: ctx.block
+          })
+        ]);
+        if (!enabled || !rule[3])
+          throw new PortalUserError(
+            "Today's crew requirements are not ready yet.",
+            409
+          );
+        const availability = crewAvailability({
+          day,
+          color: rule[1],
+          monsterType: rule[2]
+        });
+        const rows = (
+          await db.query<{ token: string }>(
+            `SELECT token FROM (
+          SELECT DISTINCT ON(args::jsonb->>'tokenId') args::jsonb->>'tokenId' AS token, lower(args::jsonb->>'to') AS owner
+          FROM ${ctx.schema}.canonical_event WHERE chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
+          ORDER BY args::jsonb->>'tokenId',block_number DESC,transaction_index DESC,log_index DESC
+        ) t WHERE owner=$3 ORDER BY token::numeric`,
+            [ctx.cards, ctx.block.toString(), owner]
+          )
+        ).rows;
+        // Birth facts are already indexed. When none of the owned cards was
+        // born today, no card RPC hydration is necessary to prove the blocker.
+        const hasBirthCoverage = ctx.release.manifest.sources.some(
+          (source) =>
+            source.enabled &&
+            source.address === ctx.cards &&
+            source.events.includes("CardFactsRecorded")
+        );
+        if (hasBirthCoverage) {
+          const births = await db.query(
+            `SELECT 1 FROM ${ctx.schema}.canonical_event
+             WHERE chain_id=8453 AND address=$1 AND name='CardFactsRecorded' AND block_number<=$2
+             AND args::jsonb->>'tokenId'=ANY($3::text[])
+             AND (args::jsonb->>'mintedAt')::numeric >= $4
+             AND (args::jsonb->>'mintedAt')::numeric < $5 LIMIT 1`,
+            [
+              ctx.cards,
+              ctx.block.toString(),
+              rows.map((row) => row.token),
+              day * 86400,
+              (day + 1) * 86400
+            ]
+          );
+          if (!births.rows.length)
+            return {
+              canFormCrew: false,
+              missingSlots: rows.length ? [] : [0, 1, 2],
+              needsNewborn: true,
+              needsDistinct: rows.length < 3,
+              day,
+              timestamp: ctx.timestamp,
+              block: ctx.block,
+              hash: ctx.hash
+            };
+        }
+        for (let offset = 0; offset < rows.length; offset += 12) {
+          const candidates = await Promise.all(
+            rows.slice(offset, offset + 12).map(async ({ token }) => {
+              try {
+                return await r.chain.crewCandidate(
+                  BigInt(token),
+                  ctx.block,
+                  ctx.timestamp
+                );
+              } catch (error) {
+                if (isUnsupportedEvolutionCard(error)) return null;
+                throw error;
+              }
+            })
+          );
+          for (const card of candidates) if (card) availability.add(card);
+          if (availability.result().canFormCrew) break;
+        }
+        return {
+          ...availability.result(),
+          day,
+          timestamp: ctx.timestamp,
+          block: ctx.block,
+          hash: ctx.hash
+        };
+      })
+    );
+  });
   router.get("/v1/evolution/crew/quote", async (c) => {
     const day = BigInt(
       z

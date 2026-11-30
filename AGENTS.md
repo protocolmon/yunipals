@@ -82,6 +82,7 @@ Networking & State Libraries
 - Centralize environment-derived values in `src/environment.ts`; for Vite, envs must be prefixed with `VITE_` to be injected.
 
 Visual Storytelling
+- Card images must be clickable to open the shared large card viewer with tilt. Use `ExpandableCardArtwork` for static card illustrations and the interactive `BoosterArtwork` for NFT artwork; preserve keyboard access, dialog focus handling and reduced-motion preferences. When a card also selects an item or navigates, provide a separate enlarge control rather than nesting interactive elements.
 - Use the Codex image-generation skill and built-in image generator for all new or revised illustrative images. Before generating, research the best-fitting actual Yunipals references on yunipals.com, inspect them, and supply them as inspiration images so the artwork stays recognizable as Yunipals. Record the reference sources and final prompts with the artwork.
 - References guide identity, signature traits and materials; they do not require copying the original pose or expression. Use varied, expressive Yunipals when characters appear. For trait requirements, illustrate the relevant trait itself rather than showing an arbitrary sample monster. Keep actual NFT artwork sourced from its collection metadata.
 - Make every customer-facing page feel like Yunipals: use relevant artwork, character images, cards, or illustrated scenes as a core part of the design, including empty and pre-launch states. Avoid text-only feature pages and walls of dashboard panels.

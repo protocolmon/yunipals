@@ -165,6 +165,7 @@ jobs:
       - name: Adventures, serum generation and same-collection fusion
         run: |
           pnpm --filter @protopals/yunipals-home-web test:evolution:crew-ui --playwright "$PORTALS_TEST_PLAYWRIGHT"
+          pnpm --filter @protopals/yunipals-home-web test:evolution:catalogue-ui --playwright "$PORTALS_TEST_PLAYWRIGHT"
           pnpm --filter @protopals/yunipals-indexer test:evolution
           pnpm --filter @protopals/yunipals-indexer test:evolution:ponder
           pnpm --filter @protopals/yunipals-indexer test:evolution:local
@@ -178,5 +179,7 @@ jobs:
             /tmp/yunipals-portals-*.png
             /tmp/yunipals-portal-*.png
             /tmp/yunipals-evolution-*.png
+            /tmp/yunipals-serum-catalogue-*.png
+            /tmp/yunipals-finish-lightbox-*.png
           if-no-files-found: ignore
           retention-days: 14

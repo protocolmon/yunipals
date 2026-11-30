@@ -31,6 +31,7 @@ import {
   evolutionRequest,
   presencePreviews
 } from "@/lib/evolution";
+import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { DataTable } from "@/components/ui/table";
 import { DialogSurface } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,7 @@ import {
   adventureButton
 } from "./AdventureCards";
 import { AdventureJourney } from "./AdventureJourney";
+import { AdventureFinishGallery } from "./AdventureFinishGallery";
 import { DailyCrewBuilder } from "./DailyCrewBuilder";
 import { AdventureCrewRequirements } from "./AdventureCrewRequirements";
 import { SerumArtwork, SerumCatalogue } from "./SerumArtwork";
@@ -70,6 +72,7 @@ export function AdventurePage() {
     query: { enabled: environment.evolutionEnabled, refetchInterval: 10000 }
   });
   const [choosing, setChoosing] = useState(false);
+  const [showCompanions, setShowCompanions] = useState(false);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const dialog = useRef<HTMLDialogElement>(null);
   const validId = !!tokenId && /^[1-9][0-9]{0,77}$/.test(tokenId);
@@ -221,12 +224,10 @@ export function AdventurePage() {
               </a>
             </div>
             <figure className="mx-auto max-w-xs rotate-3">
-              <img
-                src={presencePreviews[0]}
-                width={640}
-                height={960}
-                alt="Approved concept: a black dragon in Holy Voidheart Avatar form"
-                className="w-full rounded-3xl shadow-xl"
+              <ExpandableCardArtwork
+                image={presencePreviews[0]}
+                label="Holy Voidheart Avatar concept preview"
+                className="w-full"
               />
               <figcaption className="mt-3 text-center text-xs">
                 Concept preview · Holy Voidheart Avatar · not a live NFT
@@ -240,37 +241,7 @@ export function AdventurePage() {
             }
           />
           <SerumCatalogue />
-          <section className="mt-12">
-            <h2 className="font-display text-2xl font-bold">
-              Three collectible finishes
-            </h2>
-            <p className="mt-2 max-w-2xl text-muted">
-              Your first serum reveals a finish that stays through later serums
-              and grading. Every new fusion rolls its own finish, independent of
-              serum rarity and Presence.
-            </p>
-            <div className="mt-5 grid grid-cols-3 gap-3 sm:gap-6">
-              {finishOdds.map(({ finish, percent }) => (
-                <figure key={finish}>
-                  <img
-                    src={`/images/evolution/finishes/${cardFinishes[finish].toLowerCase()}.webp`}
-                    alt={`${cardFinishes[finish]} finish on a Holy dragon concept`}
-                    width={600}
-                    height={900}
-                    loading="lazy"
-                    className="w-full rounded-2xl"
-                  />
-                  <figcaption className="mt-2 text-center text-sm">
-                    {cardFinishes[finish]} · {percent}%
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-muted">
-              Approved finish concepts · not live NFTs. Golden uses the standard
-              border width.
-            </p>
-          </section>
+          <AdventureFinishGallery />
           <section className="mt-12">
             <h2 className="font-display text-2xl font-bold">
               A Presence of their own
@@ -283,13 +254,10 @@ export function AdventurePage() {
             <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {presencePreviews.map((src, i) => (
                 <figure key={src}>
-                  <img
-                    src={src}
-                    alt={`${serumPresences[i + 1]} dragon concept`}
-                    width={640}
-                    height={960}
-                    loading="lazy"
-                    className="rounded-2xl"
+                  <ExpandableCardArtwork
+                    image={src}
+                    label={`${serumPresences[i + 1]} dragon concept`}
+                    className="w-full"
                   />
                   <figcaption className="mt-2 text-center text-sm">
                     {serumPresences[i + 1]}
@@ -705,7 +673,17 @@ export function AdventurePage() {
               <h2 className="mb-4 font-display text-2xl font-bold">
                 Your companions, together
               </h2>
-              {account.address && <AdventureWallet owner={account.address} />}
+              {account.address &&
+                (showCompanions ? (
+                  <AdventureWallet owner={account.address} />
+                ) : (
+                  <button
+                    className={adventureButton}
+                    onClick={() => setShowCompanions(true)}
+                  >
+                    Browse your companions
+                  </button>
+                ))}
             </section>
           )}
           {!account.address ? (

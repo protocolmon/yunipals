@@ -158,7 +158,30 @@ try {
   let linkedCardOverride;
   let cardGate;
   let paginatedWallet = false;
+  let availabilityOverride;
+  let availabilityGate;
+  let availabilityFailure = false;
+  let walletReads = 0;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
+    if (route.request().url().includes("/crew/availability")) {
+      await availabilityGate;
+      return route.fulfill(
+        availabilityFailure
+          ? { status: 503, json: { error: "Crew check unavailable" } }
+          : {
+              json: {
+                day: rules.day,
+                timestamp: rules.timestamp,
+                canFormCrew: true,
+                missingSlots: [],
+                needsNewborn: false,
+                needsDistinct: false,
+                ...availabilityOverride
+              }
+            }
+      );
+    }
+    if (route.request().url().includes("/owners/")) walletReads++;
     if (route.request().url().endsWith("/crew")) {
       await crewGate;
       if (crewFailure)
@@ -782,6 +805,67 @@ try {
     "PASS newborn filtering for the final slot and replacements, eligibility recalculated after removal, and pack-opening CTA for empty matches"
   );
   // The prominent indicator also covers delayed rules when card data arrives first.
+  let releaseAvailability;
+  availabilityGate = new Promise((resolve) => {
+    releaseAvailability = resolve;
+  });
+  const readsBeforeCheck = walletReads;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew`
+  );
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Checking which companions" })
+    .waitFor();
+  assert.equal(walletReads, readsBeforeCheck);
+  availabilityOverride = {
+    canFormCrew: false,
+    missingSlots: [1],
+    needsNewborn: true,
+    needsDistinct: true
+  };
+  releaseAvailability();
+  availabilityGate = undefined;
+  await page
+    .getByText("Your crew is missing a companion", { exact: true })
+    .waitFor();
+  assert.equal(walletReads, readsBeforeCheck);
+  assert.equal(
+    await page.getByRole("button", { name: /^Choose Yunipal/ }).count(),
+    0
+  );
+  await page
+    .getByText("A matching companion born today (UTC)", { exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("link", { name: "Open packs", exact: true })
+      .getAttribute("href"),
+    "/boosters"
+  );
+  availabilityFailure = true;
+  await page.getByRole("button", { name: "Check again", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Retry crew check", exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByText("Your crew is missing a companion", { exact: true })
+      .count(),
+    0
+  );
+  availabilityFailure = false;
+  availabilityOverride = undefined;
+  await page
+    .getByRole("button", { name: "Retry crew check", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  assert.ok(walletReads > readsBeforeCheck);
+  console.log(
+    "PASS lightweight preflight blocks wallet loading, explains missing traits/newborns, and retries without reporting outages as missing cards"
+  );
   let releaseRules;
   crewGate = new Promise((resolve) => {
     releaseRules = resolve;

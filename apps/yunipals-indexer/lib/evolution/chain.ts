@@ -254,6 +254,77 @@ export class EvolutionChain {
       })
     );
   }
+  /** Eligibility only: no artwork, metadata, doses or recursive histories. */
+  async crewCandidate(tokenId: bigint, blockNumber: bigint, timestamp: number) {
+    const [graded, reservation, locked, next, adventure, evolution, grade] =
+      await Promise.all([
+        this.client.readContract({
+          address: this.cards,
+          abi: evolutionCardsAbi,
+          functionName: "hasCompletedGrade",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.cards,
+          abi: evolutionCardsAbi,
+          functionName: "cardReservation",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.cards,
+          abi: evolutionCardsAbi,
+          functionName: "transferLocked",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.adventures,
+          abi: adventureAbi,
+          functionName: "nextAdventureAt",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.adventures,
+          abi: adventureAbi,
+          functionName: "pendingRequest",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.evolution,
+          abi: evolutionAbi,
+          functionName: "pendingRequest",
+          args: [tokenId],
+          blockNumber
+        }),
+        this.client.readContract({
+          address: this.grading,
+          abi: evolutionGradingAbi,
+          functionName: "pendingRequest",
+          args: [tokenId],
+          blockNumber
+        })
+      ]);
+    if (
+      graded ||
+      reservation !== zeroAddress ||
+      locked ||
+      Number(next) > timestamp ||
+      adventure ||
+      evolution ||
+      grade
+    )
+      return null;
+    const sources = await this.sources(tokenId, blockNumber);
+    return {
+      tokenId: tokenId.toString(),
+      sources,
+      level: (sources.length === 1 ? 0 : 1) as 0 | 1
+    };
+  }
   async card(tokenId: bigint, blockNumber: bigint) {
     const [
       owner,

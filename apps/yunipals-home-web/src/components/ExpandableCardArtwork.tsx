@@ -34,6 +34,8 @@ export function ExpandableCardArtwork({
           alt={label}
           width={1024}
           height={1536}
+          loading="lazy"
+          decoding="async"
           className="aspect-[2/3] w-full rounded-2xl object-contain"
         />
         <span className="absolute right-2 top-2 rounded-full bg-white/90 p-2 text-grape shadow-sm group-hover:bg-white">

@@ -4,9 +4,12 @@ Approved soft 3D Yunipals catalogue illustration, generated with the built-in
 image generation tool. `catalogue.webp` preserves the complete review sheet.
 The numbered WebP files are thumbnail crops, not independently generated
 high-resolution illustrations. Keep them at thumbnail scale in the interface.
-Backgrounds are intentionally retained; these are not transparent cutouts.
+The original numbered files retain their backgrounds. The UI now uses the
+transparent `cutouts/` versions and `catalogue-cutout.webp`, created with the
+built-in Codex image generator. See `docs/artwork/adventure-catalogue-cutouts.md`
+for reference research, prompts, cell boundaries and encoding details.
 
-Artwork version: 1. Catalogue version: 1.
+Artwork version: 2 (transparent cutouts). Catalogue version: 1.
 
 IDs match `packages/yunipals-market-core/src/serums.ts`:
 `id = essenceIndex * 11 + formIndex + 1` (zero-based indexes).

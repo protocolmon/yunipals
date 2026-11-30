@@ -18,6 +18,31 @@ export async function fetchDailyCrew(signal?: AbortSignal) {
   return dailyCrewSchema.parse(await evolutionRequest("/crew", signal));
 }
 
+const crewAvailabilitySchema = z.object({
+  day: z.number().int().positive(),
+  timestamp: z.number().int(),
+  canFormCrew: z.boolean(),
+  missingSlots: z.array(z.number().int().min(0).max(2)),
+  needsNewborn: z.boolean(),
+  needsDistinct: z.boolean()
+});
+
+export async function fetchCrewAvailability(
+  owner: string,
+  day: number,
+  signal?: AbortSignal
+) {
+  const result = crewAvailabilitySchema.parse(
+    await evolutionRequest(
+      `/crew/availability?${new URLSearchParams({ owner, day: String(day) })}`,
+      signal
+    )
+  );
+  if (result.day !== day)
+    throw new Error("Today's crew requirements changed. Please refresh.");
+  return result;
+}
+
 export function dailyCrewLabels(rules: DailyCrewRequirements) {
   return [
     `${tcgColors[rules.color - 1] ?? "Today's color"} monster`,

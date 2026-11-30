@@ -1,12 +1,12 @@
 import { useState } from "react";
 import {
   serumCatalogue,
-  serumEssences
+  serumForms
 } from "@protopals/yunipals-market-core/serums";
 import { Select, SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
-/** Catalogue v1 bottle art. Presence is deliberately displayed separately. */
+/** Transparent catalogue bottle art. Presence is displayed separately. */
 export function SerumArtwork({
   serumId,
   className
@@ -18,7 +18,7 @@ export function SerumArtwork({
   if (!serum) return null;
   return (
     <img
-      src={`/images/evolution/serums/${serum.id}.webp`}
+      src={`/images/evolution/serums/cutouts/${serum.id}.webp`}
       alt={`${serum.essence} ${serum.form} serum bottle`}
       width={104}
       height={104}
@@ -30,7 +30,7 @@ export function SerumArtwork({
 }
 
 export function SerumCatalogue() {
-  const [essence, setEssence] = useState<string>(serumEssences[0]);
+  const [form, setForm] = useState<string>(serumForms[0]);
   return (
     <section className="mt-12" aria-labelledby="serum-catalogue-title">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -47,9 +47,9 @@ export function SerumCatalogue() {
           </p>
         </div>
         <div className="flex flex-col gap-2 text-sm font-semibold">
-          <label htmlFor="serum-essence">Essence</label>
-          <Select id="serum-essence" value={essence} onValueChange={setEssence}>
-            {serumEssences.map((name) => (
+          <label htmlFor="serum-form">Form</label>
+          <Select id="serum-form" value={form} onValueChange={setForm}>
+            {serumForms.map((name) => (
               <SelectItem key={name} value={name}>
                 {name}
               </SelectItem>
@@ -59,7 +59,7 @@ export function SerumCatalogue() {
       </div>
       <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {serumCatalogue
-          .filter((serum) => serum.essence === essence)
+          .filter((serum) => serum.form === form)
           .map((serum) => (
             <li
               key={serum.id}
@@ -78,7 +78,7 @@ export function SerumCatalogue() {
         and Form; Presence is a separate trait.
       </p>
       <a
-        href="/images/evolution/serums/catalogue.webp"
+        href="/images/evolution/serums/catalogue-cutout.webp"
         className="mt-3 inline-block text-sm underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape"
       >
         View all 121 bottles

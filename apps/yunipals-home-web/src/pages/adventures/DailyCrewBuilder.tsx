@@ -23,6 +23,8 @@ import {
 import {
   crewCardUnavailable,
   dailyCrewLabels,
+  dailyCrewImages,
+  fetchCrewAvailability,
   fetchDailyCrew
 } from "@/lib/dailyCrew";
 import { cn } from "@/lib/utils";
@@ -72,6 +74,19 @@ export function DailyCrewBuilder({
     refetchInterval: 15000
   });
   const rules = daily.data;
+  const availability = useQuery({
+    queryKey: [
+      "evolution",
+      "crew-availability",
+      address?.toLowerCase(),
+      rules?.day
+    ],
+    enabled: Boolean(address && rules?.enabled && rules.ready),
+    queryFn: ({ signal }) =>
+      fetchCrewAvailability(address!, rules!.day, signal),
+    refetchInterval: 15000,
+    retry: 1
+  });
   const placingInitialCard = Boolean(
     validInitialId &&
       address &&
@@ -356,136 +371,232 @@ export function DailyCrewBuilder({
           )}
         </div>
       )}
-      {rules?.enabled && rules.ready && !placingInitialCard && (
+      {rules?.enabled && rules.ready && address && !placingInitialCard && (
         <>
-          <p className="mt-3 text-sm text-muted">
-            Requirements change at 00:00 UTC. Each participating monster has a
-            24-hour cooldown.
-          </p>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            {crew.map((card, index) => (
-              <div
-                key={index}
-                className="rounded-2xl border border-line bg-white p-3"
+          {availability.isPending && (
+            <CardArtworkLoader
+              label="Checking crew availability"
+              message="Checking which companions your crew needs…"
+              className="mt-6 aspect-auto min-h-64"
+            />
+          )}
+          {availability.isError && (
+            <p role="alert" className="mt-5">
+              We couldn’t check your crew yet. {availability.error.message}{" "}
+              <button
+                className="underline"
+                onClick={() => void availability.refetch()}
               >
-                <button
-                  ref={(element) => {
-                    slotButtons.current[index] = element;
-                  }}
-                  className={cn(
-                    "mb-3 w-full rounded-full border px-3 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-grape",
-                    slot === index && "border-grape bg-lavender/40"
-                  )}
-                  aria-pressed={slot === index}
-                  onClick={() => setSlot(index)}
-                >
-                  {labels[index]}
-                </button>
-                {card ? (
-                  <>
-                    <div className="relative">
-                      <AdventureCardTile card={card} />
-                      <button
-                        type="button"
-                        aria-label={`Remove Yunipal #${card.tokenId} from crew`}
-                        title="Remove from crew"
-                        disabled={busy}
-                        onClick={() => remove(index)}
-                        className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-muted shadow-sm transition-colors hover:bg-lavender hover:text-grape focus-visible:ring-2 focus-visible:ring-grape disabled:opacity-50"
-                      >
-                        <X size={18} aria-hidden="true" />
-                      </button>
-                    </div>
-                    {isCrewNewborn(card, rules.day) && (
-                      <p className="mt-2 text-sm font-bold text-grape">
-                        Born today · crew requirement met
-                      </p>
-                    )}
-                    <Radio
-                      className="mt-3 flex"
-                      name="crew-survivor"
-                      checked={survivor === card.tokenId}
-                      onChange={() => setSurvivor(card.tokenId)}
-                    >
-                      Returns with the serum
-                    </Radio>
-                  </>
-                ) : (
-                  <div className="flex min-h-40 items-center justify-center rounded-2xl bg-lavender/20 p-5 text-center text-sm">
-                    Select this slot, then choose a companion below.
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          {cards.length === 3 && (
-            <p className="mt-4 text-sm" aria-live="polite">
-              {eligibility ??
-                (survivor
-                  ? "Your crew meets today's requirements."
-                  : "Choose which companion returns with the serum.")}
+                Retry crew check
+              </button>
             </p>
           )}
-          <button
-            className={cn(adventureButton, "mt-3")}
-            disabled={
-              !connected ||
-              busy ||
-              eligibility !== null ||
-              !cards.some((card) => card.tokenId === survivor)
-            }
-            onClick={() =>
-              onReview(survivor, {
-                tokenIds: cards.map((card) => card.tokenId) as [
-                  string,
-                  string,
-                  string
-                ],
-                day: rules.day
-              })
-            }
-          >
-            Review crew and sacrifices
-          </button>
-          {address && (
-            <div className="mt-7">
-              <h3 className="mb-3 font-display text-xl">
-                Choose your {labels[slot]}
-              </h3>
-              {requiresNewborn && (
-                <p className="mb-4 text-sm text-muted">
-                  Showing companions born today (UTC) to complete your crew.
+          {!availability.isError &&
+            availability.data &&
+            !availability.data.canFormCrew && (
+              <div
+                className="mt-6 rounded-2xl border border-line bg-white p-5"
+                role="status"
+              >
+                <h3 className="font-display text-xl">
+                  Your crew is missing a companion
+                </h3>
+                <p className="mt-2 text-sm text-muted">
+                  Your available cards can’t fill today’s crew yet. Here’s what
+                  you need:
                 </p>
-              )}
-              <AdventureWallet
-                owner={address}
-                onSelect={choose}
-                filterCard={(card) =>
-                  card.owner.toLowerCase() === address.toLowerCase() &&
-                  !crewCardUnavailable(card, rules.timestamp) &&
-                  crewSlotMatches(card, slot, rules) &&
-                  (!requiresNewborn || isCrewNewborn(card, rules.day)) &&
-                  !crew.some(
-                    (member, index) =>
-                      index !== slot && member?.tokenId === card.tokenId
-                  )
-                }
-                emptyMessage={
-                  requiresNewborn
-                    ? "No matching companions born today (UTC) among your loaded cards. Open packs to discover new Yunipals."
-                    : "No eligible companions for this slot among your loaded cards."
-                }
-                emptyAction={
+                <ul className="mt-4 flex flex-wrap gap-4">
+                  {availability.data.missingSlots.map((index) => (
+                    <li
+                      key={index}
+                      className="flex items-center gap-3 rounded-2xl bg-lavender/20 p-3"
+                    >
+                      <img
+                        src={dailyCrewImages(rules)[index]}
+                        alt=""
+                        width={64}
+                        height={64}
+                        className="h-16 w-16 rounded-xl object-contain"
+                      />
+                      <span className="font-bold">{labels[index]}</span>
+                    </li>
+                  ))}
+                  {availability.data.needsNewborn && (
+                    <li className="flex items-center gap-3 rounded-2xl bg-lavender/20 p-3">
+                      <Gift
+                        size={28}
+                        className="text-grape"
+                        aria-hidden="true"
+                      />
+                      <span className="font-bold">
+                        A matching companion born today (UTC)
+                      </span>
+                    </li>
+                  )}
+                </ul>
+                {!availability.data.missingSlots.length &&
+                  !availability.data.needsNewborn && (
+                    <p className="mt-3 text-sm">
+                      You need three different available companions, one for
+                      each slot, including one born today (UTC). The same
+                      companion can’t fill two slots.
+                    </p>
+                  )}
+                <p className="mt-4 text-sm text-muted">
+                  Open packs to discover more companions. Pack contents are
+                  random, so a match isn’t guaranteed.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-4">
                   <Link to="/boosters" className={adventureButton}>
                     <Gift size={18} aria-hidden="true" />
                     Open packs
                   </Link>
-                }
-              />
-            </div>
-          )}
+                  <button
+                    className="text-sm font-bold text-grape underline"
+                    disabled={availability.isFetching}
+                    onClick={() => void availability.refetch()}
+                  >
+                    {availability.isFetching ? "Checking…" : "Check again"}
+                  </button>
+                </div>
+              </div>
+            )}
         </>
       )}
+      {rules?.enabled &&
+        rules.ready &&
+        !placingInitialCard &&
+        (!address ||
+          (availability.data?.canFormCrew && !availability.isError)) && (
+          <>
+            <p className="mt-3 text-sm text-muted">
+              Requirements change at 00:00 UTC. Each participating monster has a
+              24-hour cooldown.
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+              {crew.map((card, index) => (
+                <div
+                  key={index}
+                  className="rounded-2xl border border-line bg-white p-3"
+                >
+                  <button
+                    ref={(element) => {
+                      slotButtons.current[index] = element;
+                    }}
+                    className={cn(
+                      "mb-3 w-full rounded-full border px-3 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-grape",
+                      slot === index && "border-grape bg-lavender/40"
+                    )}
+                    aria-pressed={slot === index}
+                    onClick={() => setSlot(index)}
+                  >
+                    {labels[index]}
+                  </button>
+                  {card ? (
+                    <>
+                      <div className="relative">
+                        <AdventureCardTile card={card} />
+                        <button
+                          type="button"
+                          aria-label={`Remove Yunipal #${card.tokenId} from crew`}
+                          title="Remove from crew"
+                          disabled={busy}
+                          onClick={() => remove(index)}
+                          className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-muted shadow-sm transition-colors hover:bg-lavender hover:text-grape focus-visible:ring-2 focus-visible:ring-grape disabled:opacity-50"
+                        >
+                          <X size={18} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {isCrewNewborn(card, rules.day) && (
+                        <p className="mt-2 text-sm font-bold text-grape">
+                          Born today · crew requirement met
+                        </p>
+                      )}
+                      <Radio
+                        className="mt-3 flex"
+                        name="crew-survivor"
+                        checked={survivor === card.tokenId}
+                        onChange={() => setSurvivor(card.tokenId)}
+                      >
+                        Returns with the serum
+                      </Radio>
+                    </>
+                  ) : (
+                    <div className="flex min-h-40 items-center justify-center rounded-2xl bg-lavender/20 p-5 text-center text-sm">
+                      Select this slot, then choose a companion below.
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {cards.length === 3 && (
+              <p className="mt-4 text-sm" aria-live="polite">
+                {eligibility ??
+                  (survivor
+                    ? "Your crew meets today's requirements."
+                    : "Choose which companion returns with the serum.")}
+              </p>
+            )}
+            <button
+              className={cn(adventureButton, "mt-3")}
+              disabled={
+                !connected ||
+                busy ||
+                eligibility !== null ||
+                !cards.some((card) => card.tokenId === survivor)
+              }
+              onClick={() =>
+                onReview(survivor, {
+                  tokenIds: cards.map((card) => card.tokenId) as [
+                    string,
+                    string,
+                    string
+                  ],
+                  day: rules.day
+                })
+              }
+            >
+              Review crew and sacrifices
+            </button>
+            {address && (
+              <div className="mt-7">
+                <h3 className="mb-3 font-display text-xl">
+                  Choose your {labels[slot]}
+                </h3>
+                {requiresNewborn && (
+                  <p className="mb-4 text-sm text-muted">
+                    Showing companions born today (UTC) to complete your crew.
+                  </p>
+                )}
+                <AdventureWallet
+                  owner={address}
+                  onSelect={choose}
+                  filterCard={(card) =>
+                    card.owner.toLowerCase() === address.toLowerCase() &&
+                    !crewCardUnavailable(card, rules.timestamp) &&
+                    crewSlotMatches(card, slot, rules) &&
+                    (!requiresNewborn || isCrewNewborn(card, rules.day)) &&
+                    !crew.some(
+                      (member, index) =>
+                        index !== slot && member?.tokenId === card.tokenId
+                    )
+                  }
+                  emptyMessage={
+                    requiresNewborn
+                      ? "No matching companions born today (UTC) among your loaded cards. Open packs to discover new Yunipals."
+                      : "No eligible companions for this slot among your loaded cards."
+                  }
+                  emptyAction={
+                    <Link to="/boosters" className={adventureButton}>
+                      <Gift size={18} aria-hidden="true" />
+                      Open packs
+                    </Link>
+                  }
+                />
+              </div>
+            )}
+          </>
+        )}
       {error && (
         <p role="alert" className="mt-4 text-red-700">
           {error}
