@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Expand, ChevronDown, Sparkles } from "lucide-react";
 import { useParams, Link } from "react-router-dom";
 import { CardLightbox } from "@/components/CardLightbox";
+import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { fetchPortalCard, portalImage } from "@/lib/portals";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { PortalSpellProgress } from "./PortalSpellProgress";
@@ -219,13 +220,10 @@ export function PortalCardHistory() {
                 />
               </summary>
               <div className="border-t border-line p-6 text-center">
-                <img
-                  className="mx-auto max-h-80 w-full max-w-56 object-contain"
-                  src={portalImage(card.originalArtwork.uri)}
-                  alt={`Original artwork for card #${tokenId}`}
-                  width={224}
-                  height={320}
-                  loading="lazy"
+                <ExpandableCardArtwork
+                  className="mx-auto w-full max-w-52"
+                  image={portalImage(card.originalArtwork.uri)}
+                  label={`Original artwork for card #${tokenId}`}
                 />
                 <p className="mt-4 text-sm text-muted">
                   Preserved through every transformation.
