@@ -116,6 +116,17 @@ try {
         style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0
       );
     });
+  const dismissSelect = async (triggerId) => {
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("role") === "option"
+    );
+    await page.keyboard.press("Escape");
+    // Radix restores trigger focus in a deferred FocusScope cleanup.
+    await page.waitForFunction(
+      (id) => document.activeElement?.id === id,
+      triggerId
+    );
+  };
   await page.keyboard.press("Tab");
   assert(await hasOutline(summary), "Tab must show keyboard focus");
   await page.keyboard.press("Enter");
@@ -249,7 +260,7 @@ try {
     "Mouse selection must restore focus without an outline"
   );
   await origin.click();
-  await page.keyboard.press("Escape");
+  await dismissSelect("origin");
   assert(
     await hasOutline(origin),
     "Escape must restore keyboard focus styling"
@@ -268,7 +279,7 @@ try {
   );
   assert.equal(await duration.getAttribute("data-select-value"), "month");
   await duration.click();
-  await page.keyboard.press("Escape");
+  await dismissSelect("duration");
   assert.equal(await page.getByRole("dialog").count(), 1);
   await page.getByRole("button", { name: "Close dialog" }).click();
   assert.equal(
@@ -291,7 +302,7 @@ try {
     )
   );
   await page.screenshot({ path: "/tmp/yunipals-shared-select-mobile.png" });
-  await page.keyboard.press("Escape");
+  await dismissSelect("origin");
   await page.setViewportSize({ width: 1100, height: 900 });
   await origin.click();
   await page.screenshot({ path: "/tmp/yunipals-shared-select-desktop.png" });
