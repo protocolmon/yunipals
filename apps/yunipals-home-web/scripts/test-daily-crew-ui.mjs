@@ -263,6 +263,25 @@ try {
   );
   await choose(3);
   await page.getByRole("radio").nth(1).check();
+  const survivorRadio = page.getByRole("radio").nth(1);
+  assert.deepEqual(
+    await survivorRadio.evaluate((input) => ({
+      input: getComputedStyle(input).cursor,
+      label: getComputedStyle(input.closest("label")).cursor
+    })),
+    { input: "pointer", label: "pointer" }
+  );
+  await survivorRadio.press("ArrowRight");
+  assert.equal(await page.getByRole("radio").nth(2).isChecked(), true);
+  assert.equal(await survivorRadio.isChecked(), false);
+  await page.getByRole("radio").nth(2).press("ArrowLeft");
+  assert.equal(await survivorRadio.isChecked(), true);
+  assert.equal(
+    await survivorRadio.evaluate(
+      (input) => getComputedStyle(input).outlineStyle
+    ),
+    "solid"
+  );
   await page
     .getByRole("button", { name: /Review crew and sacrifices/ })
     .click();

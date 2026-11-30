@@ -11,6 +11,7 @@ import {
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { ChainLogo } from "@/components/ui/ChainLogo";
+import { Radio } from "@/components/ui/radio";
 import { CollectionMarketFilters } from "@/components/CollectionMarketScopeDialog";
 import { TcgSequenceFilter } from "@/components/TcgSequenceFilter";
 import { collectionChainDetails as chainDetails } from "@/data/chains";
@@ -471,18 +472,14 @@ function MetadataFilter({
       </summary>
       <div className="space-y-1 px-3 pb-4">
         {options.map((option) => (
-          <label
+          <Radio
             key={option.value}
-            className="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-sm transition hover:bg-line/35"
+            name={radioName}
+            value={option.value}
+            checked={filters.metadata === option.value}
+            onChange={() => onChange({ ...filters, metadata: option.value })}
+            className="flex gap-3 rounded-xl px-2 py-2 transition hover:bg-line/35"
           >
-            <input
-              type="radio"
-              name={radioName}
-              value={option.value}
-              checked={filters.metadata === option.value}
-              onChange={() => onChange({ ...filters, metadata: option.value })}
-              className="h-4 w-4 accent-ethereum"
-            />
             <span className="min-w-0 flex-1 font-semibold text-ink">
               {option.label}
             </span>
@@ -491,7 +488,7 @@ function MetadataFilter({
                 {formatInteger(option.count)}
               </span>
             )}
-          </label>
+          </Radio>
         ))}
       </div>
     </details>

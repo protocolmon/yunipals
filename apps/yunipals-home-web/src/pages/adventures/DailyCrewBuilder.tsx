@@ -14,6 +14,7 @@ import {
 
 import { environment } from "@/environment";
 import { CardArtworkLoader } from "@/components/CardArtworkLoader";
+import { Radio } from "@/components/ui/radio";
 import {
   fetchAdventureCard,
   fetchDailyCrewDrawQuote,
@@ -388,15 +389,14 @@ export function DailyCrewBuilder({
                         Born today · crew requirement met
                       </p>
                     )}
-                    <label className="mt-3 flex items-center gap-2 text-sm font-bold">
-                      <input
-                        type="radio"
-                        name="crew-survivor"
-                        checked={survivor === card.tokenId}
-                        onChange={() => setSurvivor(card.tokenId)}
-                      />
+                    <Radio
+                      className="mt-3 flex"
+                      name="crew-survivor"
+                      checked={survivor === card.tokenId}
+                      onChange={() => setSurvivor(card.tokenId)}
+                    >
                       Returns with the serum
-                    </label>
+                    </Radio>
                   </>
                 ) : (
                   <div className="flex min-h-40 items-center justify-center rounded-2xl bg-lavender/20 p-5 text-center text-sm">

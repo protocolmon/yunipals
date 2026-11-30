@@ -6,6 +6,7 @@ import { usePublicClient } from "wagmi";
 import type { BoosterType } from "@protopals/yunipals-market-core/boosters";
 
 import { environment } from "@/environment";
+import { Radio } from "@/components/ui/radio";
 import { boosterAddresses, boosterQueryKey } from "@/lib/boosters";
 import { boosterEthAddress, checkBoosterEthPayment } from "@/lib/boosterEth";
 import { readBoosterPurchaseLimit } from "@/lib/boosterPurchase";
@@ -74,25 +75,16 @@ export function BoosterPurchaseOptions({
           <legend className="mb-2 text-sm font-bold text-ink">Pay with</legend>
           <div className="inline-flex gap-1 rounded-full border border-grape/20 bg-lavender/20 p-1">
             {(["ypal", "eth"] as const).map((method) => (
-              <label
+              <Radio
                 key={method}
-                className={cn(
-                  "cursor-pointer rounded-full px-5 py-2 text-sm font-bold focus-within:ring-2 focus-within:ring-grape",
-                  selectedPayment === method
-                    ? "bg-grape text-white"
-                    : "text-grape"
-                )}
+                variant="pill"
+                name={`${inputId}-payment`}
+                value={method}
+                checked={selectedPayment === method}
+                onChange={() => setPayment(method)}
               >
-                <input
-                  type="radio"
-                  name={`${inputId}-payment`}
-                  value={method}
-                  checked={selectedPayment === method}
-                  onChange={() => setPayment(method)}
-                  className="sr-only"
-                />
                 {method.toUpperCase()}
-              </label>
+              </Radio>
             ))}
           </div>
         </fieldset>
