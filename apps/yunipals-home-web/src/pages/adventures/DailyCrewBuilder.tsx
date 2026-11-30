@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import { formatEther, type Address } from "viem";
 import { adventureAbi } from "@protopals/yunipals-market-core/evolutionAbi";
@@ -12,6 +13,7 @@ import {
 } from "@protopals/yunipals-market-core/serums";
 
 import { environment } from "@/environment";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import {
   fetchAdventureCard,
   fetchDailyCrewDrawQuote,
@@ -40,7 +42,7 @@ export function DailyCrewBuilder({
   const [params] = useSearchParams();
   const initialId = params.get("crewCard");
   const validInitialId = !!initialId && /^[1-9][0-9]{0,77}$/.test(initialId);
-  const appliedInitialCard = useRef<string>();
+  const [appliedInitialCard, setAppliedInitialCard] = useState<string>();
   const initialCard = useQuery({
     queryKey: ["evolution", "crew-initial-card", initialId, address],
     queryFn: ({ signal }) => fetchAdventureCard(initialId!, signal),
@@ -52,6 +54,7 @@ export function DailyCrewBuilder({
   const latestWallet = useRef({ address, chainId, wallet: wallet.data });
   latestWallet.current = { address, chainId, wallet: wallet.data };
   const [slot, setSlot] = useState(0);
+  const slotButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const [selected, setSelected] = useState<(AdventureCard | null)[]>([
     null,
     null,
@@ -68,6 +71,17 @@ export function DailyCrewBuilder({
     refetchInterval: 15000
   });
   const rules = daily.data;
+  const placingInitialCard = Boolean(
+    validInitialId &&
+      address &&
+      appliedInitialCard !== `${initialId}:${address}` &&
+      !initialCard.isError &&
+      !daily.isError &&
+      (!rules ||
+        (rules.enabled &&
+          rules.ready &&
+          rules.day === Math.floor(Date.now() / 86400000)))
+  );
   useEffect(() => {
     const key = `${initialId}:${address}`;
     if (
@@ -80,10 +94,10 @@ export function DailyCrewBuilder({
       initialCard.isFetching ||
       initialCard.isError ||
       !initialCard.data ||
-      appliedInitialCard.current === key
+      appliedInitialCard === key
     )
       return;
-    appliedInitialCard.current = key;
+    setAppliedInitialCard(key);
     const card = initialCard.data.card;
     const unavailable =
       card.owner.toLowerCase() !== address.toLowerCase()
@@ -119,6 +133,7 @@ export function DailyCrewBuilder({
     setError(null);
   }, [
     address,
+    appliedInitialCard,
     initialId,
     validInitialId,
     rules,
@@ -233,6 +248,16 @@ export function DailyCrewBuilder({
     if (!next.some((member) => member?.tokenId === survivor))
       setSurvivor(card.tokenId);
   }
+  function remove(index: number) {
+    const next = [...crew];
+    const removed = next[index];
+    next[index] = null;
+    setSelected(next);
+    if (removed?.tokenId === survivor) setSurvivor("");
+    setSlot(index);
+    setError(null);
+    slotButtons.current[index]?.focus();
+  }
   return (
     <section
       id="daily-crew"
@@ -249,10 +274,12 @@ export function DailyCrewBuilder({
         (UTC). Choose who returns with a guaranteed serum; the other two are
         permanently sacrificed.
       </p>
-      {validInitialId && address && initialCard.isPending && (
-        <p role="status" className="mt-4">
-          Loading your selected Yunipal…
-        </p>
+      {placingInitialCard && (
+        <CardArtworkLoader
+          label={`Yunipal #${initialId}`}
+          message="Adding your Yunipal to today’s crew…"
+          className="mt-6 aspect-auto min-h-64"
+        />
       )}
       {validInitialId && initialCard.isError && (
         <p role="alert" className="mt-4">
@@ -265,7 +292,7 @@ export function DailyCrewBuilder({
           </button>
         </p>
       )}
-      {daily.isPending && (
+      {daily.isPending && !placingInitialCard && (
         <p role="status" className="mt-4 animate-pulse">
           Discovering today's expedition…
         </p>
@@ -316,7 +343,7 @@ export function DailyCrewBuilder({
           )}
         </div>
       )}
-      {rules?.enabled && rules.ready && (
+      {rules?.enabled && rules.ready && !placingInitialCard && (
         <>
           <p className="mt-3 text-sm text-muted">
             Requirements change at 00:00 UTC. Each participating monster has a
@@ -329,6 +356,9 @@ export function DailyCrewBuilder({
                 className="rounded-2xl border border-line bg-white p-3"
               >
                 <button
+                  ref={(element) => {
+                    slotButtons.current[index] = element;
+                  }}
                   className={cn(
                     "mb-3 w-full rounded-full border px-3 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-grape",
                     slot === index && "border-grape bg-lavender/40"
@@ -340,7 +370,19 @@ export function DailyCrewBuilder({
                 </button>
                 {card ? (
                   <>
-                    <AdventureCardTile card={card} />
+                    <div className="relative">
+                      <AdventureCardTile card={card} />
+                      <button
+                        type="button"
+                        aria-label={`Remove Yunipal #${card.tokenId} from crew`}
+                        title="Remove from crew"
+                        disabled={busy}
+                        onClick={() => remove(index)}
+                        className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-muted shadow-sm transition-colors hover:bg-lavender hover:text-grape focus-visible:ring-2 focus-visible:ring-grape disabled:opacity-50"
+                      >
+                        <X size={18} aria-hidden="true" />
+                      </button>
+                    </div>
                     {isCrewNewborn(card, rules.day) && (
                       <p className="mt-2 text-sm font-bold text-grape">
                         Born today · crew requirement met
@@ -364,9 +406,14 @@ export function DailyCrewBuilder({
               </div>
             ))}
           </div>
-          <p className="mt-4 text-sm" aria-live="polite">
-            {eligibility ?? "Your crew meets today's requirements."}
-          </p>
+          {cards.length === 3 && (
+            <p className="mt-4 text-sm" aria-live="polite">
+              {eligibility ??
+                (survivor
+                  ? "Your crew meets today's requirements."
+                  : "Choose which companion returns with the serum.")}
+            </p>
+          )}
           <button
             className={cn(adventureButton, "mt-3")}
             disabled={

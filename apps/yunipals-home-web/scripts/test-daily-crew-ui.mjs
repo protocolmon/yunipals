@@ -523,9 +523,30 @@ try {
   await detailLink.click();
   await page
     .getByRole("status")
-    .filter({ hasText: "Loading your selected Yunipal" })
+    .filter({ hasText: "Adding your Yunipal to today’s crew" })
     .waitFor();
   assert.equal(await page.getByRole("radio").count(), 0);
+  assert.equal(
+    await page
+      .getByText("Choose three different monsters.", { exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page.getByRole("button", { name: /Choose Yunipal/ }).count(),
+    0
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await page
+      .locator(".card-artwork-loader-face")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none"
+  );
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-placing.png",
+    fullPage: true
+  });
   releaseCard();
   const slots = page.locator("#daily-crew > div.grid > div");
   await slots.nth(0).getByRole("radio").waitFor();
@@ -539,6 +560,44 @@ try {
   await slots.nth(1).getByRole("radio").check();
   await page.evaluate(() => window.__refresh());
   assert.equal(await slots.nth(1).getByRole("radio").isChecked(), true);
+  // Removal preserves another survivor, frees the slot and never reapplies the linked card.
+  const removeFirst = page.getByRole("button", {
+    name: "Remove Yunipal #1 from crew",
+    exact: true
+  });
+  const removeSize = await removeFirst.boundingBox();
+  assert.ok(removeSize.width >= 44 && removeSize.height >= 44);
+  await removeFirst.click();
+  assert.equal(await slots.nth(1).getByRole("radio").isChecked(), true);
+  assert.equal(
+    await slots
+      .nth(0)
+      .getByRole("button")
+      .evaluate((el) => el === document.activeElement),
+    true
+  );
+  await page.evaluate(() => window.__refresh());
+  assert.equal(await page.getByRole("radio").count(), 1);
+  assert.equal(await removeFirst.count(), 0);
+  await choose(1);
+  await page
+    .getByRole("button", { name: "Remove Yunipal #2 from crew", exact: true })
+    .click();
+  assert.equal(await page.getByRole("radio", { checked: true }).count(), 0);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Review crew and sacrifices", exact: true })
+      .isDisabled(),
+    true
+  );
+  await removeFirst.click();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  assert.equal(
+    await page
+      .getByText("Choose three different monsters.", { exact: true })
+      .count(),
+    0
+  );
   // A direct link (or reload) works for every slot, independently of wallet pagination.
   for (const [index, value] of cards.slice(0, 3).entries()) {
     await page.goto(
@@ -637,6 +696,28 @@ try {
   );
   console.log(
     "PASS crew picker filters grades, cooldowns, locks, pending actions, ownership, wrong traits and duplicate slots; empty filtered pages retain pagination"
+  );
+  // The prominent indicator also covers delayed rules when card data arrives first.
+  let releaseRules;
+  crewGate = new Promise((resolve) => {
+    releaseRules = resolve;
+  });
+  linkedCardOverride = cards[0];
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=1`
+  );
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Adding your Yunipal to today’s crew" })
+    .waitFor();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  releaseRules();
+  await page
+    .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
+    .waitFor();
+  assert.equal(await page.locator(".card-artwork-loader").count(), 0);
+  console.log(
+    "PASS automatic crew placement loader with slow card/rules, reduced motion, removable members, survivor clearing/preservation and keyboard focus"
   );
   assert.deepEqual(errors, []);
   console.log(
