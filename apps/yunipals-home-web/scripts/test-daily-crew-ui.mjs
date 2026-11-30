@@ -162,6 +162,9 @@ try {
   let availabilityGate;
   let availabilityFailure = 0;
   let walletReads = 0;
+  let checkedWalletPages;
+  let walletFailure = false;
+  let walletGate;
   await page.route("**/fixture/v1/evolution/**", async (route) => {
     if (route.request().url().includes("/crew/availability")) {
       await availabilityGate;
@@ -181,7 +184,22 @@ try {
             }
       );
     }
-    if (route.request().url().includes("/owners/")) walletReads++;
+    if (route.request().url().includes("/owners/")) {
+      walletReads++;
+      await walletGate;
+      if (walletFailure) return route.fulfill({ status: 503, body: "" });
+      if (checkedWalletPages) {
+        const after = new URL(route.request().url()).searchParams.get("after");
+        const index = after ? Number(after) : 0;
+        return route.fulfill({
+          json: {
+            cards: checkedWalletPages[index],
+            nextAfter:
+              index + 1 < checkedWalletPages.length ? String(index + 1) : null
+          }
+        });
+      }
+    }
     if (route.request().url().endsWith("/crew")) {
       await crewGate;
       if (crewFailure)
@@ -827,7 +845,7 @@ try {
   releaseAvailability();
   availabilityGate = undefined;
   await page
-    .getByText("Your crew is missing a companion", { exact: true })
+    .getByText("A new companion for today’s adventure", { exact: true })
     .waitFor();
   assert.equal(walletReads, readsBeforeCheck);
   assert.equal(
@@ -843,59 +861,134 @@ try {
       .getAttribute("href"),
     "/boosters"
   );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Load more cards", exact: true })
+      .count(),
+    0
+  );
+  await page
+    .getByRole("img", {
+      name: "Yunipals booster pack featuring a blue Yunidragon"
+    })
+    .scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const image = document.querySelector(
+      'img[src="/images/boosters/yunipals-pack-v1.png"]'
+    );
+    return image?.complete && image.naturalWidth > 0;
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-open-packs-desktop.png",
+    fullPage: true
+  });
+  // The fast endpoint can fail without falling back to manual pagination.
   availabilityFailure = 503;
   await page.getByRole("button", { name: "Check again", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  assert.ok(walletReads > readsBeforeCheck);
+  availabilityFailure = 404;
+  linkedCardOverride = cards[0];
+  const oldCards = cards.map((value) => ({
+    ...value,
+    sources: value.sources.map((source) => ({
+      ...source,
+      mintedAt: (day - 1) * 86400
+    }))
+  }));
+  checkedWalletPages = [oldCards.slice(0, 2), oldCards.slice(2)];
+  let releaseWallet;
+  walletGate = new Promise((resolve) => {
+    releaseWallet = resolve;
+  });
+  const beforeFallback = walletReads;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew`
+  );
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Checking which companions" })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("link", { name: "Open packs", exact: true }).count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Load more cards", exact: true })
+      .count(),
+    0
+  );
+  releaseWallet();
+  walletGate = undefined;
+  await page
+    .getByText("A new companion for today’s adventure", { exact: true })
+    .waitFor();
+  assert.equal(walletReads - beforeFallback, 2);
+  assert.equal(
+    await page.getByRole("button", { name: /^Choose Yunipal/ }).count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Load more cards", exact: true })
+      .count(),
+    0
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: "/tmp/yunipals-crew-open-packs-mobile.png",
+    fullPage: true
+  });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  // A newborn on a later page must be found before declaring the crew missing.
+  checkedWalletPages = [
+    oldCards.filter((value) => value.tokenId !== cards[2].tokenId),
+    [cards[2]]
+  ];
+  await page.getByRole("button", { name: "Check again", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
+    .waitFor();
+  // Neither endpoint responding is an error, never evidence of no newborns.
+  walletFailure = true;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/__crew`
+  );
   await page
     .getByRole("button", { name: "Retry crew check", exact: true })
     .waitFor();
   assert.equal(
     await page
-      .getByText("Your crew is missing a companion", { exact: true })
+      .getByText("A new companion for today’s adventure", { exact: true })
       .count(),
     0
   );
-  await page
-    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
-    .waitFor();
-  assert.ok(walletReads > readsBeforeCheck);
-  // An older API may not have the optimization endpoint during a rollout.
-  availabilityFailure = 404;
-  linkedCardOverride = cards[0];
-  await page.goto(
-    `http://127.0.0.1:${server.httpServer.address().port}/__crew?crewCard=1`
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Load more cards", exact: true })
+      .count(),
+    0
   );
-  await page
-    .getByRole("button", { name: "Retry crew check", exact: true })
-    .waitFor();
-  await page
-    .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
-    .waitFor();
-  await page.getByRole("heading", { name: /^Choose your/ }).waitFor();
-  for (const value of unavailableCards) {
-    assert.equal(
-      await page
-        .getByRole("button", {
-          name: `Choose Yunipal #${value.tokenId}`,
-          exact: true
-        })
-        .count(),
-      0
-    );
-  }
+  walletFailure = false;
+  checkedWalletPages = undefined;
   availabilityFailure = 0;
   availabilityOverride = undefined;
   await page
     .getByRole("button", { name: "Retry crew check", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Retry crew check", exact: true })
-    .waitFor({ state: "hidden" });
-  await page
-    .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
     .waitFor();
-  assert.ok(walletReads > readsBeforeCheck);
   console.log(
-    "PASS lightweight preflight blocks wallet loading, explains missing traits/newborns, and falls back on 503/404 without losing preselection or eligibility filtering"
+    "PASS automatic complete crew check, missing-newborn pack artwork without pagination, later-page newborns, endpoint fallback, errors/retry and mobile layout"
   );
   let releaseRules;
   crewGate = new Promise((resolve) => {

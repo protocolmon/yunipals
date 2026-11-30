@@ -82,8 +82,7 @@ export function DailyCrewBuilder({
       rules?.day
     ],
     enabled: Boolean(address && rules?.enabled && rules.ready),
-    queryFn: ({ signal }) =>
-      fetchCrewAvailability(address!, rules!.day, signal),
+    queryFn: ({ signal }) => fetchCrewAvailability(address!, rules!, signal),
     refetchInterval: 15000,
     retry: 1
   });
@@ -382,8 +381,7 @@ export function DailyCrewBuilder({
           )}
           {availability.isError && (
             <p role="status" className="mt-5 text-sm text-muted">
-              The quick crew check is unavailable. You can still choose from
-              your eligible companions below.{" "}
+              We couldn’t finish checking your collection. Please try again.{" "}
               <button
                 className="underline"
                 onClick={() => void availability.refetch()}
@@ -400,7 +398,9 @@ export function DailyCrewBuilder({
                 role="status"
               >
                 <h3 className="font-display text-xl">
-                  Your crew is missing a companion
+                  {availability.data.needsNewborn
+                    ? "A new companion for today’s adventure"
+                    : "Your crew is missing a companion"}
                 </h3>
                 <p className="mt-2 text-sm text-muted">
                   Your available cards can’t fill today’s crew yet. Here’s what
@@ -443,15 +443,35 @@ export function DailyCrewBuilder({
                       companion can’t fill two slots.
                     </p>
                   )}
-                <p className="mt-4 text-sm text-muted">
-                  Open packs to discover more companions. Pack contents are
-                  random, so a match isn’t guaranteed.
-                </p>
+                <div className="mt-5 flex flex-col items-center gap-6 rounded-2xl bg-lavender/20 p-5 sm:flex-row sm:p-6">
+                  <img
+                    src="/images/boosters/yunipals-pack-v1.png"
+                    alt="Yunipals booster pack featuring a blue Yunidragon"
+                    width={1024}
+                    height={1536}
+                    className="h-48 w-32 shrink-0 rounded-xl object-contain"
+                    decoding="async"
+                  />
+                  <div className="max-w-lg text-center sm:text-left">
+                    <h4 className="font-display text-xl font-bold">
+                      Meet your next crewmate
+                    </h4>
+                    <p className="mt-2 text-sm text-muted">
+                      {availability.data.needsNewborn
+                        ? "Your collection has no eligible companion born today (UTC) for today’s crew. Open a pack to discover a new Yunipal."
+                        : "Open a pack to discover new companions for your crew."}{" "}
+                      Pack contents are random, so a match isn’t guaranteed.
+                    </p>
+                    <Link
+                      to="/boosters"
+                      className={cn(adventureButton, "mt-4")}
+                    >
+                      <Gift size={18} aria-hidden="true" />
+                      Open packs
+                    </Link>
+                  </div>
+                </div>
                 <div className="mt-4 flex flex-wrap items-center gap-4">
-                  <Link to="/boosters" className={adventureButton}>
-                    <Gift size={18} aria-hidden="true" />
-                    Open packs
-                  </Link>
                   <button
                     className="text-sm font-bold text-grape underline"
                     disabled={availability.isFetching}
@@ -464,14 +484,11 @@ export function DailyCrewBuilder({
             )}
         </>
       )}
-      {/* Availability is an optimization; the picker and quote still validate
-          eligibility when that endpoint is missing or temporarily unavailable. */}
       {rules?.enabled &&
         rules.ready &&
         !placingInitialCard &&
         (!address ||
-          availability.isError ||
-          availability.data?.canFormCrew) && (
+          (!availability.isError && availability.data?.canFormCrew)) && (
           <>
             <p className="mt-3 text-sm text-muted">
               Requirements change at 00:00 UTC. Each participating monster has a

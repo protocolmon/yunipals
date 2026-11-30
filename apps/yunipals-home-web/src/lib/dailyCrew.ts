@@ -1,8 +1,13 @@
 import { z } from "zod";
+import { crewAvailability } from "@protopals/yunipals-market-core/crewAvailability";
 import type { DailyCrewRequirements } from "@protopals/yunipals-market-core/serums";
 
 import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
-import { evolutionRequest, type AdventureCard } from "@/lib/evolution";
+import {
+  evolutionRequest,
+  fetchAdventureCards,
+  type AdventureCard
+} from "@/lib/evolution";
 
 const dailyCrewSchema = z.object({
   enabled: z.boolean(),
@@ -29,15 +34,44 @@ const crewAvailabilitySchema = z.object({
 
 export async function fetchCrewAvailability(
   owner: string,
-  day: number,
+  rules: DailyCrewRequirements & { timestamp: number },
   signal?: AbortSignal
 ) {
-  const result = crewAvailabilitySchema.parse(
-    await evolutionRequest(
+  const day = rules.day;
+  let response: unknown;
+  try {
+    response = await evolutionRequest(
       `/crew/availability?${new URLSearchParams({ owner, day: String(day) })}`,
       signal
-    )
-  );
+    );
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    // Older deployments may lack the fast endpoint. Finish the check through
+    // the paginated owner API before showing any cards or claiming no matches.
+    const availability = crewAvailability(rules);
+    let after: string | null = null;
+    const cursors = new Set<string>();
+    do {
+      signal?.throwIfAborted();
+      const page = await fetchAdventureCards(owner, after, undefined, signal);
+      for (const card of page.cards) {
+        if (
+          card.owner.toLowerCase() === owner.toLowerCase() &&
+          !crewCardUnavailable(card, rules.timestamp)
+        )
+          availability.add(card);
+      }
+      if (availability.result().canFormCrew) break;
+      after = page.nextAfter;
+      if (after && cursors.has(after))
+        throw new Error(
+          "Could not finish checking your collection. Please retry."
+        );
+      if (after) cursors.add(after);
+    } while (after);
+    return { ...availability.result(), day, timestamp: rules.timestamp };
+  }
+  const result = crewAvailabilitySchema.parse(response);
   if (result.day !== day)
     throw new Error("Today's crew requirements changed. Please refresh.");
   return result;
