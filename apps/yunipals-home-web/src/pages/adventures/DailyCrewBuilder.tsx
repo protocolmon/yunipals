@@ -13,7 +13,7 @@ import {
 } from "@protopals/yunipals-market-core/serums";
 
 import { environment } from "@/environment";
-import { CardArtworkLoader } from "@/components/CardArtworkLoader";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { Radio } from "@/components/ui/radio";
 import {
   fetchAdventureCard,
@@ -302,10 +302,10 @@ export function DailyCrewBuilder({
         permanently sacrificed.
       </p>
       {placingInitialCard && (
-        <CardArtworkLoader
-          label={`Yunipal #${initialId}`}
-          message="Adding your Yunipal to today’s crew…"
-          className="mt-6 aspect-auto min-h-64"
+        <YunipalsLoader
+          label="Adding your Yunipal to today’s crew…"
+          detail={`Finding a matching slot for Yunipal #${initialId}.`}
+          className="mt-6 min-h-64 justify-center rounded-card bg-lavender/25 p-6 sm:p-8"
         />
       )}
       {validInitialId && initialCard.isError && (
@@ -373,10 +373,10 @@ export function DailyCrewBuilder({
       {rules?.enabled && rules.ready && address && !placingInitialCard && (
         <>
           {availability.isPending && (
-            <CardArtworkLoader
-              label="Checking crew availability"
-              message="Checking which companions your crew needs…"
-              className="mt-6 aspect-auto min-h-64"
+            <YunipalsLoader
+              label="Checking which companions your crew needs…"
+              detail="Looking for an eligible crew, including a companion born today (UTC)."
+              className="mt-6 min-h-64 justify-center rounded-card bg-lavender/25 p-6 sm:p-8"
             />
           )}
           {availability.isError && (

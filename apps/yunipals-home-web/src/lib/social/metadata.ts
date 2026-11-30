@@ -77,6 +77,7 @@ export const staticPages = [
   "/",
   "/boosters",
   "/boosters/why-packs",
+  "/adventures",
   "/grading",
   "/arena",
   "/arena/anime",
@@ -208,7 +209,9 @@ export function resolvePageMetadata(
             ? `?edition=${card}`
             : "";
     canonicalPath = `/${variant}`;
-  } else if (path.startsWith("/boosters")) card = "boosters";
+  } else if (path === "/adventures" || path.startsWith("/adventures/"))
+    card = "tcg";
+  else if (path.startsWith("/boosters")) card = "boosters";
   else if (path.startsWith("/grading") || path.startsWith("/portals"))
     card = "grading";
   else if (path.startsWith("/arena")) card = "arena";
@@ -257,7 +260,11 @@ export function resolvePageMetadata(
     };
     card = "grading";
   } else if (/^\/(?:collection|monsters)\//.test(path) || graded) status = 404;
+  const adventure = /^\/adventures\/cards\/([^/]+)$/.exec(path);
+  const adventureCardId =
+    adventure && validTokenId(adventure[1]) ? adventure[1] : undefined;
   const known =
+    Boolean(adventureCardId) ||
     staticPages.includes(path) ||
     Boolean(asset) ||
     /^\/collector\/(?:0x[0-9a-fA-F]{40}|[a-zA-Z0-9.-]+\.eth)$/.test(path) ||
@@ -299,6 +306,13 @@ export function resolvePageMetadata(
   if (proposal) {
     title = `${proposal.title} — Yunipals`;
     description = proposal.description;
+  }
+  if (path === "/adventures" || adventureCardId) {
+    title = adventureCardId
+      ? `Yunipal #${adventureCardId} · Adventures & alchemy — Yunipals`
+      : "Adventures & alchemy — Yunipals";
+    description =
+      "Build today’s crew, discover serums, and explore your Yunipal’s next transformation.";
   }
   if (path === "/exomon" && !config.exomonEnabled) status = 404;
   if (status === 404) {

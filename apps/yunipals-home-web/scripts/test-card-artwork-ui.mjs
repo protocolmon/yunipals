@@ -191,7 +191,7 @@ try {
   await actionSection.waitFor({ state: "detached" });
   assert.notEqual(
     await page
-      .locator(".card-artwork-loader-face")
+      .locator(".yunipals-loader-orbit")
       .first()
       .evaluate((el) => getComputedStyle(el).animationName),
     "none"
@@ -212,7 +212,7 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(
     await page
-      .locator(".card-artwork-loader-face")
+      .locator(".yunipals-loader-orbit")
       .first()
       .evaluate((el) => getComputedStyle(el).animationName),
     "none"
@@ -339,7 +339,7 @@ try {
   assert.equal(
     await actionLoaders
       .first()
-      .locator(".card-artwork-loader-face")
+      .locator(".yunipals-loader-orbit")
       .evaluate((el) => getComputedStyle(el).animationName),
     "none"
   );

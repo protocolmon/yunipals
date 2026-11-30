@@ -607,7 +607,7 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(
     await page
-      .locator(".card-artwork-loader-face")
+      .locator(".yunipals-loader-orbit")
       .evaluate((el) => getComputedStyle(el).animationName),
     "none"
   );
@@ -1007,7 +1007,7 @@ try {
   await page
     .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
     .waitFor();
-  assert.equal(await page.locator(".card-artwork-loader").count(), 0);
+  assert.equal(await page.locator(".yunipals-loader-mark").count(), 0);
   console.log(
     "PASS automatic crew placement loader with slow card/rules, reduced motion, removable members, survivor clearing/preservation and keyboard focus"
   );

@@ -109,3 +109,30 @@ test("initial HTML has one escaped metadata block and preserves application asse
   assert.match(metadataHtml(meta), /content="1200"/);
   assert.throws(() => injectMetadata("<html></html>", meta), /markers/);
 });
+
+test("adventures and crew deep links have valid shared page metadata", () => {
+  for (const path of ["/adventures", "/adventures?crewCard=503#daily-crew"]) {
+    const meta = resolve(path);
+    assert.equal(meta.status, 200);
+    assert.equal(meta.title, "Adventures & alchemy — Yunipals");
+    assert.equal(meta.canonical, "https://example.test/adventures");
+    assert.equal(meta.robots, "index, follow");
+    assert.equal(meta.card, "tcg");
+    assert.match(
+      metadataHtml(meta),
+      /<title>Adventures &amp; alchemy — Yunipals<\/title>/
+    );
+  }
+  const detail = resolve("/adventures/cards/503?crewCard=503#daily-crew");
+  assert.equal(detail.status, 200);
+  assert.equal(detail.title, "Yunipal #503 · Adventures & alchemy — Yunipals");
+  assert.equal(detail.canonical, "https://example.test/adventures/cards/503");
+  for (const path of [
+    "/adventures/no-such-page",
+    "/adventures/cards/abc",
+    "/adventures/cards/01",
+    `/adventures/cards/${2n ** 256n}`
+  ]) {
+    assert.equal(resolve(path).status, 404);
+  }
+});

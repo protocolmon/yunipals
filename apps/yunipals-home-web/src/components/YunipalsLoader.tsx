@@ -23,7 +23,7 @@ export function YunipalsLoader({
         <img src="/images/yunipals-logo.webp" alt="" width={64} height={64} />
         <span className="yunipals-loader-spark" />
       </span>
-      <div className="min-w-0">
+      <div className="yunipals-loader-copy min-w-0">
         <p className="font-bold">{label}</p>
         {detail && <p className="mt-2 text-sm opacity-75">{detail}</p>}
       </div>
