@@ -722,6 +722,48 @@ try {
     exact: true
   });
   assert(await original.isVisible());
+  const originalPreview = page.getByRole("button", {
+    name: "View Original artwork for card #508 larger"
+  });
+  const checkOriginalViewer = async () => {
+    await originalPreview.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", {
+      name: "Original artwork for card #508",
+      exact: true
+    });
+    await dialog.waitFor();
+    const viewer = dialog.getByRole("group", {
+      name: "Interactive Yunipal card"
+    });
+    assert.equal(
+      await viewer.locator("img").getAttribute("src"),
+      progressCard.originalArtwork.uri
+    );
+    await page.waitForFunction(() => {
+      const img = document.querySelector("dialog .tilt-card img");
+      return img?.complete && img.naturalWidth > 0;
+    });
+    await viewer.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(
+      () =>
+        parseFloat(
+          document
+            .querySelector("dialog .tilt-card")
+            .style.getPropertyValue("--rotate-y")
+        ) > 0
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert(
+      await originalPreview.evaluate((el) => el === document.activeElement)
+    );
+    assert.equal(await page.evaluate(() => document.body.style.overflow), "");
+  };
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await checkOriginalViewer();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   progressCard.historyCount = "1";
   progressCard.history = [
     {
@@ -890,6 +932,9 @@ try {
     await dialog.getByRole("button", { name: "Close large card view" }).click();
     await dialog.waitFor({ state: "detached" });
     assert(await slabPreview.evaluate((el) => el === document.activeElement));
+    await originalToggle.click();
+    await checkOriginalViewer();
+    await originalToggle.click();
     await page.emulateMedia({ reducedMotion: "reduce" });
   }
   assert.deepEqual(errors, []);
