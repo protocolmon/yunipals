@@ -18,6 +18,12 @@ type Leader = {
   score: number;
   amount: string;
   paid: boolean;
+  artwork?: {
+    tokenId: string;
+    name: string;
+    image: string;
+    thumbnail?: string;
+  } | null;
 };
 
 export function PortalCompetitionLeader({
@@ -37,7 +43,7 @@ export function PortalCompetitionLeader({
   } | null>(null);
   const client = usePublicClient({ chainId: environment.portalChainId });
   const grading = environment.portalGrading;
-  const artwork = useQuery({
+  const artwork = useQuery<Leader["artwork"]>({
     queryKey: [
       "portals",
       "competition-artwork",
@@ -45,7 +51,9 @@ export function PortalCompetitionLeader({
       grading,
       leader?.requestId
     ],
-    enabled: Boolean(client && leader && isAddress(grading)),
+    enabled: Boolean(
+      client && leader && leader.artwork === undefined && isAddress(grading)
+    ),
     queryFn: async () => {
       if (!client || !leader || !isAddress(grading)) return null;
       const request = await client.readContract({
@@ -71,6 +79,18 @@ export function PortalCompetitionLeader({
     refetchInterval: (query) => (query.state.data ? false : 8000),
     retry: 1
   });
+  // Older API deployments still use the query fallback. A null summary means
+  // publication is pending; the standings poll will supply it when ready.
+  const display = leader?.artwork === undefined ? artwork.data : leader.artwork;
+  const [loadedImage, setLoadedImage] = useState<string>();
+  const [failedThumbnail, setFailedThumbnail] = useState<string>();
+  const preview =
+    display &&
+    portalImage(
+      display.thumbnail && failedThumbnail !== display.thumbnail
+        ? display.thumbnail
+        : display.image
+    );
   const place = ["1st", "2nd", "3rd"][rank - 1];
   if (!leader)
     return (
@@ -102,16 +122,33 @@ export function PortalCompetitionLeader({
         </p>
       </div>
       <div className="mt-4 flex items-center gap-3">
-        {artwork.data ? (
-          <img
-            src={portalImage(artwork.data.image)}
-            style={cardArtworkCutoutStyle(artwork.data.image)}
-            width={1024}
-            height={1536}
-            alt={artwork.data.name}
-            className="card-artwork-cutout aspect-[2/3] h-auto w-20 shrink-0 object-contain drop-shadow-md"
-            loading="lazy"
-          />
+        {display ? (
+          <span className="relative aspect-[2/3] w-20 shrink-0">
+            {loadedImage !== preview && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 flex items-center justify-center rounded-xl bg-lavender/20 text-grape motion-safe:animate-pulse"
+              >
+                <Sparkles />
+              </span>
+            )}
+            <img
+              key={preview}
+              src={preview ?? undefined}
+              style={cardArtworkCutoutStyle(display.image)}
+              width={1024}
+              height={1536}
+              alt={display.name}
+              className={cn(
+                "card-artwork-cutout aspect-[2/3] h-auto w-full object-contain drop-shadow-md",
+                loadedImage !== preview && "opacity-0"
+              )}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setLoadedImage(preview ?? undefined)}
+              onError={() => setFailedThumbnail(display.thumbnail)}
+            />
+          </span>
         ) : (
           <span
             aria-hidden="true"
@@ -125,7 +162,7 @@ export function PortalCompetitionLeader({
         )}
         <div className="min-w-0">
           <h3 className="break-words font-display text-lg leading-snug">
-            {artwork.data?.name ?? `Entry #${leader.entryId}`}
+            {display?.name ?? `Entry #${leader.entryId}`}
           </h3>
           <p
             className="mt-2 text-xs text-muted"
@@ -137,7 +174,7 @@ export function PortalCompetitionLeader({
               <span className="ml-2 font-bold text-grape">You</span>
             )}
           </p>
-          {artwork.data && (
+          {display && (
             <span className="mt-2 inline-block text-xs font-bold text-grape underline underline-offset-2">
               View card →
             </span>
@@ -165,16 +202,16 @@ export function PortalCompetitionLeader({
       )}
     >
       <div className="p-4">{content}</div>
-      {artwork.data && (
+      {display && (
         <button
           type="button"
-          aria-label={`View ${artwork.data.name} larger`}
+          aria-label={`View ${display.name} larger`}
           aria-haspopup="dialog"
           onClick={() => {
-            if (artwork.data)
+            if (display)
               setExpandedArtwork({
-                name: artwork.data.name,
-                image: portalImage(artwork.data.image)
+                name: display.name,
+                image: portalImage(display.image)
               });
           }}
           className="absolute inset-0 h-full w-full cursor-zoom-in rounded-2xl transition-colors hover:bg-lavender/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"

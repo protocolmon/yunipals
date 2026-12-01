@@ -276,10 +276,32 @@ try {
   let reportTheme = { batchId: "3", title: "Moonlit guardians" };
   let reportRequestId = "7";
   const competitionPages = [];
+  const standingsHash =
+    "ed1ccb9b9cc0e780863a6b8277e766bc7d0c78fe2b4adb4bfbbe28928f991f65";
+  let standingsLeaders = [];
+  let thumbnailReads = 0;
+  let fullArtworkReads = 0;
+  let releaseThumbnail;
+  let thumbnailGate = Promise.resolve();
+  let thumbnailFails = false;
   const countRequests = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname !== "127.0.0.1") return route.abort();
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "art.example.test")
+      return route.abort();
+    if (url.pathname.includes(standingsHash)) {
+      const thumbnail = url.pathname.endsWith(".thumb-v1.png");
+      if (thumbnail) {
+        thumbnailReads++;
+        await thumbnailGate;
+      } else fullArtworkReads++;
+      if (thumbnail && thumbnailFails)
+        return route.fulfill({ status: 503, body: "" });
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect width="1024" height="1536" fill="plum"/><rect x="30" y="40" width="964" height="1456" rx="85" fill="purple"/></svg>'
+      });
+    }
     if (url.pathname.startsWith("/images/test-grading-report")) {
       reportReads++;
       return route.fulfill({
@@ -314,7 +336,7 @@ try {
                 title: id === "3" ? "Moonlit guardians" : "Another challenge",
                 brief: "Fixture theme"
               },
-              leaders: []
+              leaders: standingsLeaders
             }
           ],
           nextBefore: id === "10" ? "5" : null
@@ -1062,6 +1084,105 @@ try {
   assert.equal(await challengeLink.count(), 0);
   console.log(
     "PASS: lazy grading report, archived challenge navigation, browser back, legacy reports and report failure recovery"
+  );
+  // The standings response is enough to render previews without a wallet/RPC
+  // client or card-history requests. Full-size art loads only when opened.
+  const base = "https://art.example.test";
+  const fullImage = `${base}/images/${standingsHash}.png`;
+  const thumbnailImage = `${base}/images/${standingsHash}.thumb-v1.png`;
+  standingsLeaders = [
+    {
+      entryId: "2",
+      requestId: "2",
+      submitter: owner,
+      score: 369,
+      rank: 1,
+      amount: "27750000",
+      paid: false,
+      artwork: {
+        tokenId: "509",
+        name: "Emberglass Dreamweaver",
+        image: fullImage,
+        thumbnail: thumbnailImage
+      }
+    }
+  ];
+  thumbnailGate = new Promise((resolve) => {
+    releaseThumbnail = resolve;
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.evaluate(() => window.__navigate("/grading?before=2"));
+  const standings = page.getByRole("article", {
+    name: "Competition 1 standings"
+  });
+  const preview = standings.getByRole("img", {
+    name: "Emberglass Dreamweaver"
+  });
+  await preview.waitFor();
+  await preview.scrollIntoViewIfNeeded();
+  assert.equal(await preview.getAttribute("src"), thumbnailImage);
+  assert.equal(
+    await preview.evaluate((el) => getComputedStyle(el).opacity),
+    "0"
+  );
+  assert.equal(fullArtworkReads, 0);
+  releaseThumbnail();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('img[alt="Emberglass Dreamweaver"]');
+    return (
+      img?.complete &&
+      img.naturalWidth > 0 &&
+      getComputedStyle(img).opacity === "1"
+    );
+  });
+  assert.equal(thumbnailReads, 1);
+  assert.match(
+    await preview.getAttribute("style"),
+    /emberglass-dreamweaver-cutout/
+  );
+  const enlarge = standings.getByRole("button", {
+    name: "View Emberglass Dreamweaver larger"
+  });
+  await enlarge.focus();
+  await page.keyboard.press("Enter");
+  await page.locator("dialog[open]").waitFor();
+  await page.waitForFunction(
+    (src) =>
+      [...document.querySelectorAll("dialog img")].some(
+        (img) => img.src === src && img.complete && img.naturalWidth > 0
+      ),
+    fullImage
+  );
+  assert(fullArtworkReads > 0);
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  assert(await enlarge.evaluate((el) => el === document.activeElement));
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  // An unavailable derivative falls back to the original instead of a broken image.
+  thumbnailFails = true;
+  standingsLeaders[0].artwork.thumbnail += "?retry-fixture";
+  await page.evaluate(() => window.__navigate("/grading?before=3"));
+  await page
+    .getByRole("article", { name: "Competition 2 standings" })
+    .scrollIntoViewIfNeeded();
+  await page.waitForFunction((src) => {
+    const img = document.querySelector(
+      'article img[alt="Emberglass Dreamweaver"]'
+    );
+    return (
+      img?.src === src &&
+      img.complete &&
+      img.naturalWidth > 0 &&
+      getComputedStyle(img).opacity === "1"
+    );
+  }, fullImage);
+  console.log(
+    "PASS: standings thumbnail loading, matching cutout, full-size keyboard viewer and thumbnail fallback"
   );
   assert.deepEqual(errors, []);
   console.log(
