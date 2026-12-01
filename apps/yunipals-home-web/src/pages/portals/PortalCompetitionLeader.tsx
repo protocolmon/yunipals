@@ -5,6 +5,7 @@ import { isAddress } from "viem";
 import { Sparkles, Trophy } from "lucide-react";
 import { portalGradingAbi } from "@protopals/yunipals-market-core/portalAbi";
 import { CardLightbox } from "@/components/CardLightbox";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { environment } from "@/environment";
 import { fetchPortalCard, portalImage, portalPrice } from "@/lib/portals";
 import { shortAddress } from "@/lib/format";
@@ -84,6 +85,7 @@ export function PortalCompetitionLeader({
   const display = leader?.artwork === undefined ? artwork.data : leader.artwork;
   const [loadedImage, setLoadedImage] = useState<string>();
   const [failedThumbnail, setFailedThumbnail] = useState<string>();
+  const [failedImage, setFailedImage] = useState<string>();
   const preview =
     display &&
     portalImage(
@@ -124,12 +126,15 @@ export function PortalCompetitionLeader({
       <div className="mt-4 flex items-center gap-3">
         {display ? (
           <span className="relative aspect-[2/3] w-20 shrink-0">
-            {loadedImage !== preview && (
-              <span
-                aria-hidden="true"
-                className="absolute inset-0 flex items-center justify-center rounded-xl bg-lavender/20 text-grape motion-safe:animate-pulse"
-              >
-                <Sparkles />
+            {loadedImage !== preview && failedImage !== preview && (
+              <CardArtworkLoader
+                label={display.name}
+                className="absolute inset-0 h-full rounded-xl"
+              />
+            )}
+            {failedImage === preview && (
+              <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-lavender/20 p-2 text-center text-xs text-muted">
+                Artwork unavailable
               </span>
             )}
             <img
@@ -146,16 +151,22 @@ export function PortalCompetitionLeader({
               loading="lazy"
               decoding="async"
               onLoad={() => setLoadedImage(preview ?? undefined)}
-              onError={() => setFailedThumbnail(display.thumbnail)}
+              onError={() => {
+                if (display.thumbnail && failedThumbnail !== display.thumbnail)
+                  setFailedThumbnail(display.thumbnail);
+                else setFailedImage(preview ?? undefined);
+              }}
             />
           </span>
+        ) : artwork.isLoading ? (
+          <CardArtworkLoader
+            label={`Entry #${leader.entryId}`}
+            className="w-20 shrink-0 rounded-xl"
+          />
         ) : (
           <span
             aria-hidden="true"
-            className={cn(
-              "flex h-28 w-20 shrink-0 items-center justify-center rounded-xl bg-lavender/20 text-grape",
-              artwork.isLoading && "motion-safe:animate-pulse"
-            )}
+            className="flex h-28 w-20 shrink-0 items-center justify-center rounded-xl bg-lavender/20 text-grape"
           >
             <Sparkles />
           </span>

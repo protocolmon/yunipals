@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Expand } from "lucide-react";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { cn } from "@/lib/utils";
 import { cardArtworkCutoutStyle } from "@/lib/cardArtworkCutout";
 import type { MonsterArtwork } from "@/lib/boosters";
@@ -27,16 +28,16 @@ export function BoosterCardViewer({
   const cardRef = useRef<HTMLSpanElement>(null);
   const gesture = useRef({ x: 0, y: 0, dragged: false });
   const driverRef = useRef<Driver | null>(null);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const imageFailed = Boolean(artwork.image && failedSource === artwork.image);
+  const imageReady = Boolean(artwork.image && loadedSource === artwork.image);
   const holo = Boolean(artwork.holo);
   const portal = artwork.effect === "rainbow-portal" && !holo;
   useEffect(() => {
-    setImageFailed(false);
-  }, [artwork.image]);
-  useEffect(() => {
     const viewer = viewerRef.current,
       card = cardRef.current;
-    if (!viewer || !card || !interactive || imageFailed) return;
+    if (!viewer || !card || !interactive || imageFailed || !imageReady) return;
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     let x = 0,
       y = 0,
@@ -272,7 +273,7 @@ export function BoosterCardViewer({
       window.removeEventListener("blur", blur);
       window.removeEventListener("focus", focus);
     };
-  }, [artwork.image, interactive, imageFailed]);
+  }, [artwork.image, interactive, imageFailed, imageReady]);
   if (!artwork.image || imageFailed)
     return (
       <p
@@ -284,7 +285,10 @@ export function BoosterCardViewer({
           <button
             type="button"
             className="underline"
-            onClick={() => setImageFailed(false)}
+            onClick={() => {
+              setLoadedSource(null);
+              setFailedSource(null);
+            }}
           >
             Try again
           </button>
@@ -359,11 +363,21 @@ export function BoosterCardViewer({
             : undefined
         }
       >
+        {!imageReady && (
+          <CardArtworkLoader
+            label={artwork.name ?? `Yunipal ${subject}`}
+            className={cn(
+              "absolute inset-0 h-full",
+              variant === "expanded" && "text-white"
+            )}
+          />
+        )}
         <span
           ref={cardRef}
           style={style}
           className={cn(
             "tilt-card card-artwork-cutout",
+            !imageReady && "opacity-0",
             holo && "has-monster-depth",
             artwork.holo?.cutout && "has-selective-holo"
           )}
@@ -375,9 +389,10 @@ export function BoosterCardViewer({
             width={1024}
             height={1536}
             loading={interactive ? "eager" : "lazy"}
-            onError={() => setImageFailed(true)}
+            onLoad={() => setLoadedSource(artwork.image)}
+            onError={() => setFailedSource(artwork.image)}
           />
-          {interactive && (
+          {interactive && imageReady && (
             <>
               {portal && (
                 <span className="portal-depth" aria-hidden="true">

@@ -27,6 +27,8 @@ import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {environment} from '/src/environment';
 import {BoosterArtwork} from '/src/pages/boosters/BoosterCollection';
+import {BoosterCardViewer} from '/src/components/BoosterCardViewer';
+import {ExpandableCardArtwork} from '/src/components/ExpandableCardArtwork';
 import {MonsterActionCards} from '/src/pages/boosters/MonsterActionCards';
 import {useBoosterArtwork} from '/src/hooks/useBoosterArtwork';
 import '/src/globals.css';
@@ -38,7 +40,9 @@ function HistoryActions(){
  return <MonsterActionCards tokenId="1" canAdventure={false} canGrade={false} hasHistory={artwork.hasHistory} loading={artwork.isActionsPending}/>;
 }
 function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
-createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
+function ArtworkExamples(){const[image,setImage]=React.useState('/loading-card.svg');window.__image=setImage;return <main className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6"><article id="full-card"><BoosterCardViewer artwork={{image,name:'Full card'}}/></article><article id="static-card"><ExpandableCardArtwork image={image} label="Static card"/></article></main>;}
+if(location.search==='?viewers')createRoot(document.getElementById('root')).render(<ArtworkExamples/>);
+else createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
 <div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{['1','2'].map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
 <ActionPreview/></QueryClientProvider></MemoryRouter>);
 `
@@ -75,7 +79,7 @@ const server = await createServer({
       },
       configureServer(vite) {
         vite.middlewares.use((req, res, next) => {
-          if (req.url !== "/") return next();
+          if (req.url?.split("?")[0] !== "/") return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
             '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:artwork-entry.tsx"></script></body></html>'
@@ -374,6 +378,96 @@ try {
   });
   console.log(
     "PASS action availability skeleton, delayed illustrations, stable layout, usable links, failed image fallback and reduced motion on desktop/mobile"
+  );
+  // Metadata is already available here; hold the image response itself.
+  let releaseArtwork;
+  let artworkGate = new Promise((resolve) => {
+    releaseArtwork = resolve;
+  });
+  let artworkFails = false;
+  await page.route("**/*-card.svg", async (route) => {
+    await artworkGate;
+    if (artworkFails) return route.abort();
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="200" height="300" fill="plum"/></svg>'
+    });
+  });
+  await page.goto(origin + "?viewers", { waitUntil: "domcontentloaded" });
+  const full = page.locator("#full-card");
+  const illustration = page.locator("#static-card");
+  await full.locator(".card-artwork-loader").waitFor();
+  await illustration.locator(".card-artwork-loader").waitFor();
+  const fullBounds = await full.boundingBox();
+  const staticBounds = await illustration.boundingBox();
+  const staticLoaderBounds = await illustration
+    .locator(".card-artwork-loader")
+    .boundingBox();
+  assert(staticLoaderBounds.width > 100 && staticLoaderBounds.height > 100);
+  await page.screenshot({ path: "/tmp/yunipals-viewer-loading-mobile.png" });
+  assert.equal(
+    await full
+      .locator(".yunipals-loader-orbit")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none"
+  );
+  // The shared dialog must show the loader too, even when opened early.
+  const enlarge = illustration.getByRole("button", {
+    name: "View Static card larger"
+  });
+  await enlarge.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Static card" });
+  await dialog.locator(".card-artwork-loader").waitFor();
+  await page.screenshot({ path: "/tmp/yunipals-lightbox-loading-mobile.png" });
+  releaseArtwork();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".card-artwork-loader").length === 0
+  );
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert(await enlarge.evaluate((el) => el === document.activeElement));
+  assert(Math.abs(fullBounds.height - (await full.boundingBox()).height) < 1);
+  assert(
+    Math.abs(staticBounds.height - (await illustration.boundingBox()).height) <
+      1
+  );
+  // Changing an existing card's source must restart its loading state.
+  artworkGate = new Promise((resolve) => {
+    releaseArtwork = resolve;
+  });
+  artworkFails = true;
+  await page.evaluate(() => window.__image("/replacement-card.svg"));
+  await full.locator(".card-artwork-loader").waitFor();
+  await illustration.locator(".card-artwork-loader").waitFor();
+  releaseArtwork();
+  await full
+    .getByText("The card image could not be loaded.", { exact: false })
+    .waitFor();
+  await illustration
+    .getByText("Artwork unavailable", { exact: true })
+    .waitFor();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".card-artwork-loader").length === 0
+  );
+  // A retry gets the same loading treatment and restores interactive tilt.
+  artworkGate = new Promise((resolve) => {
+    releaseArtwork = resolve;
+  });
+  artworkFails = false;
+  await full.getByRole("button", { name: "Try again" }).click();
+  await full.locator(".card-artwork-loader").waitFor();
+  releaseArtwork();
+  await full.locator(".card-artwork-loader").waitFor({ state: "detached" });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await full.getByRole("group", { name: "Interactive Yunipal card" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => {
+    const card = document.querySelector("#full-card .tilt-card");
+    return parseFloat(card.style.getPropertyValue("--rotate-y")) !== 0;
+  });
+  console.log(
+    "PASS full card, static illustration and lightbox loaders during delayed image bytes, source changes, failures/retry, stable mobile layout, keyboard access and tilt recovery"
   );
   assert.deepEqual(errors, []);
 } finally {

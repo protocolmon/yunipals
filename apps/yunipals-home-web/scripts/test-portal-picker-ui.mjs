@@ -284,6 +284,7 @@ try {
   let releaseThumbnail;
   let thumbnailGate = Promise.resolve();
   let thumbnailFails = false;
+  let fullArtworkFails = false;
   const countRequests = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -295,7 +296,7 @@ try {
         thumbnailReads++;
         await thumbnailGate;
       } else fullArtworkReads++;
-      if (thumbnail && thumbnailFails)
+      if ((thumbnail && thumbnailFails) || (!thumbnail && fullArtworkFails))
         return route.fulfill({ status: 503, body: "" });
       return route.fulfill({
         contentType: "image/svg+xml",
@@ -814,7 +815,7 @@ try {
       name: "Interactive Yunipal card"
     });
     assert.equal(
-      await viewer.locator("img").getAttribute("src"),
+      await viewer.locator(".tilt-card > img").getAttribute("src"),
       progressCard.originalArtwork.uri
     );
     await page.waitForFunction(() => {
@@ -935,7 +936,7 @@ try {
       name: "Interactive Yunipal card"
     });
     const tiltCard = viewer.locator(".tilt-card");
-    const image = viewer.locator("img");
+    const image = viewer.locator(".tilt-card > img");
     assert.equal(
       await image.getAttribute("src"),
       progressCard.publication[0].result.slab.uri
@@ -1126,6 +1127,10 @@ try {
     "0"
   );
   assert.equal(fullArtworkReads, 0);
+  await standings
+    .locator(".card-artwork-loader .yunipals-loader-mark")
+    .waitFor();
+  await page.screenshot({ path: "/tmp/yunipals-standings-loader.png" });
   releaseThumbnail();
   await page.waitForFunction(() => {
     const img = document.querySelector('img[alt="Emberglass Dreamweaver"]');
@@ -1136,6 +1141,9 @@ try {
     );
   });
   assert.equal(thumbnailReads, 1);
+  await standings
+    .locator(".card-artwork-loader")
+    .waitFor({ state: "detached" });
   assert.match(
     await preview.getAttribute("style"),
     /emberglass-dreamweaver-cutout/
@@ -1181,8 +1189,21 @@ try {
       getComputedStyle(img).opacity === "1"
     );
   }, fullImage);
+  fullArtworkFails = true;
+  standingsLeaders[0].artwork.image += "?failure-fixture";
+  await page.evaluate(() => window.__navigate("/grading?before=4"));
+  const failedStandings = page.getByRole("article", {
+    name: "Competition 3 standings"
+  });
+  await failedStandings.scrollIntoViewIfNeeded();
+  await failedStandings
+    .getByText("Artwork unavailable", { exact: true })
+    .waitFor();
+  await failedStandings
+    .locator(".card-artwork-loader")
+    .waitFor({ state: "detached" });
   console.log(
-    "PASS: standings thumbnail loading, matching cutout, full-size keyboard viewer and thumbnail fallback"
+    "PASS: branded standings thumbnail loading, matching cutout, full-size keyboard viewer, thumbnail fallback and unavailable artwork"
   );
   assert.deepEqual(errors, []);
   console.log(
