@@ -7,7 +7,10 @@ import {
   type Address,
   type Hex
 } from "viem";
-import { gradingGiftsAbi } from "@protopals/yunipals-market-core/portalAbi";
+import {
+  gradingGiftsAbi,
+  portalGradingAbi
+} from "@protopals/yunipals-market-core/portalAbi";
 import {
   GiftLedger,
   giftLedgerSchema,
@@ -61,6 +64,23 @@ it("indexes confirmed gift receipts once and removes orphaned history before rep
         [{ type: "uint256" }, { type: "uint256" }],
         [1000000n, 1000000000n]
       )
+    },
+    {
+      address: config.grading,
+      blockNumber: 12n,
+      blockHash: blockHash(12n),
+      transactionHash: blockHash(999n),
+      transactionIndex: 0,
+      logIndex: 1,
+      topics: encodeEventTopics({
+        abi: portalGradingAbi,
+        eventName: "AdmissionRoute",
+        args: { requestId: BigInt(fork) }
+      }),
+      data: encodeAbiParameters(
+        [{ type: "bool" }, { type: "uint256" }],
+        [fork === 1, fork === 1 ? 0n : 42n]
+      )
     }
   ]);
   const chain = {
@@ -90,6 +110,26 @@ it("indexes confirmed gift receipts once and removes orphaned history before rep
     await db.exec(giftLedgerSchema);
     const ledger = new GiftLedger(pool, chain, 10n, 12n);
     await ledger.tick();
+    expect(logs).toHaveBeenLastCalledWith({
+      address: [
+        config.gifts,
+        config.escrow,
+        config.promo,
+        config.random,
+        config.grading
+      ],
+      fromBlock: 10n,
+      toBlock: 18n
+    });
+    expect(
+      (
+        await db.query(
+          "SELECT args FROM gift_v1_event WHERE name='AdmissionRoute'"
+        )
+      ).rows
+    ).toEqual([
+      { args: { requestId: "1", portalMatch: "true", selectionId: "0" } }
+    ]);
     const first = await confirmedGiftHistory(pool, chain, "1");
     expect(first.indexedThroughBlock).toBe("18");
     expect(first.events).toHaveLength(1);
@@ -107,6 +147,15 @@ it("indexes confirmed gift receipts once and removes orphaned history before rep
       1
     );
     expect(logs).toHaveBeenCalledTimes(2);
+    expect(
+      (
+        await db.query(
+          "SELECT args FROM gift_v1_event WHERE name='AdmissionRoute'"
+        )
+      ).rows
+    ).toEqual([
+      { args: { requestId: "2", portalMatch: "false", selectionId: "42" } }
+    ]);
   } finally {
     await db.close();
   }

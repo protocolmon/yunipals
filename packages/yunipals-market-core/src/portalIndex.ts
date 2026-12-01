@@ -18,7 +18,7 @@ import {
   portalGradingAbi,
   portalRegistryAbi,
   portalCompetitionAbi
-} from "./portalAbi.js";
+} from "./portalSourceAbi.aaca7d17.js";
 
 export type PortalEventSource =
   | "collection"
@@ -32,6 +32,8 @@ export type PortalIndexDeployment = {
   registry: string;
   competition: string;
 };
+// Keep historical action evidence stable. Gift-era events have their own
+// forward-only ledger and must not change this registered source identity.
 const supported = new Set([
   "Transfer",
   "KindConfigured",
@@ -51,7 +53,6 @@ const supported = new Set([
   "RubricConfigured",
   "ArtworkRegistered",
   "GradingRequested",
-  "AdmissionRoute",
   "PaymentAllocated",
   "GradingCompleted",
   "AdmissionsPaused",
