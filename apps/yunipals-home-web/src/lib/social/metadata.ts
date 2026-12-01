@@ -114,6 +114,7 @@ export const staticPages = [
   "/orders/activity",
   "/orders/recovery",
   ...Object.keys(proposalPreviews).map((slug) => `/proposals/${slug}`),
+  "/grading/gifts",
   "/grading/mine",
   "/grading/admin",
   "/grading/airdrop",
@@ -263,7 +264,9 @@ export function resolvePageMetadata(
   const adventure = /^\/adventures\/cards\/([^/]+)$/.exec(path);
   const adventureCardId =
     adventure && validTokenId(adventure[1]) ? adventure[1] : undefined;
+  const gift = /^\/grading\/gifts\/([^/]+)$/.exec(path);
   const known =
+    Boolean(gift && validTokenId(gift[1])) ||
     Boolean(adventureCardId) ||
     staticPages.includes(path) ||
     Boolean(asset) ||
