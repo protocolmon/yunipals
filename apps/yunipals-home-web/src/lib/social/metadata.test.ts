@@ -136,3 +136,20 @@ test("adventures and crew deep links have valid shared page metadata", () => {
     assert.equal(resolve(path).status, 404);
   }
 });
+
+test("direct gift links serve the application without putting claim secrets in metadata", () => {
+  for (const path of [
+    "/grading/gifts",
+    "/grading/gifts/1",
+    `/grading/gifts/${2n ** 256n - 1n}`
+  ]) {
+    const meta = resolve(`${path}#secret=private-claim-key`);
+    assert.equal(meta.status, 200);
+    assert.equal(meta.canonical, `https://example.test${path}`);
+    assert.equal(JSON.stringify(meta).includes("private-claim-key"), false);
+    assert.equal(meta.asset, undefined);
+  }
+  for (const id of ["abc", "-1", "01", String(2n ** 256n)]) {
+    assert.equal(resolve(`/grading/gifts/${id}`).status, 404);
+  }
+});
