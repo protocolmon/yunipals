@@ -4,6 +4,7 @@ import {
   portalColorNames,
   portalTypeNames
 } from "@protopals/yunipals-market-core/portals";
+import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { fetchPortalCardCounts } from "@/lib/portalCardCounts";
 import { cn } from "@/lib/utils";
 import {
@@ -11,6 +12,18 @@ import {
   portalRange,
   type ActivePortalStatus
 } from "@/lib/portals";
+
+function relativePortalTime(seconds: number) {
+  if (seconds < 60) return "less than 1 min";
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  if (hours < 24)
+    return `${hours} hr${remainingMinutes ? ` ${remainingMinutes} min` : ""}`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"}${hours % 24 ? ` ${hours % 24} hr` : ""}`;
+}
 
 export function PortalSchedule({
   status,
@@ -72,8 +85,8 @@ export function PortalSchedule({
       </div>
       <p className="mt-3 text-sm text-muted">
         {status.revealedAdmissions
-          ? "All revealed portals accept matching cards now, until their listed closing time. Choose a portal to see its requirements and submit your monster. Times are shown in your local time zone."
-          : "Each portal opens an 11-minute window to submit eligible cards for grading. Windows open automatically; times are shown in your local time zone. Refill the schedule above to reveal more windows."}
+          ? "All revealed portals accept matching cards now. Find the traits your card needs below and submit before the countdown ends."
+          : "Each portal opens an 11-minute window to submit eligible cards for grading. Windows open automatically; countdowns update as you browse. Refill the schedule above to reveal more windows."}
       </p>
       {owner && portalIds.length > 0 ? (
         <p className="mt-2 text-xs text-muted">
@@ -125,116 +138,136 @@ export function PortalSchedule({
             const starts = new Date(Number(item.startsAt) * 1000);
             const ends = new Date(Number(item.endsAt) * 1000);
             return (
-              <li
-                key={item.id}
-                className="flex gap-4 rounded-2xl bg-lavender/30 p-4"
-              >
-                <img
-                  src={portalCardImage(portal)}
-                  width={1024}
-                  height={1536}
-                  className="h-32 w-20 shrink-0 rounded-xl object-contain"
-                  alt={`${portal.name} #${portal.id}`}
-                  loading="lazy"
-                />
-                <div className="min-w-0 text-sm">
-                  <h3 className="font-bold">
-                    {portal.name} #{portal.id}
-                  </h3>
-                  <p className="mt-1">
-                    {status.revealedAdmissions ? (
-                      "Closes "
-                    ) : (
-                      <>
-                        <time dateTime={starts.toISOString()}>
-                          {starts.toLocaleString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit"
-                          })}
-                        </time>
-                        –
-                      </>
-                    )}
-                    <time dateTime={ends.toISOString()}>
-                      {ends.toLocaleTimeString(undefined, {
-                        hour: "2-digit",
-                        minute: "2-digit"
-                      })}
-                    </time>
-                  </p>
-                  {owner && !portal.retired && (
-                    <p
-                      className={cn(
-                        "mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold",
-                        count !== undefined && count > 0
-                          ? "bg-mint text-ink"
-                          : "bg-white/75 text-muted"
+              <li key={item.id} className="rounded-2xl bg-lavender/30 p-4">
+                <div className="flex items-start gap-4">
+                  <div className="w-20 shrink-0">
+                    <ExpandableCardArtwork
+                      image={portalCardImage(portal)}
+                      label={`${portal.name} #${portal.id}`}
+                    />
+                  </div>
+                  <div className="min-w-0 text-sm">
+                    <h3 className="font-bold">
+                      {portal.name} #{portal.id}
+                    </h3>
+                    <p className="mt-1">
+                      {!status.revealedAdmissions && (
+                        <>
+                          <time
+                            dateTime={starts.toISOString()}
+                            title={starts.toLocaleString()}
+                          >
+                            Opens in{" "}
+                            {relativePortalTime(Number(item.startsAt) - now)}
+                          </time>
+                          <br />
+                        </>
                       )}
-                      aria-live="polite"
-                    >
-                      {counts.isError ||
-                      match?.retired ||
-                      deployment.chainId !== 8453
-                        ? "Count unavailable"
-                        : count === undefined
-                          ? "Checking cards…"
-                          : count === 0
-                            ? "No matching cards"
-                            : `${count.toLocaleString()} matching ${count === 1 ? "card" : "cards"}`}
-                    </p>
-                  )}
-                  {status.revealedAdmissions &&
-                    owner &&
-                    deployment.chainId === 8453 &&
-                    !portal.retired &&
-                    count !== undefined &&
-                    count > 0 && (
-                      <Link
-                        to={`/grading?round=${item.id}#portal-cast`}
-                        aria-current={
-                          status.round.id === item.id ? "true" : undefined
-                        }
-                        className="mt-3 inline-flex rounded-full bg-grape px-4 py-2 font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"
+                      <time
+                        dateTime={ends.toISOString()}
+                        title={ends.toLocaleString()}
                       >
-                        {status.round.id === item.id
-                          ? "Selected portal"
-                          : "Submit a monster"}
-                      </Link>
-                    )}
-                  {portal.retired ? (
-                    <p className="mt-2 font-semibold">
-                      Redeemed · this window stays closed
+                        {Number(item.endsAt) <= now
+                          ? "Closed"
+                          : `Closes in ${relativePortalTime(Number(item.endsAt) - now)}`}
+                      </time>
                     </p>
-                  ) : (
-                    <details className="mt-2">
-                      <summary className="cursor-pointer font-semibold focus-visible:outline focus-visible:outline-2">
-                        Entry requirements
-                      </summary>
-                      <ul className="mt-2 space-y-1 text-muted">
-                        <li>
-                          {portalColorNames[portal.gates.colorGate]} ·{" "}
-                          {portalTypeNames[portal.gates.typeGate]}
-                        </li>
-                        <li>
-                          {portal.gates.originalOnly
-                            ? "Original cards only"
-                            : `Sequence ${portalRange(portal.gates.sequenceStart, portal.gates.sequenceLength)}`}
-                        </li>
-                        <li>
-                          {portal.gates.glitterGate
-                            ? "Glitter required"
-                            : "Any finish"}{" "}
-                          ·{" "}
-                          {portal.gates.diamondGate
-                            ? "Diamond horn required"
-                            : "Any horn"}
-                        </li>
-                      </ul>
-                    </details>
-                  )}
+                    {owner && !portal.retired && (
+                      <p
+                        className={cn(
+                          "mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold",
+                          count !== undefined && count > 0
+                            ? "bg-mint text-ink"
+                            : "bg-white/75 text-muted"
+                        )}
+                        aria-live="polite"
+                      >
+                        {counts.isError ||
+                        match?.retired ||
+                        deployment.chainId !== 8453
+                          ? "Count unavailable"
+                          : count === undefined
+                            ? "Checking cards…"
+                            : count === 0
+                              ? "No matching cards"
+                              : `${count.toLocaleString()} matching ${count === 1 ? "card" : "cards"}`}
+                      </p>
+                    )}
+                    {status.revealedAdmissions &&
+                      owner &&
+                      deployment.chainId === 8453 &&
+                      !portal.retired &&
+                      count !== undefined &&
+                      count > 0 && (
+                        <Link
+                          to={`/grading?round=${item.id}#portal-cast`}
+                          aria-current={
+                            status.round.id === item.id ? "true" : undefined
+                          }
+                          className="mt-3 inline-flex rounded-full bg-grape px-4 py-2 font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"
+                        >
+                          {status.round.id === item.id
+                            ? "Selected portal"
+                            : "Submit a monster"}
+                        </Link>
+                      )}
+                  </div>
                 </div>
+                {portal.retired ? (
+                  <p className="mt-3 text-sm font-semibold">
+                    Redeemed · this window stays closed
+                  </p>
+                ) : (
+                  <div className="mt-4 border-t border-white/75 pt-3">
+                    <p className="text-xs font-semibold text-muted">
+                      Entry requirements
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {[
+                        {
+                          label: portalColorNames[portal.gates.colorGate],
+                          image: `color-${portalColorNames[portal.gates.colorGate].toLowerCase()}`
+                        },
+                        {
+                          label: portalTypeNames[portal.gates.typeGate],
+                          image: `species-${portalTypeNames[portal.gates.typeGate].toLowerCase()}`
+                        },
+                        ...(portal.gates.diamondGate
+                          ? [{ label: "Diamond horn", image: "horn-diamond" }]
+                          : [])
+                      ].map((trait) => (
+                        <figure
+                          key={trait.image}
+                          className="min-w-0 flex-1 basis-16 rounded-xl bg-white/75 p-2 text-center"
+                        >
+                          <img
+                            src={`/images/adventure-traits/${trait.image}-v1.webp`}
+                            alt=""
+                            width={400}
+                            height={400}
+                            loading="lazy"
+                            decoding="async"
+                            className="mx-auto h-14 w-14 rounded-lg object-cover"
+                          />
+                          <figcaption className="mt-1 break-words text-xs font-semibold">
+                            {trait.label}
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs text-muted">
+                      {portal.gates.originalOnly
+                        ? "Original cards only"
+                        : `Sequence ${portalRange(portal.gates.sequenceStart, portal.gates.sequenceLength)}`}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      {portal.gates.glitterGate
+                        ? "Glitter required"
+                        : "Any finish"}
+                      {!portal.gates.diamondGate && " · Any horn"}
+                    </p>
+                  </div>
+                )}
               </li>
             );
           })}
