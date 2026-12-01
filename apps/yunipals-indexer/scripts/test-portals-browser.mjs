@@ -204,6 +204,8 @@ export async function verifyPortalBrowser(context) {
   await page.getByRole("combobox", { name: "Portal (optional)" }).click();
   await page.getByRole("option").nth(1).click();
   await page.getByText("Portal open", { exact: true }).waitFor();
+  const matchingRound = new URL(page.url()).searchParams.get("round");
+  assert(matchingRound, "matching admission selects an explicit window");
   assert.equal(await page.getByText("0.99 USDC", { exact: true }).count(), 1);
   await page
     .getByRole("complementary", { name: "Competition prizes" })
@@ -605,7 +607,28 @@ export async function verifyPortalBrowser(context) {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${origin}/grading`);
+  await page
+    .getByRole("heading", {
+      name: "Your spell, a surprise portal",
+      exact: true
+    })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByLabel("Portal (optional)")
+      .getAttribute("data-select-value"),
+    "random",
+    "returning to grading defaults to random even after a matching portal closes"
+  );
+  // Closing a matching window must still block that explicit selection.
+  await page.goto(`${origin}/grading?round=${matchingRound}`);
   await page.getByText("Portal closed", { exact: true }).waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Wait for an open portal", exact: true })
+      .isDisabled(),
+    true
+  );
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
