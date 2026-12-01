@@ -1073,7 +1073,8 @@ try {
   await page
     .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
     .waitFor();
-  assert.equal(await page.locator(".yunipals-loader-mark").count(), 0);
+  // Crew placement can finish before the collection availability request.
+  await page.locator(".yunipals-loader-mark").waitFor({ state: "detached" });
   console.log(
     "PASS automatic crew placement loader with slow card/rules, reduced motion, removable members, survivor clearing/preservation and keyboard focus"
   );
@@ -1130,7 +1131,10 @@ try {
   });
   cardFailure = false;
   await retryCard.click();
-  assert(await retryCard.isDisabled());
+  // React Query notifies React asynchronously; a click returning does not
+  // guarantee the disabled state has rendered yet. Keep the response gated
+  // until the UI confirms that the retry is in progress.
+  await retryCard.and(page.locator(":disabled")).waitFor();
   releaseDetailCard();
   await retryCard.waitFor({ state: "detached" });
   console.log(
