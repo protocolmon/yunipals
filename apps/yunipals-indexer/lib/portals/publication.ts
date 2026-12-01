@@ -8,6 +8,8 @@ const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
 const asset = z.object({ hash, uri: z.string().url() });
 export const publishedSlabSchema = asset.extend({
   cardName: portalCardNameSchema.optional(),
+  portalMatch: z.boolean().optional(),
+  borderRecipe: z.string().nullable().optional(),
   namedArtwork: asset.optional(),
   manifest: asset,
   renderer: z.string(),
@@ -76,6 +78,11 @@ export async function canonicalPublication(
     BigInt(cursor.block)
   );
   if (
+    (publication.slab.portalMatch ?? false) !==
+      ((await runtime.chain.matched?.(
+        BigInt(requestId),
+        BigInt(cursor.block)
+      )) ?? false) ||
     onchain.completedAt === 0n ||
     onchain.requestBinding !== publication.result.requestBinding ||
     onchain.artwork.hash !== indexed.artwork ||

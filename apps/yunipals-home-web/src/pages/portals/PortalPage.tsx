@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { useSwitchChain } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
 import { Link, useSearchParams } from "react-router-dom";
 import { Clock, RefreshCw, Sparkles, Wand2 } from "lucide-react";
 import type { PortalSelectableCard } from "./PortalCardPicker";
@@ -31,17 +31,35 @@ import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { PortalCompetitions } from "./PortalCompetitions";
 import { PortalHero, PortalStory } from "./PortalArtwork";
 import { PortalCardPicker } from "./PortalCardPicker";
+import { RandomPortalDraw } from "./RandomPortalDraw";
+import { fetchPortalQuote } from "@/lib/portals";
 import { PortalSchedule } from "./PortalSchedule";
 import { PortalGradingGuide } from "./PortalGradingGuide";
 
 export function PortalPage() {
   const [search] = useSearchParams();
+  const { address: walletAddress } = useAccount();
+  const randomCard = /^[1-9][0-9]{0,77}$/.test(search.get("randomCard") ?? "")
+    ? search.get("randomCard")!
+    : undefined;
   const selectedRound = /^[1-9][0-9]{0,19}$/.test(search.get("round") ?? "")
     ? search.get("round")!
     : undefined;
   const query = useQuery({
-    queryKey: ["portals", "active", selectedRound],
-    queryFn: ({ signal }) => fetchPortalStatus(signal, selectedRound),
+    queryKey: [
+      "portals",
+      "active",
+      selectedRound,
+      randomCard,
+      randomCard ? walletAddress : undefined
+    ],
+    queryFn: async ({ signal }) =>
+      randomCard && walletAddress
+        ? {
+            enabled: true as const,
+            ...(await fetchPortalQuote(randomCard, walletAddress, "0"))
+          }
+        : fetchPortalStatus(signal, selectedRound),
     refetchInterval: 3000
   });
   const status = query.data?.enabled ? query.data : null;
@@ -129,6 +147,16 @@ export function PortalPage() {
           </span>
         )}
       </div>
+      <Link to="/grading/gifts" className="font-bold underline">
+        Create or manage grading gifts
+      </Link>
+      {status && !randomCard && <RandomPortalDraw status={status} />}
+      {randomCard && (
+        <p className="my-4 rounded-card bg-lavender/30 p-4">
+          Random portal assignment · no matching requirements. This route does
+          not award the PORTAL MATCH border.
+        </p>
+      )}
       {selectedRound && (
         <Link
           to="/grading"
@@ -239,7 +267,7 @@ export function PortalPage() {
                 >
                   {status.portal.name} #{status.portal.id}
                 </h2>
-                <PortalFilters status={status} />
+                {!randomCard && <PortalFilters status={status} />}
                 {status.portal.effect && (
                   <div className="mt-5 rounded-2xl bg-white/70 p-4 text-sm">
                     <p className="font-bold">What this portal adds</p>
@@ -532,6 +560,8 @@ export function PortalPage() {
         actions.address &&
         actions.client && (
           <PortalCardPicker
+            purpose={randomCard ? "random" : "match"}
+            onlyTokenId={randomCard}
             key={selectionContext}
             status={status}
             owner={actions.address}

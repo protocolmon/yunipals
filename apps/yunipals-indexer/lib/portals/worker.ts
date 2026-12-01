@@ -150,7 +150,8 @@ export class PortalWorker {
         const evolution = await this.chain.evolutionContext?.(
           request.tokenId,
           request.portalId,
-          request.acceptedBlock
+          request.acceptedBlock,
+          request.roundId === 0n
         );
         const provenance = await this.chain.provenance(
           evolution ? BigInt(evolution.witnessTokenId) : request.tokenId
@@ -423,6 +424,7 @@ export class PortalWorker {
       spell,
       cardName,
       naming: job.progress.naming,
+      portalMatch: (await this.chain.matched?.(BigInt(job.requestId))) ?? false,
       result
     });
     const completion = job.progress.completion;

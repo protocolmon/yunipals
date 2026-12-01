@@ -147,7 +147,11 @@
     "evolution:prepare": "tsx scripts/prepare-evolution.ts",
     "test:evolution": "vitest run test/singularity-chain.test.ts test/evolution.test.ts test/evolution-worker.test.ts test/evolution-readiness.test.ts test/evolution-routes.test.ts test/evolution-holo.test.ts test/crew-availability.test.ts",
     "test:evolution:local": "node --import tsx scripts/test-evolution-local.mjs",
-    "test:evolution:ponder": "node --import tsx scripts/test-unified-ponder.mjs --evolution"
+    "test:evolution:ponder": "node --import tsx scripts/test-unified-ponder.mjs --evolution",
+    "gifts:migrate": "tsx scripts/gift-worker.ts --migrate",
+    "gifts:worker": "tsx scripts/gift-worker.ts",
+    "gifts:prepare": "tsx scripts/prepare-grading-gifts.ts",
+    "test:gifts": "vitest run test/grading-gifts.test.ts test/gift-ledger.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "1.19.17",

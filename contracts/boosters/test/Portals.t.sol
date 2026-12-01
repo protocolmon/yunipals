@@ -115,26 +115,26 @@ contract PortalEvolutionReference {
 }
 
 contract PortalsTest is Test {
-    address private constant ALICE = address(0xa11ce);
-    address private constant BOB = address(0xb0b);
-    address private constant AI_WALLET = address(0xa100);
-    address private constant PORTAL_WALLET = address(0xb100);
-    uint256 private constant INTAKE_KEY = 0x1A7A;
-    bytes32 private constant RUBRIC = keccak256("rubric-v1");
-    bytes32 private constant MODELS = keccak256("models-v1");
-    bytes32 private constant INPUT = keccak256("original image");
-    PackRegistry private packs;
-    YunipalMonsters private cards;
-    PortalTestEngine private engine;
-    PortalTestUSDC private usdc;
-    MockWrapper private wrapper;
-    PortalCollection private portals;
-    PortalRegistry private registry;
-    PortalGrading private grading;
-    uint256 private card;
-    uint256 private packId;
+    address internal constant ALICE = address(0xa11ce);
+    address internal constant BOB = address(0xb0b);
+    address internal constant AI_WALLET = address(0xa100);
+    address internal constant PORTAL_WALLET = address(0xb100);
+    uint256 internal constant INTAKE_KEY = 0x1A7A;
+    bytes32 internal constant RUBRIC = keccak256("rubric-v1");
+    bytes32 internal constant MODELS = keccak256("models-v1");
+    bytes32 internal constant INPUT = keccak256("original image");
+    PackRegistry internal packs;
+    YunipalMonsters internal cards;
+    PortalTestEngine internal engine;
+    PortalTestUSDC internal usdc;
+    MockWrapper internal wrapper;
+    PortalCollection internal portals;
+    PortalRegistry internal registry;
+    PortalGrading internal grading;
+    uint256 internal card;
+    uint256 internal packId;
 
-    function setUp() public {
+    function setUp() public virtual {
         vm.warp(1_000_000);
         vm.roll(100);
         vm.deal(address(this), 100 ether);
@@ -260,7 +260,7 @@ contract PortalsTest is Test {
         registry.upgradeToAndCall(address(new PortalRegistry()), "");
     }
 
-    function _mintPortals(uint256 kind, uint256 count) private returns (uint256 id) {
+    function _mintPortals(uint256 kind, uint256 count) internal returns (uint256 id) {
         address[] memory recipients = new address[](count);
         for (uint256 i; i < count; ++i) {
             recipients[i] = ALICE;
@@ -270,14 +270,14 @@ contract PortalsTest is Test {
         portals.finishMint(id, 32);
     }
 
-    function _rotate() private returns (uint256 portalId) {
+    function _rotate() internal returns (uint256 portalId) {
         uint256 id = registry.requestRotation{value: 0.0001 ether}(0.0001 ether);
         wrapper.fulfill(id, 0);
         (PortalRegistry.Round memory current,) = registry.activePortal();
         portalId = current.portalId;
     }
 
-    function _admission() private view returns (PortalGrading.Admission memory admission) {
+    function _admission() internal view returns (PortalGrading.Admission memory admission) {
         (PortalRegistry.Round memory current,) = registry.activePortal();
         (PortalGrading.Asset memory input, uint64 version) = grading.inputArtwork(card);
         admission = PortalGrading.Admission(
@@ -295,14 +295,14 @@ contract PortalsTest is Test {
     }
 
     function _receipt(PortalGrading.Admission memory a)
-        private
+        internal
         returns (PortalGradingValidator.Receipt memory)
     {
         return _receiptFor(a, address(0), bytes32(0), ALICE);
     }
 
     function _receiptFor(PortalGrading.Admission memory a, address pool, bytes32 quote, address submitter)
-        private
+        internal
         returns (PortalGradingValidator.Receipt memory r)
     {
         r.expiresAt = uint64(block.timestamp + 300);
@@ -339,13 +339,13 @@ contract PortalsTest is Test {
         r.signature = abi.encodePacked(rr, ss, v);
     }
 
-    function _admit() private returns (uint256 id) {
+    function _admit() internal returns (uint256 id) {
         PortalGrading.Admission memory admission = _admission();
         vm.prank(ALICE);
         id = grading.admit(admission, _receipt(admission));
     }
 
-    function _result(uint256 id, bool copied) private view returns (PortalGrading.Result memory result) {
+    function _result(uint256 id, bool copied) internal view returns (PortalGrading.Result memory result) {
         result.requestBinding = grading.requestBinding(id);
         result.artwork = PortalGrading.Asset("ipfs://edited-image", keccak256("edited image"));
         result.scores = [uint8(copied ? 20 : 95), 87, 92, 89];
@@ -806,7 +806,7 @@ contract PortalsTest is Test {
         assertEq(upgraded.pendingRotation(), 0);
     }
 
-    function _freshRegistry() private returns (PortalRegistry) {
+    function _freshRegistry() internal returns (PortalRegistry) {
         return PortalRegistry(
             address(
                 new ERC1967Proxy(
@@ -994,7 +994,7 @@ contract PortalsTest is Test {
         }
     }
 
-    function _legacyRegistry() private returns (PortalRegistryV1) {
+    function _legacyRegistry() internal returns (PortalRegistryV1) {
         return PortalRegistryV1(
             address(
                 new ERC1967Proxy(
@@ -1008,7 +1008,7 @@ contract PortalsTest is Test {
         );
     }
 
-    function _upgradeLegacy(PortalRegistryV1 old) private returns (PortalRegistry) {
+    function _upgradeLegacy(PortalRegistryV1 old) internal returns (PortalRegistry) {
         address implementation = address(new PortalRegistry());
         vm.expectRevert();
         vm.prank(BOB);
@@ -1166,7 +1166,7 @@ contract PortalsTest is Test {
         assertEq(portals.portalCount(2), 2);
     }
 
-    function _claim(uint256 portalId, address owner) private {
+    function _claim(uint256 portalId, address owner) internal {
         vm.prank(owner);
         grading.burnAndClaim(portalId, 0, uint64(block.timestamp + 600));
     }
@@ -1429,7 +1429,7 @@ contract PortalsTest is Test {
         assertEq(grading.totalPortalLiability(), 0);
     }
 
-    function _competition() private returns (PortalGradingCompetition pool) {
+    function _competition() internal returns (PortalGradingCompetition pool) {
         pool = PortalGradingCompetition(
             address(
                 new ERC1967Proxy(

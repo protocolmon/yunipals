@@ -52,7 +52,8 @@
     "./portalIndex": "./src/portalIndex.ts",
     "./crewAvailability": "./src/crewAvailability.ts",
     "./serums": "./src/serums.ts",
-    "./evolutionAbi": "./src/evolutionAbi.ts"
+    "./evolutionAbi": "./src/evolutionAbi.ts",
+    "./gradingGifts": "./src/gradingGifts.ts"
   },
   "peerDependencies": {
     "viem": ">=2.38.0 <3"

@@ -29,6 +29,11 @@ export function PortalCardHistory() {
         Back to grading
       </Link>
       <h1 className="mt-5 font-display text-3xl">Card #{tokenId}</h1>
+      {card?.promo && (
+        <p className="mt-3 font-bold text-grape">
+          PROMO · Gift #{card.promo.giftId}
+        </p>
+      )}
       <p className="mt-3 text-muted">
         Its original artwork and every completed spell stay with this NFT.
       </p>
@@ -58,7 +63,11 @@ export function PortalCardHistory() {
                 const openSlab = () => {
                   if (slab)
                     setExpandedArtwork({
-                      image: portalImage(slab.uri),
+                      image: portalImage(
+                        (!before && index === 0
+                          ? card.promoImage
+                          : undefined) ?? slab.uri
+                      ),
                       name: `${slab.cardName ?? `Graded card #${tokenId}`} · Artwork version ${slab.version}`
                     });
                 };
@@ -78,7 +87,11 @@ export function PortalCardHistory() {
                         >
                           <img
                             className="h-auto w-full drop-shadow-xl"
-                            src={portalImage(publication.result.slab.uri)}
+                            src={portalImage(
+                              (!before && index === 0
+                                ? card.promoImage
+                                : undefined) ?? publication.result.slab.uri
+                            )}
                             alt={`Graded Yunipals card #${tokenId}, artwork version ${publication.result.slab.version}`}
                             width={720}
                             height={1360}
@@ -101,13 +114,20 @@ export function PortalCardHistory() {
                           ? "Latest transformation"
                           : "From your card’s history"}
                       </p>
+                      {attempt.portalMatch && (
+                        <p className="mt-3 font-bold text-grape">
+                          ✦ PORTAL MATCH · Fused holo border
+                        </p>
+                      )}
                       <h2 className="mt-3 font-display text-2xl">
                         {publication?.result.slab?.cardName ??
                           `Artwork version ${BigInt(attempt.request.artVersion) + 1n}`}
                       </h2>
                       <p className="mt-2 text-sm text-muted">
-                        Portal #{attempt.request.portalId} · Round{" "}
-                        {attempt.request.roundId}
+                        Portal #{attempt.request.portalId} ·{" "}
+                        {attempt.request.roundId === "0"
+                          ? "Random assignment"
+                          : `Matched round ${attempt.request.roundId}`}
                       </p>
                       <div className="mt-6 flex items-baseline gap-2 border-b border-line pb-5">
                         <span className="font-display text-5xl text-grape">

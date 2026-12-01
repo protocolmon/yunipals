@@ -21,7 +21,10 @@ import {
 } from "./portalAbi.js";
 
 export type PortalEventSource =
-  "collection" | "grading" | "registry" | "competition";
+  | "collection"
+  | "grading"
+  | "registry"
+  | "competition";
 export type PortalIndexDeployment = {
   chainId: number;
   collection: string;
@@ -48,6 +51,7 @@ const supported = new Set([
   "RubricConfigured",
   "ArtworkRegistered",
   "GradingRequested",
+  "AdmissionRoute",
   "PaymentAllocated",
   "GradingCompleted",
   "AdmissionsPaused",

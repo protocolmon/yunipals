@@ -31,13 +31,17 @@ export function PortalCardPicker({
   owner,
   client,
   preferredTokenId,
+  onlyTokenId,
   onSelect,
+  purpose = "match",
   onClose
 }: {
   status: ActivePortalStatus;
+  purpose?: "match" | "random" | "gift";
   owner: Address;
   client: PublicClient;
   preferredTokenId?: string;
+  onlyTokenId?: string;
   onSelect: (card: PortalSelectableCard) => void;
   onClose: () => void;
 }) {
@@ -52,11 +56,12 @@ export function PortalCardPicker({
       status.deployment.grading,
       owner.toLowerCase(),
       status.round.id,
-      portal?.id
+      portal?.id,
+      purpose
     ],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
-      if (!portal || !portalDeploymentMatches(status))
+      if ((purpose === "match" && !portal) || !portalDeploymentMatches(status))
         throw new Error("The portal configuration changed. Please refresh.");
       if (environment.evolutionEnabled) {
         const page = await fetchAdventureCards(
@@ -64,18 +69,22 @@ export function PortalCardPicker({
           pageParam,
           undefined,
           signal,
-          portal.id
+          purpose === "match" ? portal?.id : undefined
         );
         return {
-          items: page.cards.map(
-            (card) =>
-              ({
-                tokenId: card.tokenId,
-                metadataUri: card.metadataURI,
-                name: evolutionKind(card.level),
-                evolution: card
-              }) as PortalSelectableCard
-          ),
+          items: page.cards
+            .filter(
+              (card) => !card.reservedBy && (purpose === "gift" || !card.graded)
+            )
+            .map(
+              (card) =>
+                ({
+                  tokenId: card.tokenId,
+                  metadataUri: card.metadataURI,
+                  name: evolutionKind(card.level),
+                  evolution: card
+                }) as PortalSelectableCard
+            ),
           nextCursor: page.nextAfter
         };
       }
@@ -91,7 +100,8 @@ export function PortalCardPicker({
         {
           cards: status.deployment.cards as Address,
           grading: status.deployment.grading as Address,
-          portalId: portal.id,
+          portalId: portal?.id ?? "0",
+          purpose,
           owner
         },
         page.items
@@ -115,7 +125,9 @@ export function PortalCardPicker({
     gcTime: 0,
     retry: 1
   });
-  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = (query.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (card) => !onlyTokenId || card.tokenId === onlyTokenId
+  );
   // Continue past non-matching pages so an empty first page never hides a match.
   useEffect(() => {
     if (
@@ -163,9 +175,17 @@ export function PortalCardPicker({
             id="portal-card-picker-description"
             className="mt-2 text-sm leading-relaxed text-muted"
           >
-            Only cards you own that qualify for {portal?.name} #{portal?.id}{" "}
-            appear here. Already graded cards and cards with a spell processing
-            are left out. Each card can be graded only once.
+            {purpose === "match" ? (
+              <>
+                Only cards you own that qualify for {portal?.name} #{portal?.id}{" "}
+                appear here. Already graded cards and cards with a spell
+                processing are left out. Each card can be graded only once.
+              </>
+            ) : purpose === "gift" ? (
+              "Choose a supported card you own. Cards busy with another action cannot be gifted."
+            ) : (
+              "Choose an available, ungraded card. A random portal does not require matching traits."
+            )}
           </p>
         </div>
         <button
@@ -219,7 +239,9 @@ export function PortalCardPicker({
               <p className="mt-1 text-xs text-muted">
                 {traits
                   ? `${traits.Color} · ${traits.Horn}${traits.Glitter === "Yes" ? " · Glitter" : ""}`
-                  : `Matching source #${card.evolution?.portalWitness}`}
+                  : purpose === "match"
+                    ? `Matching source #${card.evolution?.portalWitness}`
+                    : "Yunipals TCG card"}
               </p>
             </button>
           );
@@ -228,7 +250,11 @@ export function PortalCardPicker({
       {query.isFetching && (
         <YunipalsLoader
           label="Checking your cards…"
-          detail="Finding cards in your wallet that meet this portal’s requirements."
+          detail={
+            purpose === "match"
+              ? "Finding cards in your wallet that meet this portal’s requirements."
+              : "Finding available cards in your wallet."
+          }
           className="mt-4 rounded-2xl bg-lavender/15 p-4 text-sm"
         />
       )}
@@ -268,9 +294,15 @@ export function PortalCardPicker({
               height={1536}
               className="mx-auto h-36 w-24 rounded-xl object-contain"
             />
-            <p className="mt-4 font-bold">No matching cards in this wallet</p>
+            <p className="mt-4 font-bold">
+              {purpose === "match"
+                ? "No matching cards in this wallet"
+                : "No available cards in this wallet"}
+            </p>
             <p className="mt-2 text-sm text-muted">
-              Try another wallet or check again when the next portal opens.
+              {purpose === "match"
+                ? "Try another wallet or check again when the next portal opens."
+                : "Try another wallet or wait for your card’s current action to finish."}
             </p>
           </div>
         )}

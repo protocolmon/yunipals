@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { renderAsync } from "@resvg/resvg-js";
 import {
   renderPortalSlab,
+  renderPortalMatchArtwork,
+  portalMatchBorderRecipe,
   renderNamedPortalArtwork
 } from "@protopals/yunipals-market-core/portalSlab";
 import { portalAssetHash, type PortalAssets } from "./assets.js";
@@ -23,10 +25,14 @@ export async function publishPortalSlab(
     version: string;
     spell: string;
     cardName?: string;
+    portalMatch?: boolean;
     naming?: { cardName: string; usage: unknown; model: string };
     result: PortalCompletion;
   }
 ) {
+  const renderer = input.portalMatch
+    ? `${portalSlabRenderer}/fused-edge-v1`
+    : portalSlabRenderer;
   const image = await assets.input(
     input.result.artwork.uri,
     input.result.artwork.hash
@@ -65,8 +71,19 @@ export async function publishPortalSlab(
     displayBytes = Buffer.from(named.asPng());
     namedArtwork = await assets.put(displayBytes, "png");
   }
+  if (input.portalMatch) {
+    const fused = await renderAsync(
+      renderPortalMatchArtwork(
+        `data:image/png;base64,${displayBytes.toString("base64")}`
+      ),
+      renderOptions
+    );
+    displayBytes = Buffer.from(fused.asPng());
+    namedArtwork = await assets.put(displayBytes, "png");
+  }
   const [creativity, harmony, craft, impact] = input.result.scores;
   const svg = renderPortalSlab({
+    portalMatch: input.portalMatch ?? false,
     kindId: input.kindId,
     tokenId: input.tokenId,
     version: input.version,
@@ -83,7 +100,8 @@ export async function publishPortalSlab(
     cardName: input.cardName ?? null,
     namedArtwork: namedArtwork ?? null,
     naming: input.naming ?? null,
-    renderer: portalSlabRenderer,
+    borderRecipe: input.portalMatch ? portalMatchBorderRecipe : null,
+    renderer,
     fonts: await Promise.all(
       fontFiles.map(async (path) => portalAssetHash(await readFile(path)))
     ),
@@ -101,9 +119,12 @@ export async function publishPortalSlab(
   });
   return {
     ...display,
-    ...(input.cardName ? { cardName: input.cardName, namedArtwork } : {}),
+    ...(input.cardName ? { cardName: input.cardName } : {}),
+    ...(namedArtwork ? { namedArtwork } : {}),
+    portalMatch: input.portalMatch ?? false,
+    borderRecipe: input.portalMatch ? portalMatchBorderRecipe : null,
     manifest,
-    renderer: portalSlabRenderer,
+    renderer,
     rawArtworkHash: input.result.artwork.hash,
     version: input.version
   };

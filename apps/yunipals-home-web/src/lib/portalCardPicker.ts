@@ -2,6 +2,7 @@ import { parseAbi, type Address, type PublicClient } from "viem";
 import type { BoosterMonster } from "@protopals/yunipals-market-core/boosters";
 
 const pickerAbi = parseAbi([
+  "function validCard(uint256 tokenId) view returns (bool)",
   "function matches(uint256 portalId, uint256 tokenId) view returns (bool)",
   "function pendingRequest(uint256 tokenId) view returns (uint256)",
   "function historyCount(uint256 tokenId) view returns (uint256)",
@@ -13,6 +14,7 @@ type PortalCardContext = {
   grading: Address;
   portalId: string;
   owner: Address;
+  purpose?: "match" | "random" | "gift";
 };
 
 /** Use the contract's complete gate rules, including card facts and pack type. */
@@ -37,8 +39,14 @@ export async function eligiblePortalCards(
         {
           address: context.grading,
           abi: pickerAbi,
-          functionName: "matches",
-          args: [BigInt(context.portalId), BigInt(card.tokenId)]
+          functionName:
+            context.purpose && context.purpose !== "match"
+              ? "validCard"
+              : "matches",
+          args:
+            context.purpose && context.purpose !== "match"
+              ? [BigInt(card.tokenId)]
+              : [BigInt(context.portalId), BigInt(card.tokenId)]
         },
         {
           address: context.grading,
@@ -74,7 +82,7 @@ export async function eligiblePortalCards(
     return (
       matches.result === true &&
       pending.result === 0n &&
-      completedGrades.result === 0n &&
+      (context.purpose === "gift" || completedGrades.result === 0n) &&
       typeof owner.result === "string" &&
       owner.result.toLowerCase() === context.owner.toLowerCase()
     );

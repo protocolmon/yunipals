@@ -2,6 +2,9 @@ import {
   cardFinishes,
   serumPresences
 } from "@protopals/yunipals-market-core/serums";
+import { registerGiftRoutes } from "./gifts.js";
+import { cardPromoRegistryAbi } from "@protopals/yunipals-market-core/portalAbi";
+import { parseAbi, zeroAddress, ContractFunctionZeroDataError } from "viem";
 import { registerPortalMintRoutes } from "./mint-routes.js";
 import { portalReadiness } from "./readiness.js";
 import { portalHealth } from "./health.js";
@@ -34,7 +37,10 @@ import { PortalSourceError, PortalUserError } from "./errors.js";
 import { createPortalRuntime, type PortalRuntime } from "./runtime.js";
 import { registerPortalOwnerRoutes } from "./owner-routes.js";
 import { readCompetition, readCompetitionBatch } from "./competition.js";
-import { portalCompetitionAbi } from "@protopals/yunipals-market-core/portalAbi";
+import {
+  portalCompetitionAbi,
+  portalGradingAbi
+} from "@protopals/yunipals-market-core/portalAbi";
 import { evolutionCardsAbi } from "@protopals/yunipals-market-core/evolutionAbi";
 
 const uint = z
@@ -140,6 +146,91 @@ export function registerPortalRoutes(
   registerPortalOwnerRoutes(router, get);
   registerPortalMintRoutes(router, get);
   registerPortalEvidenceRoutes(router, get);
+  registerGiftRoutes(router, get);
+  router.use("/v1/portals/cards/*", async (c, next) => {
+    await next();
+    if (!c.res.ok || !/\/cards\/[0-9]+(?:\.json)?$/.test(c.req.path)) return;
+    const runtime = await get();
+    const tokenId = BigInt(
+      c.req.path
+        .split("/")
+        .at(-1)!
+        .replace(/\.json$/, "")
+    );
+    let promo = zeroAddress as Address;
+    try {
+      promo = await runtime.chain.client.readContract({
+        address: runtime.chain.deployment.cards,
+        abi: parseAbi(["function promoRegistry() view returns (address)"]),
+        functionName: "promoRegistry"
+      });
+    } catch (error) {
+      const cause =
+        error instanceof BaseError
+          ? error.walk(
+              (c) =>
+                c instanceof ContractFunctionZeroDataError ||
+                c instanceof ContractFunctionRevertedError
+            )
+          : null;
+      if (
+        !(
+          cause instanceof ContractFunctionZeroDataError ||
+          (cause instanceof ContractFunctionRevertedError &&
+            !cause.data?.errorName)
+        )
+      )
+        throw error;
+    }
+    const provenance =
+      promo === zeroAddress
+        ? null
+        : await runtime.chain.client.readContract({
+            address: promo,
+            abi: cardPromoRegistryAbi,
+            functionName: "provenance",
+            args: [tokenId]
+          });
+    const body = await c.res.json();
+    const isMetadata = c.req.path.endsWith(".json");
+    if (provenance?.[0]) {
+      body.promo = {
+        giftId: provenance[0].toString(),
+        openedAt: provenance[1].toString()
+      };
+      body.promoImage = `${runtime.assets.origin}/v1/portals/gifts/promo/${tokenId}.png`;
+      if (isMetadata) {
+        body.image = body.promoImage;
+        body.attributes = [
+          ...(body.attributes ?? []),
+          { trait_type: "Edition", value: "PROMO" }
+        ];
+      }
+    }
+    if (isMetadata) {
+      const count = await runtime.chain.client.readContract({
+        address: runtime.chain.deployment.grading,
+        abi: portalGradingAbi,
+        functionName: "historyCount",
+        args: [tokenId]
+      });
+      if (count) {
+        const id = await runtime.chain.client.readContract({
+          address: runtime.chain.deployment.grading,
+          abi: portalGradingAbi,
+          functionName: "historyAt",
+          args: [tokenId, count - 1n]
+        });
+        if (await runtime.chain.matched(id))
+          body.attributes = [
+            ...(body.attributes ?? []),
+            { trait_type: "Portal match", value: "Matched" },
+            { trait_type: "Border", value: "Fused holo" }
+          ];
+      }
+    }
+    c.res = json(body);
+  });
   router.get("/v1/portals/health", async () => {
     const health = await portalHealth(await get());
     return json(health, health.ready ? 200 : 503);
@@ -477,10 +568,15 @@ export function registerPortalRoutes(
       throw error;
     }
     if (card.historyCount === 0n && card.evolution?.history.finish) {
-      const uri = await chain.client.readContract({
+      const controller = await chain.client.readContract({
         address: chain.deployment.cards,
         abi: evolutionCardsAbi,
-        functionName: "tokenURI",
+        functionName: "evolutionController"
+      });
+      const uri = await chain.client.readContract({
+        address: controller,
+        abi: parseAbi(["function metadataURI(uint256) view returns (string)"]),
+        functionName: "metadataURI",
         args: [token],
         blockNumber: card.asOfBlock
       });
