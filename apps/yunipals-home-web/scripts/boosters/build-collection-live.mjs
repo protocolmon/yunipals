@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
 import { evolutionPublicAssets } from "./evolution-public-assets.mjs";
+import { cardArtworkCutouts } from "../../src/lib/cardArtworkCutout.ts";
 import { validateBoosterSetup } from "../../src/lib/boosterSetup.ts";
 import { ypalFrontendDeployment } from "./ypal-frontend-deployment.mjs";
 import { animeDeploymentPackageSha256 } from "../../src/lib/animeDeployment.ts";
@@ -229,7 +230,8 @@ const assets = [
         "images/portals/rainbow-portal-card-v3.webp",
         "images/card-effects/prismatic-glitter-v1.webp",
         "images/card-effects/rainbow-aperture-v1.svg",
-        "images/card-effects/prismane-cursebreaker-cutout.svg",
+        // Keep the deployed masks in sync with every silhouette used by the UI.
+        ...Object.values(cardArtworkCutouts).map((path) => path.slice(1)),
         "images/portals/dragon-before.webp",
         "images/portals/dragon-after.webp",
         "images/monster-actions/adventures-v1.webp",

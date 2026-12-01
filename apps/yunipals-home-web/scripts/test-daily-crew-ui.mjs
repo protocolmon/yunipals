@@ -84,9 +84,10 @@ const unavailableCards = [
   { owner: "0x2222222222222222222222222222222222222222" }
 ].map((state, index) => ({ ...card(20 + index, 1, 2, 1), ...state }));
 const modules = {
-  "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});`,
+  "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});export const useReadContract=()=>({data:false});export const useSwitchChain=()=>({});`,
+  "virtual:adventure-actions.ts": `const noop=()=>{};export const useEvolutionActions=()=>({prepare:noop,clearPending:noop,closeReview:noop,confirm:noop});export const useConnectModal=()=>({openConnectModal:noop});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
-  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}function App(){const route=useLocation();return route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
+  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{AdventurePage}from'/src/pages/adventures/AdventurePage';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refreshAdventure=()=>query.invalidateQueries({queryKey:['evolution','card']});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}function App(){const route=useLocation();return route.pathname.startsWith('/adventures/cards/')?<Routes><Route path='/adventures/cards/:tokenId' element={<AdventurePage/>}/></Routes>:route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "crew-ui-"));
 const server = await createServer({
@@ -109,6 +110,11 @@ const server = await createServer({
       enforce: "pre",
       resolveId(id) {
         if (Object.hasOwn(modules, id)) return "\0" + id;
+        if (
+          id.endsWith("/useEvolutionActions") ||
+          id === "@rainbow-me/rainbowkit"
+        )
+          return "\0virtual:adventure-actions.ts";
         if (id === "wagmi") return "\0virtual:crew-wallet.ts";
         if (id.endsWith("/BoosterCollection")) return "\0virtual:crew-art.tsx";
       },
@@ -121,7 +127,11 @@ const server = await createServer({
       },
       configureServer(vite) {
         vite.middlewares.use(async (req, res, next) => {
-          if (!["/__crew", "/__crew-detail"].includes(req.url.split("?")[0]))
+          if (
+            !["/__crew", "/__crew-detail", "/adventures/cards/1"].includes(
+              req.url.split("?")[0]
+            )
+          )
             return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
@@ -157,6 +167,7 @@ try {
   let crewGate;
   let linkedCardOverride;
   let cardGate;
+  let cardFailure = false;
   let paginatedWallet = false;
   let availabilityOverride;
   let availabilityGate;
@@ -225,11 +236,21 @@ try {
         }
       });
     }
+    if (route.request().url().includes("/sponsorship"))
+      return route.fulfill({ json: { limit: 1000, used: 0, remaining: 1000 } });
     const linkedId = new URL(route.request().url()).pathname.match(
       /\/cards\/(\d+)$/
     )?.[1];
     if (linkedId) {
       await cardGate;
+      if (cardFailure)
+        return route.fulfill({
+          status: 503,
+          json: {
+            error:
+              "Evolution is waiting for confirmed chain and indexer data. Please retry."
+          }
+        });
       return route.fulfill({
         json: {
           card:
@@ -1052,9 +1073,72 @@ try {
   await page
     .getByRole("button", { name: "Remove Yunipal #1 from crew", exact: true })
     .waitFor();
-  assert.equal(await page.locator(".yunipals-loader-mark").count(), 0);
+  // Crew placement can finish before the collection availability request.
+  await page.locator(".yunipals-loader-mark").waitFor({ state: "detached" });
   console.log(
     "PASS automatic crew placement loader with slow card/rules, reduced motion, removable members, survivor clearing/preservation and keyboard focus"
+  );
+  // Render the full detail page through a slow response, an outage and recovery.
+  let releaseDetailCard;
+  cardGate = new Promise((resolve) => {
+    releaseDetailCard = resolve;
+  });
+  cardFailure = true;
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/adventures/cards/1`
+  );
+  const finding = page
+    .getByRole("status")
+    .filter({ hasText: "Finding your companion" });
+  await finding.waitFor();
+  assert.equal(await finding.locator(".yunipals-loader-mark").count(), 1);
+  releaseDetailCard();
+  const retryCard = page.getByRole("button", {
+    name: "Retry loading this Yunipal"
+  });
+  await retryCard.waitFor();
+  assert.equal(
+    await page.getByText("Evolution is waiting", { exact: false }).count(),
+    0
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  await page.screenshot({ path: "/tmp/adventure-recovery-mobile.png" });
+  // Automatic polling recovers without navigation or a wallet action.
+  cardFailure = false;
+  await page
+    .getByRole("heading", { name: "Yunipal #1", exact: true })
+    .waitFor();
+  assert.equal(await retryCard.count(), 0);
+  // A later failure retains the successfully loaded companion and allows retry.
+  cardFailure = true;
+  await page.evaluate(() => window.__refreshAdventure());
+  await page
+    .getByText("Couldn’t refresh this Yunipal", { exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("heading", { name: "Yunipal #1", exact: true })
+      .count(),
+    1
+  );
+  cardGate = new Promise((resolve) => {
+    releaseDetailCard = resolve;
+  });
+  cardFailure = false;
+  await retryCard.click();
+  // React Query notifies React asynchronously; a click returning does not
+  // guarantee the disabled state has rendered yet. Keep the response gated
+  // until the UI confirms that the retry is in progress.
+  await retryCard.and(page.locator(":disabled")).waitFor();
+  releaseDetailCard();
+  await retryCard.waitFor({ state: "detached" });
+  console.log(
+    "PASS full adventure page branded loader, 503 recovery, retained card details, retry controls and mobile layout"
   );
   assert.deepEqual(errors, []);
   console.log(

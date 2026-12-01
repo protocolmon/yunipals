@@ -5,7 +5,7 @@ import { useAccount, useReadContract, useSwitchChain } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useQuery } from "@tanstack/react-query";
 import { formatEther, isAddress } from "viem";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import {
   adventureAbi,
   evolutionAbi
@@ -32,6 +32,7 @@ import {
   presencePreviews
 } from "@/lib/evolution";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { DataTable } from "@/components/ui/table";
 import { DialogSurface } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -291,20 +292,39 @@ export function AdventurePage() {
             </p>
           )}
           {validId && query.isPending && (
-            <p role="status" className="py-12 animate-pulse">
-              Finding your companion…
-            </p>
+            <YunipalsLoader
+              label="Finding your companion…"
+              detail="Loading this Yunipal’s artwork and adventure history."
+              className="min-h-64 justify-center rounded-card bg-lavender/25 p-6 sm:p-8"
+            />
           )}
           {query.isError && (
-            <p role="alert" className="my-5 text-red-700">
-              {query.error.message}{" "}
+            <div className="my-5 flex items-center gap-4 rounded-card bg-lavender/25 p-6 sm:p-8">
+              <YunipalsLoader
+                state={query.isFetching ? "loading" : "waiting"}
+                label={
+                  card
+                    ? "Couldn’t refresh this Yunipal"
+                    : "Your companion is taking a little longer"
+                }
+                detail={
+                  card
+                    ? "Showing the last loaded details. We’ll retry automatically."
+                    : "Their details are temporarily unavailable. We’ll retry automatically, or you can try again now."
+                }
+                className="min-w-0 flex-1"
+              />
               <button
-                className="underline"
+                type="button"
+                className={cn(adventureButton, "shrink-0 p-3")}
+                aria-label="Retry loading this Yunipal"
+                title="Retry loading this Yunipal"
+                disabled={query.isFetching}
                 onClick={() => void query.refetch()}
               >
-                Retry
+                <RefreshCw size={18} aria-hidden="true" />
               </button>
-            </p>
+            </div>
           )}
           {card && (
             <div className="space-y-10">

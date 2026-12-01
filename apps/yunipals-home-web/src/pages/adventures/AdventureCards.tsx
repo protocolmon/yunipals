@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 import {
   cardFinishes,
   evolutionKind,
@@ -15,6 +16,7 @@ import {
 import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
 import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
 import { dialogButtonVariants } from "@/components/ui/dialog";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
 import {
   fetchAdventureCards,
   type AdventureCard,
@@ -114,17 +116,31 @@ export function AdventureWallet({
   return (
     <div>
       {query.isPending && (
-        <p role="status" className="py-6 animate-pulse">
-          Finding your Yunipals…
-        </p>
+        <YunipalsLoader
+          label="Finding your Yunipals…"
+          detail="Loading your companions and their latest adventures."
+          className="py-6"
+        />
       )}
       {query.isError && (
-        <p role="alert" className="py-4 text-red-700">
-          {query.error.message}{" "}
-          <button className="underline" onClick={() => void query.refetch()}>
-            Retry
+        <div className="flex items-center gap-4 py-4">
+          <YunipalsLoader
+            state={query.isFetching ? "loading" : "waiting"}
+            label="Your companions are taking a little longer"
+            detail="We couldn’t refresh your collection. We’ll retry automatically."
+            className="min-w-0 flex-1"
+          />
+          <button
+            type="button"
+            className={cn(adventureButton, "shrink-0 p-3")}
+            aria-label="Retry loading your companions"
+            title="Retry loading your companions"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            <RefreshCw size={18} aria-hidden="true" />
           </button>
-        </p>
+        </div>
       )}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         {cards.map((card) => (
