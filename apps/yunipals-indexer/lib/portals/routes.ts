@@ -5,7 +5,11 @@ import {
 import { registerPortalMintRoutes } from "./mint-routes.js";
 import { portalReadiness } from "./readiness.js";
 import { portalHealth } from "./health.js";
-import { publicPortalCard, publishedPortalArtifact } from "./publication.js";
+import {
+  competitionArtwork,
+  publicPortalCard,
+  publishedPortalArtifact
+} from "./publication.js";
 import { portalProcessing } from "./processing.js";
 import { registerPortalEvidenceRoutes } from "./action-evidence.js";
 import { Hono } from "hono";
@@ -168,10 +172,37 @@ export function registerPortalRoutes(
           503
         );
     };
-    return { ...runtime, block, unchanged };
+    return { ...runtime, cursor, block, unchanged };
+  }
+  async function withCompetitionArtwork(
+    snapshot: Awaited<ReturnType<typeof competitionSnapshot>>,
+    batches: Awaited<ReturnType<typeof readCompetitionBatch>>[]
+  ) {
+    const requests = batches.flatMap((batch) =>
+      batch.leaders.flatMap((leader) =>
+        leader ? [leader.requestId.toString()] : []
+      )
+    );
+    const artwork = await competitionArtwork(
+      snapshot,
+      requests,
+      snapshot.cursor
+    ).catch(() => null);
+    return batches.map((batch) => ({
+      ...batch,
+      leaders: batch.leaders.map((leader) =>
+        leader
+          ? {
+              ...leader,
+              artwork: artwork?.get(leader.requestId.toString()) ?? null
+            }
+          : null
+      )
+    }));
   }
   router.get("/v1/portals/competitions", async (c) => {
-    const { chain, block, unchanged } = await competitionSnapshot();
+    const snapshot = await competitionSnapshot();
+    const { chain, block, unchanged } = snapshot;
     const competition = await readCompetition(
       chain.client,
       chain.deployment.grading,
@@ -202,17 +233,19 @@ export function registerPortalRoutes(
         )
       )
     );
+    const enriched = await withCompetitionArtwork(snapshot, batches);
     await unchanged();
     return json({
       competition,
-      batches,
+      batches: enriched,
       nextBefore: end > BigInt(count) ? end - BigInt(count) + 1n : null,
       asOfBlock: block.number,
       asOfBlockHash: block.hash
     });
   });
   router.get("/v1/portals/competitions/:id", async (c) => {
-    const { chain, block, unchanged } = await competitionSnapshot();
+    const snapshot = await competitionSnapshot();
+    const { chain, block, unchanged } = snapshot;
     const competition = await readCompetition(
       chain.client,
       chain.deployment.grading,
@@ -227,10 +260,11 @@ export function registerPortalRoutes(
       id,
       block.number
     );
+    const [enriched] = await withCompetitionArtwork(snapshot, [batch]);
     await unchanged();
     return json({
       competition,
-      batch,
+      batch: enriched,
       asOfBlock: block.number,
       asOfBlockHash: block.hash
     });
@@ -605,7 +639,9 @@ export function registerPortalRoutes(
     });
   });
   router.get("/v1/portals/assets/:file", async (c) => {
-    const match = /^([0-9a-f]{64})\.(png|json)$/.exec(c.req.param("file"));
+    const match = /^([0-9a-f]{64})\.(png|json|thumb-v1\.png)$/.exec(
+      c.req.param("file")
+    );
     if (!match) throw new PortalUserError("Invalid asset reference.", 404);
     const runtime = await get();
     const { store, assets, chain } = runtime;
@@ -657,10 +693,13 @@ export function registerPortalRoutes(
       }
     }
     if (!published) throw new PortalUserError("Asset not found.", 404);
-    const bytes = await assets.read(match[1], match[2] as "png" | "json");
+    const bytes =
+      match[2] === "thumb-v1.png"
+        ? await assets.thumbnail(match[1])
+        : await assets.read(match[1], match[2] as "png" | "json");
     return new Response(Uint8Array.from(bytes), {
       headers: {
-        "Content-Type": match[2] === "png" ? "image/png" : "application/json",
+        "Content-Type": match[2] === "json" ? "application/json" : "image/png",
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff"
       }

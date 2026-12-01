@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, open, link, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { renderAsync } from "@resvg/resvg-js";
 import { stablePortalJson } from "@protopals/yunipals-market-core/portals";
 import type { Hex } from "viem";
 
@@ -9,6 +10,7 @@ export function portalAssetHash(bytes: Uint8Array): Hex {
 }
 
 export class PortalAssets {
+  private readonly thumbnails = new Map<string, Promise<Buffer>>();
   readonly directory: string;
   readonly origin: string;
   constructor(
@@ -84,6 +86,52 @@ export class PortalAssets {
     if (portalAssetHash(bytes) !== `0x${hash}`)
       throw new Error("Portal artifact hash mismatch.");
     return bytes;
+  }
+
+  // Version the derived URL independently of the immutable original. Keep a
+  // bounded cache and share concurrent renders; publication is checked by the
+  // route before every request, including cache hits.
+  thumbnailUri(hash: string) {
+    if (!/^[0-9a-f]{64}$/.test(hash))
+      throw new Error("Invalid portal asset hash.");
+    return `${this.origin}${this.routePrefix}/${hash}.thumb-v1.png`;
+  }
+
+  thumbnail(hash: string): Promise<Buffer> {
+    this.thumbnailUri(hash);
+    const cached = this.thumbnails.get(hash);
+    if (cached) return cached;
+    const pending = this.renderThumbnail(hash).catch((error: unknown) => {
+      if (this.thumbnails.get(hash) === pending) this.thumbnails.delete(hash);
+      throw error;
+    });
+    this.thumbnails.set(hash, pending);
+    if (this.thumbnails.size > 64)
+      this.thumbnails.delete(this.thumbnails.keys().next().value!);
+    return pending;
+  }
+
+  private async renderThumbnail(hash: string) {
+    const bytes = await this.read(hash, "png");
+    if (
+      bytes.length < 24 ||
+      !bytes
+        .subarray(0, 8)
+        .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    )
+      throw new Error("Expected PNG card artwork.");
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    if (!width || !height || width * height > 16_777_216)
+      throw new Error("Invalid card artwork dimensions.");
+    const rendered = await renderAsync(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" href="data:image/png;base64,${bytes.toString("base64")}"/></svg>`,
+      {
+        fitTo: { mode: "width", value: Math.min(240, width) },
+        font: { loadSystemFonts: false }
+      }
+    );
+    return rendered.asPng();
   }
 
   async input(uri: string, expectedHash: Hex): Promise<Uint8Array> {

@@ -151,3 +151,46 @@ export async function publishedPortalArtifact(
       return true;
   return false;
 }
+
+/** Small standings summaries avoid a browser RPC + full card-history waterfall.
+ * Only publish artwork that passes the same canonical checks as card history. */
+export async function competitionArtwork(
+  runtime: PortalRuntime,
+  requests: string[],
+  cursor: PortalLedgerCursor
+) {
+  const artwork = new Map<
+    string,
+    { tokenId: string; name: string; image: string; thumbnail: string }
+  >();
+  if (!requests.length) return artwork;
+  const { rows } = await runtime.store.db.query<{
+    request: string;
+    token: string;
+    result: unknown;
+  }>(
+    "SELECT request_id::text AS request,token_id::text AS token,result FROM portal_v1_publication WHERE deployment=$1 AND request_id=ANY($2::numeric[])",
+    [runtime.store.deployment, [...new Set(requests)]]
+  );
+  await Promise.all(
+    rows.map(async (row) => {
+      const publication = await canonicalPublication(
+        runtime,
+        row.request,
+        row.result,
+        cursor
+      );
+      if (!publication) return;
+      const slab = publication.slab;
+      const image = slab.namedArtwork ?? slab;
+      artwork.set(row.request, {
+        tokenId: row.token,
+        name: slab.cardName ?? `Card #${row.token}`,
+        image: image.uri,
+        thumbnail: runtime.assets.thumbnailUri(image.hash.slice(2))
+      });
+    })
+  );
+  if (!(await stable(runtime, cursor))) artwork.clear();
+  return artwork;
+}

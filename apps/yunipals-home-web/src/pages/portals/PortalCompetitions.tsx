@@ -60,7 +60,16 @@ const schema = z.object({
             score: z.number(),
             rank: z.number(),
             amount: uint,
-            paid: z.boolean()
+            paid: z.boolean(),
+            artwork: z
+              .object({
+                tokenId: uint,
+                name: z.string(),
+                image: z.string().url(),
+                thumbnail: z.string().url()
+              })
+              .nullable()
+              .optional()
           })
           .nullable()
       )

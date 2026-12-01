@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,5 +119,40 @@ describe("confirmed graded slab artifacts", () => {
       (await stat(join(directory, `${sharedArtifact.hash.slice(2)}.json`)))
         .mode & 0o777
     ).toBe(0o640);
+  });
+});
+
+describe("standings thumbnails", () => {
+  it("shrinks the download, preserves aspect ratio and original bytes, and shares concurrent renders", async () => {
+    const source = await assets.put(image, "png");
+    const hash = source.hash.slice(2);
+    const first = assets.thumbnail(hash);
+    expect(assets.thumbnail(hash)).toBe(first);
+    const bytes = await first;
+    expect(bytes.readUInt32BE(16)).toBe(240);
+    expect(bytes.readUInt32BE(20)).toBeCloseTo(
+      (240 * image.readUInt32BE(20)) / image.readUInt32BE(16),
+      0
+    );
+    expect(bytes.length).toBeLessThan(image.length / 4);
+    expect((await assets.read(hash, "png")).equals(image)).toBe(true);
+    expect(assets.thumbnailUri(hash)).toBe(
+      `${source.uri.slice(0, -4)}.thumb-v1.png`
+    );
+  });
+  it("rejects corrupt sources and retries after a failed render", async () => {
+    const original = Buffer.from(image);
+    // Use a distinct valid PNG so the successful thumbnail above is not cached.
+    const other = Buffer.concat([original, Buffer.from("trailing metadata")]);
+    const source = await assets.put(other, "png");
+    const hash = source.hash.slice(2);
+    const path = join(directory, `${hash}.png`);
+    await writeFile(path, original);
+    await expect(assets.thumbnail(hash)).rejects.toThrow("hash mismatch");
+    await writeFile(path, other);
+    expect((await assets.thumbnail(hash)).readUInt32BE(16)).toBe(240);
+    expect(() => assets.thumbnail("../invalid")).toThrow(
+      "Invalid portal asset hash"
+    );
   });
 });
