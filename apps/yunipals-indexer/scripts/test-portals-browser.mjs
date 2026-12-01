@@ -201,11 +201,8 @@ export async function verifyPortalBrowser(context) {
     .getByRole("heading", { name: "The spell challenge", exact: true })
     .waitFor();
   // This scenario exercises matching admission; the composer now defaults to random.
-  const matchingOption = page.locator("#spell-portal option").nth(1);
-  await matchingOption.waitFor({ state: "attached" });
-  await page
-    .getByLabel("Portal (optional)")
-    .selectOption(await matchingOption.getAttribute("value"));
+  await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+  await page.getByRole("option").nth(1).click();
   await page.getByText("Portal open", { exact: true }).waitFor();
   assert.equal(await page.getByText("0.99 USDC", { exact: true }).count(), 1);
   await page

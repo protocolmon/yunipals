@@ -459,12 +459,23 @@ try {
       });
     return route.continue();
   });
+  async function choosePortal(value) {
+    if (!(await page.getByRole("listbox").isVisible())) {
+      await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+    }
+    await page.locator(`[role="option"][data-select-value="${value}"]`).click();
+  }
   const origin = server.resolvedUrls.local[0];
   await page.goto(`${origin}__portal-picker`);
   await page
     .getByRole("button", { name: "Choose a card", exact: true })
     .waitFor();
-  assert.equal(await page.getByLabel("Portal (optional)").inputValue(), "");
+  assert.equal(
+    await page
+      .getByLabel("Portal (optional)")
+      .getAttribute("data-select-value"),
+    "random"
+  );
   assert.equal(
     await page
       .getByRole("link", { name: "Create or manage grading gifts" })
@@ -480,7 +491,7 @@ try {
   await page
     .getByLabel("Your spell", { exact: true })
     .fill("Keep my spell while I choose a portal.");
-  await page.getByLabel("Portal (optional)").selectOption("2");
+  await choosePortal("2");
   assert.equal(
     await page.getByLabel("Your spell", { exact: true }).inputValue(),
     "Keep my spell while I choose a portal."
@@ -578,7 +589,7 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth
     )
   );
-  await page.getByLabel("Portal (optional)").selectOption("2");
+  await choosePortal("2");
   await page
     .getByRole("heading", { name: "Rainbow Portal #160", exact: true })
     .waitFor();
@@ -684,7 +695,7 @@ try {
     true
   );
   // Changing portals retains the card and spell; match eligibility is rechecked.
-  await page.getByLabel("Portal (optional)").selectOption("");
+  await choosePortal("random");
   await page
     .getByRole("button", { name: "Change card", exact: true })
     .waitFor();
@@ -693,7 +704,7 @@ try {
     .click();
   assert.equal(await page.evaluate(() => window.__prepared.random), true);
   assert.equal(await page.evaluate(() => window.__prepared.tokenId), "4");
-  await page.getByLabel("Portal (optional)").selectOption("2");
+  await choosePortal("2");
   await page.evaluate(() => window.__wallet(undefined));
   await page
     .getByRole("button", { name: "Connect wallet to choose a card" })

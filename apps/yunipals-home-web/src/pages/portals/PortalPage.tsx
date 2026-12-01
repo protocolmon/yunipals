@@ -14,6 +14,7 @@ import {
 } from "@protopals/yunipals-market-core/portals";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { DialogSurface, dialogButtonVariants } from "@/components/ui/dialog";
+import { Select, SelectItem } from "@/components/ui/select";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { environment } from "@/environment";
 import { usePortals } from "@/hooks/usePortals";
@@ -217,7 +218,7 @@ export function PortalPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {random ? (
             <section className="rounded-card border border-lavender bg-hero-lav p-6 sm:p-8">
               <ExpandableCardArtwork
@@ -534,27 +535,29 @@ export function PortalPage() {
                   Portal{" "}
                   <span className="font-normal text-muted">(optional)</span>
                 </label>
-                <select
+                <Select
                   id="spell-portal"
-                  value={selectedRound ?? ""}
+                  value={selectedRound ?? "random"}
                   disabled={actions.busy}
-                  onChange={(event) => {
+                  onValueChange={(value) => {
                     setPickerContext(null);
                     const next = new URLSearchParams(search);
                     next.delete("randomCard");
-                    if (event.target.value)
-                      next.set("round", event.target.value);
+                    if (value !== "random") next.set("round", value);
                     else next.delete("round");
                     setSearch(next, {
                       replace: true,
                       preventScrollReset: true
                     });
                   }}
-                  className="mt-2 w-full rounded-2xl border border-line bg-white px-4 py-3 focus-visible:outline-grape"
+                  variant="field"
+                  className="mt-2 w-full"
                 >
-                  <option value="">Random portal · no matching required</option>
+                  <SelectItem value="random">
+                    Random portal · no matching required
+                  </SelectItem>
                   {portalChoices.map((item) => (
-                    <option
+                    <SelectItem
                       key={item.id}
                       value={item.id}
                       disabled={Boolean(
@@ -567,17 +570,17 @@ export function PortalPage() {
                           ? "PORTAL MATCH"
                           : "does not match"
                         : "match required"}
-                    </option>
+                    </SelectItem>
                   ))}
                   {selectedRound &&
                     !portalChoices.some(
                       (item) => item.id === selectedRound
                     ) && (
-                      <option value={selectedRound}>
+                      <SelectItem value={selectedRound}>
                         Selected window · check availability
-                      </option>
+                      </SelectItem>
                     )}
-                </select>
+                </Select>
                 <p className="mt-2 text-sm text-muted">
                   {random
                     ? "Random uses Chainlink. Review starts a small ETH randomness payment, then shows your portal and exact USDC grading fee before you cast. An existing draw is reused for up to 24 hours."

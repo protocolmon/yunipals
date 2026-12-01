@@ -313,6 +313,12 @@ try {
       return route.fulfill({ status: 404, json: { error: "No fixture" } });
     return route.continue();
   });
+  async function choosePortal(value) {
+    if (!(await page.getByRole("listbox").isVisible())) {
+      await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+    }
+    await page.locator(`[role="option"][data-select-value="${value}"]`).click();
+  }
   const origin = server.resolvedUrls.local[0];
   await page.goto(`${origin}__compose?gift`);
   await page
@@ -402,16 +408,17 @@ try {
   await page
     .getByLabel("Your spell", { exact: true })
     .fill("Turn this Yunipal into a moonlit glass guardian.");
+  await page.getByRole("combobox", { name: "Portal (optional)" }).click();
   await page.waitForFunction(() =>
     document
-      .querySelector('#spell-portal option[value="2"]')
+      .querySelector('[role="option"][data-select-value="2"]')
       ?.textContent.includes("PORTAL MATCH")
   );
   assert(
-    await page.locator('#spell-portal option[value="3"]').isDisabled(),
+    await page.locator('[role="option"][data-select-value="3"]').isDisabled(),
     "nonmatching portals cannot be selected"
   );
-  await page.getByLabel("Portal (optional)").selectOption("2");
+  await choosePortal("2");
   await page
     .getByRole("button", { name: "Change card", exact: true })
     .waitFor();
@@ -419,7 +426,7 @@ try {
     await page.getByLabel("Your spell", { exact: true }).inputValue(),
     "Turn this Yunipal into a moonlit glass guardian."
   );
-  await page.getByLabel("Portal (optional)").selectOption("");
+  await choosePortal("random");
   await page
     .getByRole("button", { name: "Review your spell", exact: true })
     .click();
