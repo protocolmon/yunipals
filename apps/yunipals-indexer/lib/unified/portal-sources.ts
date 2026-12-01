@@ -2,10 +2,10 @@
 // Updating this ingestion catalog requires an intentional source migration.
 import {
   portalCollectionAbi,
+  portalGradingAbi,
   portalRegistryAbi,
   portalCompetitionAbi
 } from "../../../../packages/yunipals-market-core/src/portalSourceAbi.aaca7d17.js";
-import { portalGradingAbi } from "../../../../packages/yunipals-market-core/src/portalSourceAbi.gifts-v1.js";
 import type { AbiEvent, Address } from "viem";
 import {
   portalEventAbis,

@@ -78,7 +78,7 @@ function projection() {
 }
 
 describe("shared portal sources", () => {
-  it("pins the intentional gifts ingestion release independently of wallet ABI changes", () => {
+  it("retains the historical ingestion release independently of gift wallet ABI changes", () => {
     const contracts = portalPonderContracts(env);
     const expected = {
       PortalCollection:
@@ -86,7 +86,7 @@ describe("shared portal sources", () => {
       PortalRegistry:
         "0b15c60d60dfbd1015841c0db450ba2a552297a74b238323c4dcbe6110766062",
       PortalGrading:
-        "cd8d911eb2e6debb85d65ffaab6870704d0bee9441e25854a8546cc759dcdfc1",
+        "f731c1abef1bed93631e0d7f9496a6a71762e234507501199e68a5911c72639a",
       PortalCompetition:
         "db91912addcd39bc8bd20829ec4eb4001e8be1cbf2d93e6ffd2c286079ea858a"
     };
