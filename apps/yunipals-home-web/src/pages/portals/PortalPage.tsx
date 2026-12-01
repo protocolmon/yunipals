@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { useAccount, useSwitchChain } from "wagmi";
+import { useSwitchChain } from "wagmi";
 import { Link, useSearchParams } from "react-router-dom";
 import { Clock, RefreshCw, Sparkles, Wand2 } from "lucide-react";
+import { parseAbi, type Address } from "viem";
 import type { PortalSelectableCard } from "./PortalCardPicker";
 import { evolutionImage } from "@/lib/evolution";
 import {
@@ -31,39 +32,34 @@ import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { PortalCompetitions } from "./PortalCompetitions";
 import { PortalHero, PortalStory } from "./PortalArtwork";
 import { PortalCardPicker } from "./PortalCardPicker";
-import { RandomPortalDraw } from "./RandomPortalDraw";
-import { fetchPortalQuote } from "@/lib/portals";
 import { PortalSchedule } from "./PortalSchedule";
 import { PortalGradingGuide } from "./PortalGradingGuide";
 
+const matchAbi = parseAbi([
+  "function matches(uint256 portalId, uint256 tokenId) view returns (bool)"
+]);
+
 export function PortalPage() {
-  const [search] = useSearchParams();
-  const { address: walletAddress } = useAccount();
-  const randomCard = /^[1-9][0-9]{0,77}$/.test(search.get("randomCard") ?? "")
-    ? search.get("randomCard")!
-    : undefined;
+  const [search, setSearch] = useSearchParams();
   const selectedRound = /^[1-9][0-9]{0,19}$/.test(search.get("round") ?? "")
     ? search.get("round")!
     : undefined;
-  const query = useQuery({
-    queryKey: [
-      "portals",
-      "active",
-      selectedRound,
-      randomCard,
-      randomCard ? walletAddress : undefined
-    ],
-    queryFn: async ({ signal }) =>
-      randomCard && walletAddress
-        ? {
-            enabled: true as const,
-            ...(await fetchPortalQuote(randomCard, walletAddress, "0"))
-          }
-        : fetchPortalStatus(signal, selectedRound),
+  const random = !selectedRound;
+  const currentQuery = useQuery({
+    queryKey: ["portals", "active"],
+    queryFn: ({ signal }) => fetchPortalStatus(signal),
     refetchInterval: 3000
   });
+  const selectedQuery = useQuery({
+    queryKey: ["portals", "active", selectedRound],
+    queryFn: ({ signal }) => fetchPortalStatus(signal, selectedRound),
+    enabled: Boolean(selectedRound),
+    refetchInterval: 3000
+  });
+  const query = selectedRound ? selectedQuery : currentQuery;
   const status = query.data?.enabled ? query.data : null;
-  const actions = usePortals(status);
+  const currentStatus = currentQuery.data?.enabled ? currentQuery.data : null;
+  const actions = usePortals(status, random);
   const { openConnectModal } = useConnectModal();
   const switcher = useSwitchChain();
   const preferredTokenId = /^[1-9][0-9]{0,77}$/.test(search.get("card") ?? "")
@@ -76,15 +72,58 @@ export function PortalPage() {
   const [pickerContext, setPickerContext] = useState<string | null>(null);
   const selectionContext = JSON.stringify([
     actions.address?.toLowerCase(),
-    status?.deployment.chainId,
-    status?.deployment.cards,
-    status?.deployment.grading,
-    status?.round.id,
-    status?.portal?.id
+    currentStatus?.deployment.chainId,
+    currentStatus?.deployment.cards,
+    currentStatus?.deployment.grading
   ]);
   const selectedCard =
     selection?.context === selectionContext ? selection.card : null;
   const tokenId = selectedCard?.tokenId ?? "";
+  const portalChoices = [
+    ...(currentStatus?.portal && currentStatus.open
+      ? [{ id: currentStatus.round.id, portal: currentStatus.portal }]
+      : []),
+    ...(currentStatus?.revealedAdmissions
+      ? (currentStatus.rotation.upcoming?.filter(
+          (item) =>
+            !item.portal.retired &&
+            Number(item.endsAt) > currentStatus.now &&
+            item.id !== currentStatus.round.id
+        ) ?? [])
+      : [])
+  ];
+  const matches = useQuery({
+    queryKey: [
+      "portals",
+      "card-matches",
+      selectionContext,
+      tokenId,
+      portalChoices.map((item) => [item.id, item.portal.id])
+    ],
+    enabled: Boolean(tokenId && actions.client && currentStatus),
+    queryFn: async () => {
+      const results = await actions.client!.multicall({
+        allowFailure: false,
+        contracts: portalChoices.map(
+          (item) =>
+            ({
+              address: currentStatus!.deployment.grading as Address,
+              abi: matchAbi,
+              functionName: "matches",
+              args: [BigInt(item.portal.id), BigInt(tokenId)]
+            }) as const
+        )
+      });
+      return portalChoices
+        .filter((_, i) => results[i] === true)
+        .map((item) => item.id);
+    },
+    staleTime: 15000,
+    retry: 1
+  });
+  const selectedMatches =
+    !selectedCard || random || Boolean(matches.data?.includes(selectedRound!));
+
   useEffect(() => {
     setSelection(null);
     setPickerContext(null);
@@ -106,7 +145,9 @@ export function PortalPage() {
     : 0;
   const portalOpen = Boolean(status?.open && left > 0);
   const accepting =
-    portalOpen &&
+    (random
+      ? Boolean(status && !status.paused && BigInt(status.supply.live) > 0n)
+      : portalOpen) &&
     !status?.indexing &&
     (!status?.competition || status.competition.accepting);
   const total = status?.portal
@@ -126,7 +167,7 @@ export function PortalPage() {
         chainId: status?.deployment.chainId ?? environment.portalChainId
       });
     else if (!selectedCard) setPickerContext(selectionContext);
-    else void actions.prepare(tokenId, spell);
+    else if (selectedMatches) void actions.prepare(tokenId, spell);
   }
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -147,24 +188,6 @@ export function PortalPage() {
           </span>
         )}
       </div>
-      <Link to="/grading/gifts" className="font-bold underline">
-        Create or manage grading gifts
-      </Link>
-      {status && !randomCard && <RandomPortalDraw status={status} />}
-      {randomCard && (
-        <p className="my-4 rounded-card bg-lavender/30 p-4">
-          Random portal assignment · no matching requirements. This route does
-          not award the PORTAL MATCH border.
-        </p>
-      )}
-      {selectedRound && (
-        <Link
-          to="/grading"
-          className="mb-4 inline-block rounded text-sm font-bold underline focus-visible:outline-grape"
-        >
-          Return to the current portal
-        </Link>
-      )}
       <div id="portal-cast" className="scroll-mt-24" />
       {query.isPending ? (
         <YunipalsLoader
@@ -195,184 +218,208 @@ export function PortalPage() {
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
-          <section
-            aria-labelledby="active-portal-title"
-            className="overflow-hidden rounded-card border border-lavender bg-hero-lav p-6 sm:p-8"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span
-                className={cn(
-                  "rounded-full px-3 py-1 text-sm font-bold",
-                  portalOpen ? "bg-mint text-ink" : "bg-white text-muted"
-                )}
-              >
-                {status.indexing
-                  ? "Updating portal data"
-                  : portalOpen
-                    ? "Portal open"
-                    : "Portal closed"}
-              </span>
-              <span className="flex items-center gap-2 text-sm font-semibold">
-                <Clock size={17} aria-hidden="true" />
-                {portalOpen
-                  ? `${portalCountdown(Number(status.round.endsAt), status.now + elapsed)} left`
-                  : status.supply.live === "0"
-                    ? "No live portals"
-                    : left > 0
-                      ? `Next window in ${portalCountdown(Number(status.round.endsAt), status.now + elapsed)}`
-                      : "Waiting for the next window"}
-              </span>
-            </div>
-            {status.indexing && (
-              <YunipalsLoader
-                label="Updating portal data…"
-                detail="The portal is confirmed onchain. Its data is being indexed before new spells can be reviewed. The eleven-minute window continues to run."
-                className="mt-4 rounded-2xl bg-white/70 p-4 text-sm"
+          {random ? (
+            <section className="rounded-card border border-lavender bg-hero-lav p-6 sm:p-8">
+              <ExpandableCardArtwork
+                image="/images/portals/rainbow-portal-card-v3.webp"
+                label="Random portal artwork preview"
+                className="mx-auto w-48 max-w-full"
               />
-            )}
-            {status.statusReason === "retired" && (
-              <p className="mt-4 font-semibold">
-                This portal was redeemed. Entry is closed.
-                {left > 0 &&
-                  " The next window cannot open before this slot ends."}
+              <h2 className="mt-6 font-display text-2xl">
+                Your spell, a surprise portal
+              </h2>
+              <p className="mt-3 text-muted">
+                Choose your card and write the transformation you imagine. Leave
+                the portal on random and we’ll prepare one when you review your
+                spell.
               </p>
-            )}
-            {status.statusReason === "empty" && (
-              <p className="mt-4 font-semibold">
-                {status.supply.minted === "0"
-                  ? "Portals are waiting to be minted."
-                  : "No portals available. All minted portals have been redeemed."}
+              <p className="mt-3 text-sm text-muted">
+                Want a PORTAL MATCH badge and a special fused holo border?
+                Choose a revealed portal whose requirements your card meets.
               </p>
-            )}
-            {status.supply.live === "1" && (
-              <p className="mt-4 text-sm text-muted">
-                One portal remains. It may open again in consecutive 11-minute
-                slots.
-              </p>
-            )}
-            {status.portal ? (
-              <>
-                <ExpandableCardArtwork
-                  key={status.portal.id}
-                  className="mx-auto mt-6 w-48 max-w-full"
-                  image={portalCardImage(status.portal)}
-                  effect={
-                    status.portal.kindId === "1" ? "rainbow-portal" : undefined
-                  }
-                  label={`${status.portal.name} #${status.portal.id}`}
-                />
-                <h2
-                  id="active-portal-title"
-                  className="mt-6 font-display text-2xl"
-                >
-                  {status.portal.name} #{status.portal.id}
-                </h2>
-                {!randomCard && <PortalFilters status={status} />}
-                {status.portal.effect && (
-                  <div className="mt-5 rounded-2xl bg-white/70 p-4 text-sm">
-                    <p className="font-bold">What this portal adds</p>
-                    <p className="mt-2 leading-relaxed text-muted">
-                      {status.portal.effect.instruction}
-                    </p>
-                  </div>
-                )}
-                <PortalGradingGuide portal={status.portal} />
-              </>
-            ) : (
-              <div className="my-8 flex flex-col items-center gap-5 sm:flex-row">
-                <img
-                  src="/images/portals/rainbow-portal-card-v3.webp"
-                  width={1024}
-                  height={1536}
-                  alt="Rainbow Portal card preview"
-                  className="w-28 -rotate-3 rounded-xl shadow-card sm:w-36"
-                  loading="lazy"
-                />
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-grape">
-                    A glimpse of the magic
-                  </p>
-                  <h2
-                    id="active-portal-title"
-                    className="mt-3 font-display text-2xl"
-                  >
-                    The first portal is waiting to open
-                  </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-muted">
-                    Meet the Rainbow Portal. A new world of color for your
-                    Yunipal, while keeping a little of its original hue.
-                  </p>
-                  <p className="mt-3 text-xs text-muted">
-                    Artwork preview · entry opens with an active portal.
-                  </p>
-                </div>
-              </div>
-            )}
-            <div className="mt-6 border-t border-lavender pt-5">
-              <p className="text-sm text-muted">
-                {status.revealedAdmissions
-                  ? "Choose any revealed portal and submit now. Each closes at its listed time. Refill available spaces to reveal more portals."
-                  : status.rotation.queueCapacity === 11
-                    ? "Reveal up to 11 upcoming portals with one wallet confirmation. Each window opens automatically at its scheduled time. Anyone can refill available spaces; if nobody refills, the schedule eventually runs out."
-                    : status.rotation.automatic
-                      ? "Request the next random portal with one wallet confirmation. Chainlink opens it automatically when the current window ends, or as soon as the result arrives if it has already ended."
-                      : "Anyone can help prepare the next random portal."}{" "}
-                The request uses ETH; your wallet shows the amount before you
-                confirm.
-              </p>
-              {status.rotation.scheduled && !status.revealedAdmissions && (
-                <p role="status" className="mt-3 text-sm font-semibold">
-                  Portal #{status.rotation.scheduled.portalId} opens
-                  automatically in{" "}
-                  {portalCountdown(
-                    Number(status.rotation.scheduled.startsAt),
-                    status.now + elapsed
+            </section>
+          ) : (
+            <section
+              aria-labelledby="active-portal-title"
+              className="overflow-hidden rounded-card border border-lavender bg-hero-lav p-6 sm:p-8"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span
+                  className={cn(
+                    "rounded-full px-3 py-1 text-sm font-bold",
+                    portalOpen ? "bg-mint text-ink" : "bg-white text-muted"
                   )}
-                  . No further wallet confirmation is needed.
+                >
+                  {status.indexing
+                    ? "Updating portal data"
+                    : portalOpen
+                      ? "Portal open"
+                      : "Portal closed"}
+                </span>
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <Clock size={17} aria-hidden="true" />
+                  {portalOpen
+                    ? `${portalCountdown(Number(status.round.endsAt), status.now + elapsed)} left`
+                    : status.supply.live === "0"
+                      ? "No live portals"
+                      : left > 0
+                        ? `Next window in ${portalCountdown(Number(status.round.endsAt), status.now + elapsed)}`
+                        : "Waiting for the next window"}
+                </span>
+              </div>
+              {status.indexing && (
+                <YunipalsLoader
+                  label="Updating portal data…"
+                  detail="The portal is confirmed onchain. Its data is being indexed before new spells can be reviewed. The eleven-minute window continues to run."
+                  className="mt-4 rounded-2xl bg-white/70 p-4 text-sm"
+                />
+              )}
+              {status.statusReason === "retired" && (
+                <p className="mt-4 font-semibold">
+                  This portal was redeemed. Entry is closed.
+                  {left > 0 &&
+                    " The next window cannot open before this slot ends."}
                 </p>
               )}
-              <button
-                type="button"
-                className={cn(boosterButtonClass, "mt-4")}
-                disabled={
-                  actions.busy ||
-                  (!status.rotationIndexed && status.rotation.canActivate) ||
-                  (!status.rotation.canActivate &&
-                    !status.rotation.canRequest) ||
-                  (status.rotation.requestId !== "0" &&
-                    !status.rotation.canActivate)
-                }
-                onClick={() => {
-                  if (!actions.address) openConnectModal?.();
-                  else if (wrongChain)
-                    switcher.switchChain({
-                      chainId: status.deployment.chainId
-                    });
-                  else void actions.rotate();
-                }}
-              >
-                <RefreshCw size={16} aria-hidden="true" />
-                {status.rotation.canActivate
-                  ? status.rotation.automatic
-                    ? "Recover portal schedule"
-                    : "Open the next portal"
-                  : status.rotation.requestId !== "0"
-                    ? "Waiting for Chainlink…"
+              {status.statusReason === "empty" && (
+                <p className="mt-4 font-semibold">
+                  {status.supply.minted === "0"
+                    ? "Portals are waiting to be minted."
+                    : "No portals available. All minted portals have been redeemed."}
+                </p>
+              )}
+              {status.supply.live === "1" && (
+                <p className="mt-4 text-sm text-muted">
+                  One portal remains. It may open again in consecutive 11-minute
+                  slots.
+                </p>
+              )}
+              {status.portal ? (
+                <>
+                  <ExpandableCardArtwork
+                    key={status.portal.id}
+                    className="mx-auto mt-6 w-48 max-w-full"
+                    image={portalCardImage(status.portal)}
+                    effect={
+                      status.portal.kindId === "1"
+                        ? "rainbow-portal"
+                        : undefined
+                    }
+                    label={`${status.portal.name} #${status.portal.id}`}
+                  />
+                  <h2
+                    id="active-portal-title"
+                    className="mt-6 font-display text-2xl"
+                  >
+                    {status.portal.name} #{status.portal.id}
+                  </h2>
+                  <PortalFilters status={status} />
+                  {status.portal.effect && (
+                    <div className="mt-5 rounded-2xl bg-white/70 p-4 text-sm">
+                      <p className="font-bold">What this portal adds</p>
+                      <p className="mt-2 leading-relaxed text-muted">
+                        {status.portal.effect.instruction}
+                      </p>
+                    </div>
+                  )}
+                  <PortalGradingGuide portal={status.portal} />
+                </>
+              ) : (
+                <div className="my-8 flex flex-col items-center gap-5 sm:flex-row">
+                  <img
+                    src="/images/portals/rainbow-portal-card-v3.webp"
+                    width={1024}
+                    height={1536}
+                    alt="Rainbow Portal card preview"
+                    className="w-28 -rotate-3 rounded-xl shadow-card sm:w-36"
+                    loading="lazy"
+                  />
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-widest text-grape">
+                      A glimpse of the magic
+                    </p>
+                    <h2
+                      id="active-portal-title"
+                      className="mt-3 font-display text-2xl"
+                    >
+                      The first portal is waiting to open
+                    </h2>
+                    <p className="mt-3 text-sm leading-relaxed text-muted">
+                      Meet the Rainbow Portal. A new world of color for your
+                      Yunipal, while keeping a little of its original hue.
+                    </p>
+                    <p className="mt-3 text-xs text-muted">
+                      Artwork preview · entry opens with an active portal.
+                    </p>
+                  </div>
+                </div>
+              )}
+              <div className="mt-6 border-t border-lavender pt-5">
+                <p className="text-sm text-muted">
+                  {status.revealedAdmissions
+                    ? "Choose any revealed portal and submit now. Each closes at its listed time. Refill available spaces to reveal more portals."
                     : status.rotation.queueCapacity === 11
-                      ? status.rotation.refillCount === 0
-                        ? "Schedule full"
-                        : "Refill upcoming portals"
-                      : status.rotation.scheduled
-                        ? "Next portal scheduled"
-                        : status.rotation.automatic
-                          ? "Request the next portal"
-                          : "Prepare the next portal"}
-              </button>
-            </div>
-          </section>
+                      ? "Reveal up to 11 upcoming portals with one wallet confirmation. Each window opens automatically at its scheduled time. Anyone can refill available spaces; if nobody refills, the schedule eventually runs out."
+                      : status.rotation.automatic
+                        ? "Request the next random portal with one wallet confirmation. Chainlink opens it automatically when the current window ends, or as soon as the result arrives if it has already ended."
+                        : "Anyone can help prepare the next random portal."}{" "}
+                  The request uses ETH; your wallet shows the amount before you
+                  confirm.
+                </p>
+                {status.rotation.scheduled && !status.revealedAdmissions && (
+                  <p role="status" className="mt-3 text-sm font-semibold">
+                    Portal #{status.rotation.scheduled.portalId} opens
+                    automatically in{" "}
+                    {portalCountdown(
+                      Number(status.rotation.scheduled.startsAt),
+                      status.now + elapsed
+                    )}
+                    . No further wallet confirmation is needed.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className={cn(boosterButtonClass, "mt-4")}
+                  disabled={
+                    actions.busy ||
+                    (!status.rotationIndexed && status.rotation.canActivate) ||
+                    (!status.rotation.canActivate &&
+                      !status.rotation.canRequest) ||
+                    (status.rotation.requestId !== "0" &&
+                      !status.rotation.canActivate)
+                  }
+                  onClick={() => {
+                    if (!actions.address) openConnectModal?.();
+                    else if (wrongChain)
+                      switcher.switchChain({
+                        chainId: status.deployment.chainId
+                      });
+                    else void actions.rotate();
+                  }}
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                  {status.rotation.canActivate
+                    ? status.rotation.automatic
+                      ? "Recover portal schedule"
+                      : "Open the next portal"
+                    : status.rotation.requestId !== "0"
+                      ? "Waiting for Chainlink…"
+                      : status.rotation.queueCapacity === 11
+                        ? status.rotation.refillCount === 0
+                          ? "Schedule full"
+                          : "Refill upcoming portals"
+                        : status.rotation.scheduled
+                          ? "Next portal scheduled"
+                          : status.rotation.automatic
+                            ? "Request the next portal"
+                            : "Prepare the next portal"}
+                </button>
+              </div>
+            </section>
+          )}
           <section
             aria-labelledby="cast-spell-title"
-            className="rounded-card border border-line bg-white p-6 shadow-card sm:p-8"
+            className="order-first rounded-card border border-line bg-white p-6 shadow-card sm:p-8 lg:order-last"
           >
             <Wand2 className="text-grape" aria-hidden="true" />
             <h2 id="cast-spell-title" className="mt-3 font-display text-2xl">
@@ -421,9 +468,11 @@ export function PortalPage() {
                         {selectedCard.name} #{selectedCard.tokenId}
                       </p>
                       <p className="mt-1 text-sm text-muted">
-                        {selectedCard.evolution?.portalWitness
+                        {!random && selectedCard.evolution?.portalWitness
                           ? `Source #${selectedCard.evolution.portalWitness} satisfies this portal’s gates`
-                          : "Selected for this portal"}
+                          : random
+                            ? "Ready for a random portal"
+                            : "Selected for this portal"}
                       </p>
                     </div>
                   </div>
@@ -431,7 +480,7 @@ export function PortalPage() {
                 <button
                   type="button"
                   aria-haspopup="dialog"
-                  disabled={actions.busy || !status.portal}
+                  disabled={actions.busy || (!random && !status.portal)}
                   className={cn(
                     dialogButtonVariants({ variant: "secondary" }),
                     "mt-3 w-full"
@@ -449,8 +498,9 @@ export function PortalPage() {
                       : "Choose a card"}
                 </button>
                 <p className="mt-2 text-sm text-muted">
-                  The picker shows only your cards that meet this portal’s
-                  requirements.
+                  {random
+                    ? "Choose any available, ungraded card you own."
+                    : "The picker shows only your ungraded cards that meet this portal’s requirements."}
                 </p>
               </div>
               <div>
@@ -476,7 +526,65 @@ export function PortalPage() {
                   distinctive spell can reduce Creativity.
                 </p>
               </div>
-              {status.portal && (
+              <div>
+                <label
+                  htmlFor="spell-portal"
+                  className="block text-sm font-bold"
+                >
+                  Portal{" "}
+                  <span className="font-normal text-muted">(optional)</span>
+                </label>
+                <select
+                  id="spell-portal"
+                  value={selectedRound ?? ""}
+                  disabled={actions.busy}
+                  onChange={(event) => {
+                    setPickerContext(null);
+                    const next = new URLSearchParams(search);
+                    next.delete("randomCard");
+                    if (event.target.value)
+                      next.set("round", event.target.value);
+                    else next.delete("round");
+                    setSearch(next, {
+                      replace: true,
+                      preventScrollReset: true
+                    });
+                  }}
+                  className="mt-2 w-full rounded-2xl border border-line bg-white px-4 py-3 focus-visible:outline-grape"
+                >
+                  <option value="">Random portal · no matching required</option>
+                  {portalChoices.map((item) => (
+                    <option
+                      key={item.id}
+                      value={item.id}
+                      disabled={Boolean(
+                        selectedCard && !matches.data?.includes(item.id)
+                      )}
+                    >
+                      {item.portal.name} #{item.portal.id} ·{" "}
+                      {selectedCard
+                        ? matches.data?.includes(item.id)
+                          ? "PORTAL MATCH"
+                          : "does not match"
+                        : "match required"}
+                    </option>
+                  ))}
+                  {selectedRound &&
+                    !portalChoices.some(
+                      (item) => item.id === selectedRound
+                    ) && (
+                      <option value={selectedRound}>
+                        Selected window · check availability
+                      </option>
+                    )}
+                </select>
+                <p className="mt-2 text-sm text-muted">
+                  {random
+                    ? "Random uses Chainlink. Review starts a small ETH randomness payment, then shows your portal and exact USDC grading fee before you cast. An existing draw is reused for up to 24 hours."
+                    : "Matching this portal earns a PORTAL MATCH badge and fused holo border. The picker shows only cards that qualify."}
+                </p>
+              </div>
+              {!random && status.portal && (
                 <dl className="space-y-2 rounded-2xl bg-lavender/15 p-4 text-sm">
                   <div className="flex justify-between gap-3">
                     <dt>Image creation + grading</dt>
@@ -500,6 +608,15 @@ export function PortalPage() {
                   </div>
                 </dl>
               )}
+              {selectedCard && !random && !selectedMatches && (
+                <p role="status" className="text-sm text-grape">
+                  {matches.isPending
+                    ? "Checking this card’s portal matches…"
+                    : matches.isError
+                      ? "Could not check portal matches. Choose random or try choosing your card again."
+                      : "This card does not match the selected portal. Choose random, another matching portal, or a different card."}
+                </p>
+              )}
               <button
                 type={actions.address ? "submit" : "button"}
                 onClick={
@@ -507,7 +624,9 @@ export function PortalPage() {
                 }
                 className={cn(boosterButtonClass, "w-full")}
                 disabled={
-                  actions.busy || (!accepting && Boolean(actions.address))
+                  actions.busy ||
+                  !selectedMatches ||
+                  (!accepting && Boolean(actions.address))
                 }
               >
                 {!actions.address
@@ -523,9 +642,8 @@ export function PortalPage() {
               </button>
             </form>
             <p className="mt-5 text-sm text-muted">
-              An accepted spell continues after the portal closes. You can still
-              trade your card while it is being processed. Each new attempt uses
-              the latest completed artwork.
+              Each card can be graded once. After your spell is accepted,
+              processing continues even if the portal window closes.
             </p>
             {actions.phase !== "idle" && (
               <YunipalsLoader
@@ -556,12 +674,12 @@ export function PortalPage() {
         </div>
       )}
       {pickerContext === selectionContext &&
-        status?.portal &&
+        status &&
+        (random || status.portal) &&
         actions.address &&
         actions.client && (
           <PortalCardPicker
-            purpose={randomCard ? "random" : "match"}
-            onlyTokenId={randomCard}
+            purpose={random ? "random" : "match"}
             key={selectionContext}
             status={status}
             owner={actions.address}
@@ -574,12 +692,18 @@ export function PortalPage() {
             }}
           />
         )}
-      {status && (
-        <PortalSchedule
-          status={status}
-          owner={actions.address}
-          now={status.now + elapsed}
-        />
+      {currentStatus && (
+        <details className="mt-8">
+          <summary className="cursor-pointer rounded-full border border-line bg-white px-5 py-3 font-bold focus-visible:outline-grape">
+            Explore matching portals and requirements
+          </summary>
+          <PortalSchedule
+            status={currentStatus}
+            selectedRound={selectedRound}
+            owner={actions.address}
+            now={currentStatus.now + elapsed}
+          />
+        </details>
       )}
       <PortalStory />
       <DialogSurface
@@ -603,6 +727,11 @@ export function PortalPage() {
               {new Date(
                 Number(actions.review.quote.round.endsAt) * 1000
               ).toLocaleString()}
+            </p>
+            <p className="mt-2 text-sm text-muted">
+              {actions.review.quote.round.id === "0"
+                ? "Random portal · no PORTAL MATCH bonus"
+                : "Matching portal · PORTAL MATCH badge and fused holo border"}
             </p>
             <div className="mt-5 flex items-start gap-4">
               <img

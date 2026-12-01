@@ -17,7 +17,8 @@ import {
 import {
   portalCollectionAbi,
   portalRegistryAbi,
-  portalGradingAbi
+  portalGradingAbi,
+  portalRandomAdmissionAbi
 } from "@protopals/yunipals-market-core/portalAbi";
 import {
   portalSpellCommitment,
@@ -41,7 +42,9 @@ import {
   type PortalQuote
 } from "@/lib/portals";
 
-export function usePortals(status: ActivePortalStatus | null) {
+import { ensureRandomPortal } from "@/lib/portalRandomSpell";
+
+export function usePortals(status: ActivePortalStatus | null, random = false) {
   const { address, chainId, isConnected } = useAccount();
   const client = usePublicClient({
     chainId: status?.deployment.chainId ?? environment.portalChainId
@@ -67,7 +70,13 @@ export function usePortals(status: ActivePortalStatus | null) {
   useEffect(() => {
     generation.current++;
     setReview(null);
-  }, [address, chainId, status?.round.id]);
+  }, [address, chainId, random, random ? undefined : status?.round.id]);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    []
+  );
 
   function requireWallet() {
     if (!address || !client || !wallet.data || !status)
@@ -131,9 +140,94 @@ export function usePortals(status: ActivePortalStatus | null) {
           "Choose a card and write a spell of up to 6,000 characters."
         );
       setPhase("Checking your card…");
-      const { account } = requireWallet();
       const id = generation.current;
-      const quote = await fetchPortalQuote(tokenId, account, status?.round.id);
+      const { account: expectedAccount } = requireWallet();
+      const {
+        account,
+        client,
+        signer,
+        status: checkedStatus
+      } = await checkedContracts();
+      guard(id, expectedAccount);
+      if (random) {
+        if (
+          checkedStatus.paused ||
+          checkedStatus.indexing ||
+          checkedStatus.competition?.accepting === false
+        )
+          throw new Error(
+            "Grading is temporarily unavailable. Please try again shortly."
+          );
+        const coordinator = await client.readContract({
+          address: checkedStatus.deployment.grading as Address,
+          abi: portalGradingAbi,
+          functionName: "randomAdmission"
+        });
+        guard(id, account);
+        await ensureRandomPortal({
+          read: () =>
+            client.readContract({
+              address: coordinator,
+              abi: portalRandomAdmissionAbi,
+              functionName: "assignment",
+              args: [account, BigInt(tokenId)]
+            }),
+          now: async () => (await client.getBlock()).timestamp,
+          guard: () => guard(id, account),
+          wait: () => new Promise((resolve) => setTimeout(resolve, 3000)),
+          onWaiting: () =>
+            setPhase(
+              "Preparing your random portal… Your spell is ready; waiting for Chainlink."
+            ),
+          request: async () => {
+            if (!tracker)
+              throw new Error("Transaction tracking is unavailable.");
+            const actionKey = `portal-draw:${tokenId}`;
+            tracker.assertAvailable(actionKey);
+            const { fees, maximum } = await preparePortalRandomness(
+              client,
+              checkedStatus.deployment.registry as Address
+            );
+            const data = encodeFunctionData({
+              abi: portalRandomAdmissionAbi,
+              functionName: "request",
+              args: [BigInt(tokenId), maximum]
+            });
+            const request = await preparePortalRandomnessSend(
+              client,
+              { account, to: coordinator, data, value: maximum },
+              fees
+            );
+            guard(id, account);
+            setPhase("Confirm the random portal fee in your wallet…");
+            const hash = await signer.sendTransaction({
+              ...request,
+              chain: client.chain
+            });
+            const tracked = tracker.add(hash, {
+              to: coordinator,
+              data,
+              value: maximum.toString(),
+              actionKey,
+              label: `Prepare portal for card #${tokenId}`
+            });
+            setPhase("Waiting for the random portal transaction…");
+            const receipt = await tracker.wait(tracked.id, (value) => {
+              if (generation.current === id) setPhase(value);
+            });
+            guard(id, account);
+            if (receipt.status !== "success")
+              throw new Error(
+                "The random portal transaction did not complete."
+              );
+          }
+        });
+      }
+      const quote = await fetchPortalQuote(
+        tokenId,
+        account,
+        random ? "0" : status?.round.id
+      );
       guard(id, account);
       if (!portalDeploymentMatches(quote))
         throw new Error("Portal payments are being prepared.");

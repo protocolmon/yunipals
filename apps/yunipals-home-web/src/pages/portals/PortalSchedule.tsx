@@ -28,11 +28,13 @@ function relativePortalTime(seconds: number) {
 export function PortalSchedule({
   status,
   owner,
-  now
+  now,
+  selectedRound
 }: {
   status: ActivePortalStatus;
   owner?: string;
   now: number;
+  selectedRound?: string;
 }) {
   const upcoming = (status.rotation.upcoming ?? []).filter(
     (item) => Number(item.startsAt) > now
@@ -202,11 +204,11 @@ export function PortalSchedule({
                         <Link
                           to={`/grading?round=${item.id}#portal-cast`}
                           aria-current={
-                            status.round.id === item.id ? "true" : undefined
+                            selectedRound === item.id ? "true" : undefined
                           }
                           className="mt-3 inline-flex rounded-full bg-grape px-4 py-2 font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"
                         >
-                          {status.round.id === item.id
+                          {selectedRound === item.id
                             ? "Selected portal"
                             : "Submit a monster"}
                         </Link>

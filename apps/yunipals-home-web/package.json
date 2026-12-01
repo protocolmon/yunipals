@@ -50,7 +50,7 @@
     "test:versions": "node --experimental-strip-types --import ./scripts/register-typescript.mjs src/lib/monsterVersions.test.ts",
     "test:versions:ui": "node scripts/test-monster-versions-ui.mjs",
     "test:collector:collections:ui": "node scripts/test-collection-pack-grid-ui.mjs",
-    "test:portals:picker": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/portalCardPicker.test.ts",
+    "test:portals:picker": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/portalCardPicker.test.ts src/lib/portalRandomSpell.test.ts",
     "test:portals:picker:ui": "node scripts/test-portal-picker-ui.mjs",
     "test:boosters:daily-all": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/boosterDailyClaims.test.ts src/lib/boosterReveal.test.ts",
     "test:boosters:daily-all-ui": "node scripts/test-daily-open-all-ui.mjs",
@@ -58,6 +58,7 @@
     "test:social": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/social/*.test.ts server/social/*.test.ts",
     "serve": "node scripts/social/serve.mjs",
     "test:social:ui": "node scripts/social/test-ui.mjs",
+    "test:grading:compose:ui": "node scripts/test-grading-compose-ui.mjs",
     "test:gifts:ui": "node scripts/test-grading-gifts-ui.mjs"
   },
   "dependencies": {

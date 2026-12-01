@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PublicClient } from "viem";
 import type { BoosterMonster } from "@protopals/yunipals-market-core/boosters";
-import { eligiblePortalCards } from "./portalCardPicker";
+import {
+  assertGiftCardUngraded,
+  eligiblePortalCards
+} from "./portalCardPicker";
 
 const owner = "0x1111111111111111111111111111111111111111";
 const other = "0x2222222222222222222222222222222222222222";
@@ -123,4 +126,51 @@ test("a confirmed nonmatch yields an empty eligible list", async () => {
     [card("1")]
   );
   assert.deepEqual(result, []);
+});
+
+for (const purpose of ["gift", "random"] as const) {
+  test(`${purpose} excludes graded and pending cards without requiring a match`, async () => {
+    const eligible = await eligiblePortalCards(
+      client(
+        [
+          [true, 0n, owner, 0n],
+          [true, 0n, owner, 1n],
+          [true, 5n, owner, 0n]
+        ]
+          .flat()
+          .map(success),
+        (input) => {
+          assert.equal(input.contracts[0].functionName, "validCard");
+          assert.deepEqual(input.contracts[0].args, [1n]);
+        }
+      ),
+      { ...context, purpose },
+      [card("1"), card("2"), card("3")]
+    );
+    assert.deepEqual(
+      eligible.map((card) => card.tokenId),
+      ["1"]
+    );
+  });
+}
+
+test("gift creation fails closed on a stale graded selection or unavailable check", async () => {
+  for (const count of [1n, undefined]) {
+    const rpc = { readContract: async () => count } as unknown as Pick<
+      PublicClient,
+      "readContract"
+    >;
+    await assert.rejects(
+      assertGiftCardUngraded(rpc, grading, "4"),
+      /Already graded/
+    );
+  }
+  await assertGiftCardUngraded(
+    { readContract: async () => 0n } as unknown as Pick<
+      PublicClient,
+      "readContract"
+    >,
+    grading,
+    "4"
+  );
 });

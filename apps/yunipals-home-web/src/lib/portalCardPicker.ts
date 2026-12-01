@@ -82,9 +82,27 @@ export async function eligiblePortalCards(
     return (
       matches.result === true &&
       pending.result === 0n &&
-      (context.purpose === "gift" || completedGrades.result === 0n) &&
+      completedGrades.result === 0n &&
       typeof owner.result === "string" &&
       owner.result.toLowerCase() === context.owner.toLowerCase()
     );
   });
+}
+
+/** Recheck immediately before approvals and again before wrapping the card. */
+export async function assertGiftCardUngraded(
+  client: Pick<PublicClient, "readContract">,
+  grading: Address,
+  tokenId: string
+) {
+  const count = await client.readContract({
+    address: grading,
+    abi: pickerAbi,
+    functionName: "historyCount",
+    args: [BigInt(tokenId)]
+  });
+  if (count !== 0n)
+    throw new Error(
+      "Already graded cards cannot be used to create grading gifts. Choose an ungraded card."
+    );
 }

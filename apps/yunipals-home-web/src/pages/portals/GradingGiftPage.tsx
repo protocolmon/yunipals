@@ -45,6 +45,7 @@ import {
   portalRequest
 } from "@/lib/portals";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
+import { assertGiftCardUngraded } from "@/lib/portalCardPicker";
 import { PortalCardPicker } from "./PortalCardPicker";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 
@@ -225,6 +226,7 @@ export function GradingGiftPage() {
       ).toLowerCase() !== address.toLowerCase()
     )
       throw new Error("This wallet does not own the card.");
+    await assertGiftCardUngraded(client, config.grading as Address, tokenId);
     await send(
       config.cards as Address,
       encodeFunctionData({
@@ -248,6 +250,7 @@ export function GradingGiftPage() {
           args: [config.gifts as Address, amount]
         })
       );
+    await assertGiftCardUngraded(client, config.grading as Address, tokenId);
     const receipt = await send(
       config.gifts as Address,
       encodeFunctionData({
@@ -481,8 +484,7 @@ export function GradingGiftPage() {
               </label>
               <p className="text-sm text-muted">
                 Funds are freely spendable after opening. Grading fees may
-                change. Already graded cards can be gifted but cannot be graded
-                again.
+                change. Only ungraded cards can be used to create grading gifts.
               </p>
               <button
                 className={boosterButtonClass}
