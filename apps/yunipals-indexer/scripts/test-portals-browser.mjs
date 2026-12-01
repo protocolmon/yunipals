@@ -546,13 +546,36 @@ export async function verifyPortalBrowser(context) {
       })
     })
   );
-  await page.goto(`${origin}/monsters/${cards}/1`);
+  // Hold the real slab response so this check always exercises the branded
+  // loader alongside the artwork, regardless of runner/network speed.
+  let releaseSlab;
+  const slabReady = new Promise((resolve) => {
+    releaseSlab = resolve;
+  });
+  const delayedSlab = async (route) => {
+    await slabReady;
+    await route.fallback();
+  };
+  await page.route(metadata.image, delayedSlab);
+  await page.goto(`${origin}/monsters/${cards}/1`, {
+    waitUntil: "domcontentloaded"
+  });
   await page
     .getByRole("heading", { name: "Yunipal #1", exact: true })
     .waitFor();
-  const currentDisplay = page.locator(".booster-card-viewer img").first();
-  await currentDisplay.waitFor();
-  assert.equal(await currentDisplay.getAttribute("src"), metadata.image);
+  const viewer = page.locator(".booster-card-viewer");
+  const currentDisplay = viewer.locator(".tilt-card > img");
+  try {
+    await viewer.locator(".card-artwork-loader").waitFor();
+    await currentDisplay.waitFor();
+    assert.equal(await currentDisplay.getAttribute("src"), metadata.image);
+  } finally {
+    releaseSlab();
+  }
+  await currentDisplay.evaluate((image) => image.decode());
+  assert(await currentDisplay.evaluate((image) => image.naturalWidth > 0));
+  await viewer.locator(".card-artwork-loader").waitFor({ state: "detached" });
+  await page.unroute(metadata.image, delayedSlab);
   const monsterActions = page.getByRole("region", {
     name: "Explore this Yunipal",
     exact: true
