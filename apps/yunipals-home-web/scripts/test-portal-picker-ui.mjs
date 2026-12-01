@@ -126,7 +126,7 @@ const client={getBlockNumber:async()=>100n,multicall:async({contracts})=>{
 }};
 export function usePortals(){
  const address=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>owner);
- return {address,chainId:8453,client,busy:false,phase:'idle',prepare:async(tokenId,spell)=>{window.__prepared={tokenId,spell};}};
+ return {address,isConnected:!!address,chainId:8453,client,busy:false,phase:'idle',prepare:async(tokenId,spell)=>{window.__prepared={tokenId,spell};}};
 }
 export const useAccount=()=>({});
 export const usePublicClient=()=>undefined;
