@@ -249,31 +249,11 @@ export class PortalChain {
   }
 
   async matched(id: bigint, blockNumber?: bigint) {
-    try {
-      return await this.client.readContract({
-        address: this.deployment.grading,
-        abi: portalGradingAbi,
-        functionName: "portalMatch",
-        args: [id],
-        blockNumber
-      });
-    } catch (error) {
-      const cause =
-        error instanceof BaseError
-          ? error.walk(
-              (c) =>
-                c instanceof ContractFunctionZeroDataError ||
-                c instanceof ContractFunctionRevertedError
-            )
-          : null;
-      if (
-        cause instanceof ContractFunctionZeroDataError ||
-        (cause instanceof ContractFunctionRevertedError &&
-          !cause.data?.errorName)
-      )
-        return false;
-      throw error;
-    }
+    // A nonzero round is the immutable matching-admission witness, including
+    // requests accepted before the portalMatch mapping was introduced. Random
+    // admissions use round zero. An unallocated request has no acceptance time.
+    const request = await this.request(id, blockNumber);
+    return request.acceptedAt > 0n && request.roundId > 0n;
   }
   async randomAssignment(owner: Address, tokenId: bigint) {
     const coordinator = await this.client.readContract({

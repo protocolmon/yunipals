@@ -91,6 +91,19 @@ describe("competition artwork publication", () => {
     ]);
     expect(onchain).toHaveBeenCalledWith(2n, 100n);
   });
+  it("requires rebuilt match artwork for historical matching admissions", async () => {
+    const { runtime, publication } = fixture();
+    runtime.chain.matched = vi.fn().mockResolvedValue(true);
+    expect((await competitionArtwork(runtime, ["2"], cursor)).size).toBe(0);
+    Object.assign(publication.slab, {
+      portalMatch: true,
+      borderRecipe: "portal-match/fused-edge-v1"
+    });
+    expect((await competitionArtwork(runtime, ["2"], cursor)).size).toBe(1);
+    expect(runtime.chain.matched).toHaveBeenCalledWith(2n, 100n);
+    runtime.chain.matched = vi.fn().mockResolvedValue(false);
+    expect((await competitionArtwork(runtime, ["2"], cursor)).size).toBe(0);
+  });
   it("does not expose mismatched results or reorganized publications", async () => {
     const { runtime, onchain, getBlock } = fixture();
     onchain.mockResolvedValueOnce({ completedAt: 0n });

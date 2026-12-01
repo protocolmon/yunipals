@@ -173,7 +173,7 @@ export function renderPortalSlab(input: PortalSlabInput): string {
   <rect x="61" y="371" width="598" height="894" rx="17" fill="none" stroke="#fff" stroke-opacity=".28"/>
   <path d="M48 420v-35q0-27 27-27h220" fill="none" stroke="#fff" stroke-width="2" opacity=".56"/>
   <path d="M61 101v218M660 71v159" stroke="url(#${id}-shine)" stroke-width="4" stroke-linecap="round"/>
-  ${input.portalMatch ? '<text x="360" y="1284" text-anchor="middle" font-family="DejaVu Sans" font-size="14" font-weight="700" fill="#6337a9">✦ PORTAL MATCH ✦</text>' : ""}
+  ${input.portalMatch ? '<rect x="440" y="218" width="204" height="27" rx="13" fill="#f1e8ff" stroke="#b995e7"/><text x="542" y="237" text-anchor="middle" font-family="DejaVu Sans" font-size="14" font-weight="700" fill="#54208b">✦ PORTAL MATCH ✦</text>' : ""}
   <g transform="translate(360 1307)"><circle r="15" fill="url(#${id}-rainbow)" stroke="#fff" stroke-width="1.5"/><path d="M0-10L8 0 0 10-8 0Z" fill="#fff" fill-opacity=".75"/><path d="M0-8V8M-6 0H6" stroke="${theme.accent}" stroke-width="1.1"/></g>
   <g font-family="Trebuchet MS,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="#5f5875"><text x="78" y="1310">YUNIPALS GRADED</text><text x="642" y="1310" text-anchor="end">${xml(portalName.toUpperCase().slice(0, 22))}</text></g>
   </svg>`;
