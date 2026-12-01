@@ -323,7 +323,9 @@ export async function verifyPortalAdminBrowser({
       }
       await ledger.tick();
     }
-    await page.goto(`${origin}/portals`);
+    // Rotation controls belong to matching portals; the default composer is random.
+    const refillWindow = await chain.active();
+    await page.goto(`${origin}/grading?round=${refillWindow.round.id}`);
     await page
       .getByRole("button", { name: "Refill upcoming portals", exact: true })
       .click();
@@ -365,9 +367,9 @@ export async function verifyPortalAdminBrowser({
         params: []
       })
     });
-    await page.reload();
     await ledger.tick();
-    await page.reload();
+    const activated = await chain.active();
+    await page.goto(`${origin}/grading?round=${activated.round.id}`);
     await page.getByText("Portal open", { exact: true }).waitFor();
     assert.equal(
       walletBehavior.sends,

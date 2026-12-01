@@ -129,15 +129,16 @@ const modules = {
 import {useSyncExternalStore} from 'react';
 let owner='${owner}';const listeners=new Set();
 window.__wallet=value=>{owner=value;listeners.forEach(fn=>fn());};
-const client={getBlockNumber:async()=>100n,multicall:async({contracts})=>{
+const client={getBlockNumber:async()=>100n,multicall:async({contracts,allowFailure})=>{
  const response=await fetch('/__checks',{method:'POST',body:JSON.stringify(contracts,(_,v)=>typeof v==='bigint'?v.toString():v)});
  if(!response.ok)throw Error('RPC unavailable');
  const results=await response.json();
+ if(allowFailure===false)return results;
  return results.map((result,i)=>({status:'success',result:['pendingRequest','historyCount'].includes(contracts[i].functionName)?BigInt(result):result}));
 }};
-export function usePortals(){
+export function usePortals(status,random){
  const address=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>owner);
- return {address,isConnected:!!address,chainId:8453,client,busy:false,phase:'idle',prepare:async(tokenId,spell)=>{window.__prepared={tokenId,spell};}};
+ return {address,isConnected:!!address,chainId:8453,client,busy:false,phase:'idle',prepare:async(tokenId,spell)=>{window.__prepared={tokenId,spell,random};}};
 }
 export const useAccount=()=>({});
 export const usePublicClient=()=>undefined;
@@ -439,7 +440,10 @@ try {
           chainId: 8453,
           collection: cards,
           indexedBlock: "100",
-          items: ids.map((id) => monster(id)),
+          items: ids.map((id) => ({
+            ...monster(id),
+            metadataUri: new URL("/fixture/card.json", url).href
+          })),
           nextCursor: after === null ? "2" : after === "2" ? "5" : null
         }
       });
@@ -455,11 +459,46 @@ try {
       });
     return route.continue();
   });
+  async function choosePortal(value) {
+    if (!(await page.getByRole("listbox").isVisible())) {
+      await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+    }
+    await page.locator(`[role="option"][data-select-value="${value}"]`).click();
+  }
   const origin = server.resolvedUrls.local[0];
   await page.goto(`${origin}__portal-picker`);
   await page
     .getByRole("button", { name: "Choose a card", exact: true })
     .waitFor();
+  assert.equal(
+    await page
+      .getByLabel("Portal (optional)")
+      .getAttribute("data-select-value"),
+    "random"
+  );
+  assert.equal(
+    await page
+      .getByRole("link", { name: "Create or manage grading gifts" })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Draw a portal", exact: true })
+      .count(),
+    0
+  );
+  await page
+    .getByLabel("Your spell", { exact: true })
+    .fill("Keep my spell while I choose a portal.");
+  await choosePortal("2");
+  assert.equal(
+    await page.getByLabel("Your spell", { exact: true }).inputValue(),
+    "Keep my spell while I choose a portal."
+  );
+  await page
+    .getByText("Explore matching portals and requirements", { exact: true })
+    .click();
   const schedule = page.getByRole("region", { name: "Upcoming portals" });
   await schedule.getByText("11 of 11 future windows revealed").waitFor();
   assert.equal(await schedule.getByRole("listitem").count(), 11);
@@ -550,9 +589,7 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth
     )
   );
-  await page
-    .getByRole("link", { name: "Return to the current portal" })
-    .click();
+  await choosePortal("2");
   await page
     .getByRole("heading", { name: "Rainbow Portal #160", exact: true })
     .waitFor();
@@ -657,22 +694,17 @@ try {
       .evaluate((el) => el === document.activeElement),
     true
   );
-  // A different portal invalidates the previous selection and closes its picker.
-  await page.getByRole("button", { name: "Change card", exact: true }).click();
-  status.round.id = "3";
-  status.round.portalId = "161";
-  status.portal.id = "161";
-  await page.evaluate(() => window.__refresh());
-  await dialog.waitFor({ state: "hidden" });
+  // Changing portals retains the card and spell; match eligibility is rechecked.
+  await choosePortal("random");
   await page
-    .getByRole("button", { name: "Choose a card", exact: true })
+    .getByRole("button", { name: "Change card", exact: true })
     .waitFor();
   await page
-    .getByRole("button", { name: "Choose a card", exact: true })
+    .getByRole("button", { name: "Review your spell", exact: true })
     .click();
-  await dialog
-    .getByRole("button", { name: "Choose Yuniair #4", exact: true })
-    .click();
+  assert.equal(await page.evaluate(() => window.__prepared.random), true);
+  assert.equal(await page.evaluate(() => window.__prepared.tokenId), "4");
+  await choosePortal("2");
   await page.evaluate(() => window.__wallet(undefined));
   await page
     .getByRole("button", { name: "Connect wallet to choose a card" })

@@ -199,3 +199,10 @@ summary {
     display: none;
   }
 }
+
+/* Avoid painting offscreen cards while scrolling a picker. The real aspect
+   ratio reserves artwork space before lazy metadata and images arrive. */
+.portal-picker-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}

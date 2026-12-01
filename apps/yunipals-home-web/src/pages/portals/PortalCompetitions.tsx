@@ -272,7 +272,7 @@ export function PortalCompetitions() {
               >
                 {competition?.accepting
                   ? "Enter the challenge"
-                  : "Explore the portals"}
+                  : "Grade your card"}
                 <ArrowRight size={16} aria-hidden="true" />
               </a>
               <a

@@ -1,9 +1,9 @@
 import { evolutionKind } from "@protopals/yunipals-market-core/serums";
 import { environment } from "@/environment";
 import { fetchAdventureCards, type AdventureCard } from "@/lib/evolution";
-import { useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Expand, X } from "lucide-react";
 import type { Address, PublicClient } from "viem";
 import type { BoosterMonster } from "@protopals/yunipals-market-core/boosters";
 
@@ -17,7 +17,10 @@ import {
   type ActivePortalStatus
 } from "@/lib/portals";
 import { cn } from "@/lib/utils";
-import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
+import { useBoosterArtwork } from "@/hooks/useBoosterArtwork";
+import { BoosterCardThumbnail } from "@/components/BoosterCardThumbnail";
+import { CardLightbox } from "@/components/CardLightbox";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 
 export type PortalSelectableCard = {
   tokenId: string;
@@ -47,6 +50,12 @@ export function PortalCardPicker({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const portal = status.portal;
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const select = useCallback(
+    (card: PortalSelectableCard) => selectRef.current(card),
+    []
+  );
   const query = useInfiniteQuery({
     queryKey: [
       "portals",
@@ -55,8 +64,8 @@ export function PortalCardPicker({
       status.deployment.cards,
       status.deployment.grading,
       owner.toLowerCase(),
-      status.round.id,
-      portal?.id,
+      purpose === "match" ? status.round.id : undefined,
+      purpose === "match" ? portal?.id : undefined,
       purpose
     ],
     initialPageParam: null as string | null,
@@ -73,9 +82,7 @@ export function PortalCardPicker({
         );
         return {
           items: page.cards
-            .filter(
-              (card) => !card.reservedBy && (purpose === "gift" || !card.graded)
-            )
+            .filter((card) => !card.reservedBy && !card.graded)
             .map(
               (card) =>
                 ({
@@ -158,6 +165,7 @@ export function PortalCardPicker({
     <DialogSurface
       ref={dialog}
       size="xl"
+      className="backdrop:backdrop-blur-none"
       aria-labelledby="portal-card-picker-title"
       aria-describedby="portal-card-picker-description"
       onCancel={onClose}
@@ -182,7 +190,7 @@ export function PortalCardPicker({
                 processing are left out. Each card can be graded only once.
               </>
             ) : purpose === "gift" ? (
-              "Choose a supported card you own. Cards busy with another action cannot be gifted."
+              "Choose an ungraded card you own. Already graded cards and cards busy with another action cannot be gifted."
             ) : (
               "Choose an available, ungraded card. A random portal does not require matching traits."
             )}
@@ -207,45 +215,14 @@ export function PortalCardPicker({
         </p>
       )}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map((card) => {
-          const traits = card.base ? packGridTraits(card.base) : null;
-          return (
-            <button
-              key={card.tokenId}
-              type="button"
-              aria-label={`Choose ${card.name} #${card.tokenId}`}
-              onClick={() => onSelect(card)}
-              className="overflow-hidden rounded-2xl border border-line bg-white p-2 text-left transition-colors hover:border-grape focus-visible:outline-grape"
-            >
-              <div className="aspect-[2/3] overflow-hidden rounded-xl bg-lavender/15">
-                {card.evolution ? (
-                  <BoosterArtwork
-                    uri={card.metadataUri}
-                    label={`${card.name} #${card.tokenId}`}
-                    display="thumbnail"
-                  />
-                ) : (
-                  <BoosterArtwork
-                    uri={card.metadataUri}
-                    card={card.base}
-                    label={`${card.name} #${card.tokenId}`}
-                    display="thumbnail"
-                  />
-                )}
-              </div>
-              <p className="mt-2 text-sm font-bold">
-                {card.name} #{card.tokenId}
-              </p>
-              <p className="mt-1 text-xs text-muted">
-                {traits
-                  ? `${traits.Color} · ${traits.Horn}${traits.Glitter === "Yes" ? " · Glitter" : ""}`
-                  : purpose === "match"
-                    ? `Matching source #${card.evolution?.portalWitness}`
-                    : "Yunipals TCG card"}
-              </p>
-            </button>
-          );
-        })}
+        {items.map((card) => (
+          <PickerCard
+            key={card.tokenId}
+            card={card}
+            purpose={purpose}
+            onSelect={select}
+          />
+        ))}
       </div>
       {query.isFetching && (
         <YunipalsLoader
@@ -322,3 +299,92 @@ export function PortalCardPicker({
     </DialogSurface>
   );
 }
+
+// Keep offscreen artwork queries and image decoding out of the scroll path.
+const PickerCard = memo(function PickerCard({
+  card,
+  purpose,
+  onSelect
+}: {
+  card: PortalSelectableCard;
+  purpose: "match" | "random" | "gift";
+  onSelect: (card: PortalSelectableCard) => void;
+}) {
+  const element = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  // Eligible cards have no completed grade. Their metadata identifies the
+  // current evolution artwork, so no graded-art polling is necessary.
+  const query = useBoosterArtwork(visible ? card.metadataUri : undefined);
+  useEffect(() => {
+    const node = element.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { root: node.closest("dialog"), rootMargin: "200px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const traits = card.base ? packGridTraits(card.base) : null;
+  const label = `${card.name} #${card.tokenId}`;
+  return (
+    <div
+      ref={element}
+      className="portal-picker-card relative rounded-2xl border border-line bg-white p-2 hover:border-grape"
+    >
+      <button
+        type="button"
+        aria-label={`Choose ${label}`}
+        onClick={() => onSelect(card)}
+        className="block w-full rounded-xl text-left focus-visible:outline-grape"
+      >
+        <div className="aspect-[2/3] overflow-hidden rounded-xl bg-lavender/15">
+          {visible &&
+            (query.isPending ? (
+              <CardArtworkLoader label={label} />
+            ) : (
+              <BoosterCardThumbnail
+                image={query.data?.image ?? null}
+                cutout={query.data?.holo?.cutout}
+                alt={label}
+              />
+            ))}
+        </div>
+        <p className="mt-2 text-sm font-bold">{label}</p>
+        <p className="mt-1 text-xs text-muted">
+          {traits
+            ? `${traits.Color} · ${traits.Horn}${traits.Glitter === "Yes" ? " · Glitter" : ""}`
+            : purpose === "match"
+              ? `Matching source #${card.evolution?.portalWitness}`
+              : "Yunipals TCG card"}
+        </p>
+      </button>
+      {query.data?.image && (
+        <>
+          <button
+            type="button"
+            aria-label={`Enlarge ${label}`}
+            title={`Enlarge ${label}`}
+            onClick={() => setExpanded(true)}
+            className="absolute right-3 top-3 rounded-full bg-white/90 p-2 text-grape shadow-card focus-visible:outline-grape"
+          >
+            <Expand size={16} aria-hidden="true" />
+          </button>
+          {expanded && (
+            <CardLightbox
+              artwork={query.data}
+              label={label}
+              onClose={() => setExpanded(false)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+});

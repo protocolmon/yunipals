@@ -33,8 +33,8 @@ export function PortalHero() {
             </a>
           </div>
           <p className="mt-8 text-sm text-white/65">
-            Draw a random portal, or find a matching portal to earn a special
-            holo border.
+            Leave the portal on random, or choose a matching portal to earn a
+            special holo border.
           </p>
         </div>
         <div className="relative min-h-80 lg:min-h-full">
@@ -79,19 +79,19 @@ export function PortalStory() {
             <br />A new grade.
           </h2>
           <p className="mt-5 max-w-md leading-relaxed text-muted">
-            Each portal sets a transformation theme and the requirements for
-            entering a card. Choose an eligible Yunipal, describe your idea in a
-            spell, and receive new artwork with a grade in each category.
+            Choose an ungraded Yunipal and describe your idea in a spell. Use a
+            random portal, or choose a matching portal for a PORTAL MATCH badge
+            and fused holo border.
           </p>
           <ol className="mt-7 space-y-4">
             {[
               [
                 "Choose your Yunipal",
-                "Your chosen portal’s gates determine which cards can enter for grading."
+                "Choose any available, ungraded card you own."
               ],
               [
                 "Write a spell",
-                "Describe the pose, mood and magic you imagine within the portal’s theme."
+                "Describe the pose, mood and magic you imagine. Portal selection is optional; random is the default."
               ],
               [
                 "Reveal your artwork and grades",
@@ -112,9 +112,8 @@ export function PortalStory() {
             ))}
           </ol>
           <p className="mt-6 text-sm text-muted">
-            Your NFT keeps its original artwork and every completed
-            transformation. Its next spell starts from the latest completed
-            version.
+            Each card can be graded once. Its original artwork and completed
+            transformation remain in its history.
           </p>
         </div>
         <div>
