@@ -148,6 +148,8 @@ try {
     plugins: [
       {
         name: "thumbnail-test-api",
+        // Serve fixture endpoints before the application's social-page handler.
+        enforce: "pre",
         configureServer(vite) {
           vite.middlewares.use(async (req, res, next) => {
             if (
@@ -197,20 +199,27 @@ try {
     `/v1/boosters/art-assets/${sources[index].sha}.png`;
   await page.goto(`${origin}/${harness.split("/").at(-1)}/index.html`);
   await page.waitForFunction(
-    () => document.querySelector('[data-check="grid"] img')?.naturalWidth > 0
+    () =>
+      document.querySelector('[data-check="grid"] img.card-artwork-cutout')
+        ?.naturalWidth > 0
   );
   assert.ok(
     (
-      await page.locator('[data-check="grid"] img').getAttribute("src")
+      await page
+        .locator('[data-check="grid"] img.card-artwork-cutout')
+        .getAttribute("src")
     ).endsWith(previewPath(0))
   );
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-check="fallback"] img')?.naturalWidth > 0
+      document.querySelector('[data-check="fallback"] img.card-artwork-cutout')
+        ?.naturalWidth > 0
   );
   assert.ok(
     (
-      await page.locator('[data-check="fallback"] img').getAttribute("src")
+      await page
+        .locator('[data-check="fallback"] img.card-artwork-cutout')
+        .getAttribute("src")
     ).endsWith(originalPath(1))
   );
   await page.locator('[data-check="broken"] [role="img"]').waitFor();
@@ -226,28 +235,39 @@ try {
   );
   await page.getByRole("button", { name: "Complete artwork" }).click();
   await page.waitForFunction(
-    () => document.querySelector('[data-check="queued"] img')?.naturalWidth > 0
+    () =>
+      document.querySelector('[data-check="queued"] img.card-artwork-cutout')
+        ?.naturalWidth > 0
   );
   await page.getByRole("button", { name: "Expand card", exact: true }).click();
   await page.waitForFunction(
-    () => document.querySelector('[data-check="full"] img')?.naturalWidth > 0
+    () =>
+      document.querySelector('[data-check="full"] .tilt-card > img')
+        ?.naturalWidth > 0
   );
   assert.ok(
     (
-      await page.locator('[data-check="full"] img').first().getAttribute("src")
+      await page
+        .locator('[data-check="full"] .tilt-card > img')
+        .getAttribute("src")
     ).endsWith(originalPath(0))
   );
   await page.getByRole("button", { name: /View Preview test larger/ }).click();
   await page.getByRole("dialog").waitFor();
   assert.ok(
     (
-      await page.getByRole("dialog").locator("img").first().getAttribute("src")
+      await page
+        .getByRole("dialog")
+        .locator(".tilt-card > img")
+        .getAttribute("src")
     ).endsWith(originalPath(0))
   );
   await page.keyboard.press("Escape");
   await page.locator('[data-check="lazy"]').scrollIntoViewIfNeeded();
   await page.waitForFunction(
-    () => document.querySelector('[data-check="lazy"] img')?.naturalWidth > 0
+    () =>
+      document.querySelector('[data-check="lazy"] img.card-artwork-cutout')
+        ?.naturalWidth > 0
   );
   assert.equal(counts.get(previewPath(4)), 1);
   await page.setViewportSize({ width: 390, height: 844 });
