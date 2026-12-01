@@ -1,12 +1,10 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import {
-  portalColorNames,
-  portalTypeNames
-} from "@protopals/yunipals-market-core/portals";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
-import { fetchPortalCardCounts } from "@/lib/portalCardCounts";
-import { cn } from "@/lib/utils";
+import {
+  usePortalCardCounts,
+  portalCountSummary
+} from "@/hooks/usePortalCardCounts";
+import { PortalRequirements, PortalMatchBadge } from "./PortalRequirements";
 import {
   portalCardImage,
   portalRange,
@@ -47,28 +45,7 @@ export function PortalSchedule({
     )
   ].sort();
   const { deployment } = status;
-  const counts = useQuery({
-    queryKey: [
-      "portals",
-      "matching-cards",
-      owner?.toLowerCase(),
-      deployment.chainId,
-      deployment.collection.toLowerCase(),
-      deployment.grading.toLowerCase(),
-      deployment.cards.toLowerCase(),
-      portalIds
-    ],
-    queryFn: ({ signal }) =>
-      fetchPortalCardCounts(owner!, deployment, portalIds, signal),
-    enabled:
-      Boolean(owner) &&
-      deployment.chainId === 8453 &&
-      status.rotation.queueCapacity === 11 &&
-      portalIds.length > 0,
-    staleTime: 30_000,
-    refetchInterval: 30_000,
-    retry: false
-  });
+  const counts = usePortalCardCounts(status, owner);
   if (status.rotation.queueCapacity !== 11) return null;
   return (
     <section
@@ -130,13 +107,13 @@ export function PortalSchedule({
         <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {upcoming.map((item) => {
             const { portal } = item;
-            const match = counts.data?.items.find(
-              (item) => item.portalId === portal.id
+            const summary = portalCountSummary(
+              counts,
+              portal.id,
+              owner,
+              deployment.chainId
             );
-            const count =
-              !counts.isError && match && !match.retired
-                ? match.count
-                : undefined;
+            const { count } = summary;
             const starts = new Date(Number(item.startsAt) * 1000);
             const ends = new Date(Number(item.endsAt) * 1000);
             return (
@@ -175,24 +152,8 @@ export function PortalSchedule({
                       </time>
                     </p>
                     {owner && !portal.retired && (
-                      <p
-                        className={cn(
-                          "mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold",
-                          count !== undefined && count > 0
-                            ? "bg-mint text-ink"
-                            : "bg-white/75 text-muted"
-                        )}
-                        aria-live="polite"
-                      >
-                        {counts.isError ||
-                        match?.retired ||
-                        deployment.chainId !== 8453
-                          ? "Count unavailable"
-                          : count === undefined
-                            ? "Checking cards…"
-                            : count === 0
-                              ? "No matching cards"
-                              : `${count.toLocaleString()} matching ${count === 1 ? "card" : "cards"}`}
+                      <p className="mt-2" aria-live="polite">
+                        <PortalMatchBadge {...summary} />
                       </p>
                     )}
                     {status.revealedAdmissions &&
@@ -215,61 +176,22 @@ export function PortalSchedule({
                       )}
                   </div>
                 </div>
-                {portal.retired ? (
+                {portal.retired && (
                   <p className="mt-3 text-sm font-semibold">
                     Redeemed · this window stays closed
                   </p>
-                ) : (
-                  <div className="mt-4 border-t border-white/75 pt-3">
-                    <p className="text-xs font-semibold text-muted">
-                      Entry requirements
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {[
-                        {
-                          label: portalColorNames[portal.gates.colorGate],
-                          image: `color-${portalColorNames[portal.gates.colorGate].toLowerCase()}`
-                        },
-                        {
-                          label: portalTypeNames[portal.gates.typeGate],
-                          image: `species-${portalTypeNames[portal.gates.typeGate].toLowerCase()}`
-                        },
-                        ...(portal.gates.diamondGate
-                          ? [{ label: "Diamond horn", image: "horn-diamond" }]
-                          : [])
-                      ].map((trait) => (
-                        <figure
-                          key={trait.image}
-                          className="min-w-0 flex-1 basis-16 rounded-xl bg-white/75 p-2 text-center"
-                        >
-                          <img
-                            src={`/images/adventure-traits/${trait.image}-v1.webp`}
-                            alt=""
-                            width={400}
-                            height={400}
-                            loading="lazy"
-                            decoding="async"
-                            className="mx-auto h-14 w-14 rounded-lg object-cover"
-                          />
-                          <figcaption className="mt-1 break-words text-xs font-semibold">
-                            {trait.label}
-                          </figcaption>
-                        </figure>
-                      ))}
-                    </div>
-                    <p className="mt-2 text-xs text-muted">
-                      {portal.gates.originalOnly
-                        ? "Original cards only"
-                        : `Sequence ${portalRange(portal.gates.sequenceStart, portal.gates.sequenceLength)}`}
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                      {portal.gates.glitterGate
-                        ? "Glitter required"
-                        : "Any finish"}
-                      {!portal.gates.diamondGate && " · Any horn"}
-                    </p>
-                  </div>
                 )}
+                <div className="mt-4 border-t border-white/75 pt-3">
+                  <p className="text-xs font-semibold text-muted">
+                    Entry requirements
+                  </p>
+                  <PortalRequirements gates={portal.gates} />
+                  <p className="mt-2 text-xs text-muted">
+                    {portal.gates.originalOnly
+                      ? "Original cards only"
+                      : `Sequence ${portalRange(portal.gates.sequenceStart, portal.gates.sequenceLength)}`}
+                  </p>
+                </div>
               </li>
             );
           })}
