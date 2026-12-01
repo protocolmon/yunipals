@@ -1,0 +1,47 @@
+# Grading gifts release
+
+Implementation is prepared for review. No production deployment is part of this change.
+
+## Behavior
+
+Anyone can create an immutable, funded Gift NFT with one supported TCG card, positive USDC and positive ETH. Gifts can be transferred unopened. Opening burns the gift, releases all three assets atomically and permanently records the card's first PROMO gift. Existing graded cards can be gifted; grading still permits only one completed grade per card.
+
+A secret link contains a locally generated private signing key in its URL fragment. The application removes the fragment from the address bar after reading it and never sends the key to its API or persists it. The onchain link stores only its public signer. Each activation or replacement lasts 365 days. Claim, withdrawal and replacement invalidate the prior version permanently. Expired gifts remain recoverable by the depositor. A claim signature binds the chain, escrow, gift, version, recipient, action and short deadline; a copied pending transaction cannot redirect the contents. Owner-authorized opening supports ERC-1271 wallets and uses a transfer nonce.
+
+Random grading uses the existing registry VRF with a dedicated card-bound coordinator. A draw lasts 24 hours, costs the quoted randomness fee, and can be replaced after revelation or expiry. It is invalidated by transfer, even if the card returns to the same owner. Excess funding is credited to the requester and withdrawable with `withdrawRefund(recipient)`. A retired selected portal requires a new draw. A draw never charges grading fees. Use round ID zero only for this route; all existing matching rounds retain their nonzero IDs and admission deadlines. The signed intake receipt, price, raw artwork, ownership, competition and single-grade checks remain mandatory.
+
+New successful matching admissions receive PORTAL MATCH and the deterministic `portal-match/fused-edge-v1` border. Random assignments do not earn it, including coincidental matches. Previously completed and already pending grades retain their original presentation. The border uses translucent edge layers to retain existing black/serum frame details. The named artwork and canonical slab both contain the static effect; the raw AI input and result hashes remain unchanged. PROMO is independent and can be added after grading through the card's canonical metadata/image endpoint.
+
+## Contracts and compatibility
+
+New immutable custody contracts: `GradingGifts`, `GiftLinkEscrow`, `CardPromoRegistry` and `PortalRandomAdmission`. Gift creation starts paused. Their one-time bindings must be checked before activation. They have no administrator asset-withdrawal function. Creation can be paused independently of redemption.
+
+Upgrade `YunipalMonsters` and `PortalGrading` in place. New fields consume reserved storage gaps; existing requests, nonces, reservations, fees, results, history and request-binding encoding are unchanged. Metadata routing and grading validation are stateless helpers deployed by implementation constructors to stay within EIP-170. Preserve both the original and the `pre-gifts` storage baselines.
+
+The portal ingestion ABI now includes `AdmissionRoute`. The frozen `portalSourceAbi.gifts-v1.ts` is an intentional new ingestion release; do not hot-swap it into an already registered source identity. The four existing portal emitters remain the same. New companion events have a separate confirmed `gift_v1` ledger and cursor, indexed by `gifts:worker`. This avoids changing the four-source portal projection into a mixed deployment registry. A reorg invalidates the gift cursor and replays its events before history is exposed again.
+
+## Preparing an upgrade
+
+1. Install pinned Solidity dependencies and build with `FOUNDRY_PROFILE=permit`. Run `scripts/portals/check-storage.py`, `check-release.py` and `export-abi.py --check`. Run the contract and application suites.
+2. From `apps/yunipals-indexer`, run `GIFTS_UPGRADE_RPC_URL=… pnpm exec tsx scripts/prepare-grading-gifts.ts spec.json unsigned.json`. This checks the expected implementation addresses, deployer nonce, chain and admin roles, then writes unsigned deployment, binding and separate activation transactions. It never signs or broadcasts. Keep the spec/output outside Git; metadata origins and operator addresses are deployment-specific.
+3. The spec requires `chainId`, `deployer`, `admin`, `cards`, `grading`, `expectedCardsImplementation`, `expectedGradingImplementation`, `nonce`, `kindId`, `cardMetadataBase` and `giftMetadataBase`. Use the API's `/v1/portals/cards/` and `/v1/portals/gifts/` paths for the metadata bases. Initial supported random kind is Rainbow (kind 1).
+4. Rehearse on a fork. Compare all existing proxy slots, input assets, pending request bindings and liabilities; complete a pre-upgrade pending request. Test the unsigned deployment nonce sequence and all one-time bindings. The manifest deliberately pauses admissions and keeps activation separate.
+5. Deploy the new API/worker/UI and portal ingestion release before activating creation. Run `pnpm gifts:migrate` with the schema owner. Grant the gift-indexing role SELECT/INSERT/UPDATE/DELETE on `gift_v1_event` and `gift_v1_cursor`, and grant the API SELECT only. Start `pnpm gifts:worker` with `GIFTS_START_BLOCK` at or before the first companion deployment and positive `PORTALS_CONFIRMATIONS` (default 12). Existing portal database and RPC settings are reused. Catch up and compare `/v1/portals/gifts/:id/history` to canonical receipts.
+6. Configure sponsorship explicitly: `GIFTS_RELAY_PRIVATE_KEY`, matching `GIFTS_RELAY_ADDRESS`, positive `GIFTS_RELAY_MAX_EXECUTION_FEE_WEI` and `GIFTS_RELAY_DAILY_LIMIT`. Use a dedicated funded wallet with no admin/grader/intake privileges. The API role needs SELECT/INSERT/UPDATE on the existing `portal_v5_transaction` journal when relay is enabled. Signing is serialized with a database lock; execution-fee and daily transaction-count ceilings bound spend. The execution cap excludes the chain's additional L1 data fee. No relay budget is deducted from gift contents.
+7. Verify new-wallet connection (the existing RainbowKit flow includes Base's passkey account), secret-link claiming with zero ETH, optional claim-only followed by sponsored opening, regifting, expiry and manual withdrawal. Then review and execute the separate activation calls. If admissions were paused before the upgrade, the manifest leaves them paused.
+
+No new email provider is required: users can send the copied link through email or any messenger. Email-restricted claims and platform-managed embedded-wallet provisioning are outside this first implementation.
+
+## Recovery
+
+Pause gift creation or grading admissions independently while investigating. Existing gifts remain redeemable. Never roll back the card implementation below PROMO support after PROMO provenance exists, or grading below random admission after those requests exist. Prefer a forward fix that preserves all appended fields and recorded request bindings. Do not clear the transaction journal; it is needed to reconcile a relay crash between signing and broadcast. Re-run a manifest only after reviewing the current nonce, deployed companions and proxy implementations.
+
+## Verification recorded for this change
+
+- Solidity: 300 passing tests, 9 pre-existing skips. This includes atomic gift rollback, recipient/action signature binding, link expiry and replacement, stale opening signatures, random admission without a natural match or active window, ownership changes, and the existing VRF callback gas-budget regression tests.
+- Backend: 158 portal tests plus 5 gift/ledger tests pass. The new ledger test uses an in-memory PostgreSQL implementation to verify confirmed receipts, idempotency and reorg replay.
+- Both application TypeScript checks and the frontend production build pass. The build retains its existing large-chunk warnings.
+- Browser fixtures verify sponsored claim/open, no claim on page view, secret removal from the address bar, no secret transmission, opened-state recovery, mobile layout, and existing grading/picker/history behavior.
+- Release ABI, storage-prefix/gap checks and EIP-170 checks pass. Runtime sizes: `PortalGrading` 24,345 bytes; `YunipalMonsters` 24,251 bytes.
+
+These are local tests and browser fixtures. Production transactions, live wallet-provider onboarding, and a production-state fork rehearsal have not been performed. The activation checkpoint above requires those environment-specific checks before launch.

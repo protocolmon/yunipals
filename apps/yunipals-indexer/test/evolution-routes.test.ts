@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { ContractFunctionRevertedError, encodeErrorResult } from "viem";
+import {
+  ContractFunctionRevertedError,
+  encodeErrorResult,
+  zeroAddress
+} from "viem";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,7 +159,22 @@ it("serves published artifacts and bound masks while intake is disabled, never u
         }),
         owner: async () => owner,
         input: async () => [image, 1n],
-        client: { readContract: async () => metadata.uri }
+        client: {
+          readContract: async ({ functionName }: { functionName: string }) => {
+            switch (functionName) {
+              case "evolutionController":
+                return owner;
+              case "metadataURI":
+                return metadata.uri;
+              case "promoRegistry":
+                return zeroAddress;
+              case "historyCount":
+                return 0n;
+              default:
+                throw new Error(`Unexpected contract read: ${functionName}`);
+            }
+          }
+        }
       }
     } as unknown as PortalRuntime;
     registerPortalRoutes(portalApp, {

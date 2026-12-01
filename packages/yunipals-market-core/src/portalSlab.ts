@@ -39,6 +39,7 @@ export interface PortalSlabInput {
   version?: string;
   previewLabel?: string;
   portalName?: string;
+  portalMatch?: boolean;
 }
 
 const xml = (value: string) =>
@@ -172,6 +173,7 @@ export function renderPortalSlab(input: PortalSlabInput): string {
   <rect x="61" y="371" width="598" height="894" rx="17" fill="none" stroke="#fff" stroke-opacity=".28"/>
   <path d="M48 420v-35q0-27 27-27h220" fill="none" stroke="#fff" stroke-width="2" opacity=".56"/>
   <path d="M61 101v218M660 71v159" stroke="url(#${id}-shine)" stroke-width="4" stroke-linecap="round"/>
+  ${input.portalMatch ? '<text x="360" y="1284" text-anchor="middle" font-family="DejaVu Sans" font-size="14" font-weight="700" fill="#6337a9">✦ PORTAL MATCH ✦</text>' : ""}
   <g transform="translate(360 1307)"><circle r="15" fill="url(#${id}-rainbow)" stroke="#fff" stroke-width="1.5"/><path d="M0-10L8 0 0 10-8 0Z" fill="#fff" fill-opacity=".75"/><path d="M0-8V8M-6 0H6" stroke="${theme.accent}" stroke-width="1.1"/></g>
   <g font-family="Trebuchet MS,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="#5f5875"><text x="78" y="1310">YUNIPALS GRADED</text><text x="642" y="1310" text-anchor="end">${xml(portalName.toUpperCase().slice(0, 22))}</text></g>
   </svg>`;
@@ -195,5 +197,32 @@ export function renderNamedPortalArtwork(imageURI: string, cardName: string) {
     <rect x="67" y="1320" width="890" height="142" rx="68" fill="url(#name-foil)" stroke="#7525af" stroke-width="5"/>
     <rect x="76" y="1329" width="872" height="124" rx="60" fill="url(#name-paper)" stroke="#fff" stroke-width="3"/>
     <text x="512" y="${1391 + fontSize * 0.35}" text-anchor="middle" font-family="DejaVu Sans" font-weight="700" font-size="${fontSize}" fill="#7222ad">${xml(cardName.toUpperCase())}</text>
+  </svg>`;
+}
+
+/** Thin translucent edge layers preserve the source frame, including black and serum finishes.
+ * This deterministic mask never paints the character or the name panel. */
+export const portalMatchBorderRecipe = "portal-match/fused-edge-v1";
+export function renderPortalMatchArtwork(imageURI: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
+    <defs><linearGradient id="match-foil" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b9efff"/><stop offset=".18" stop-color="#d88cff"/><stop offset=".38" stop-color="#ffe4a3"/>
+      <stop offset=".55" stop-color="#78ead1"/><stop offset=".75" stop-color="#d889ff"/><stop offset="1" stop-color="#b9efff"/>
+    </linearGradient></defs>
+    <image href="${xml(rasterURI(imageURI))}" width="1024" height="1536" preserveAspectRatio="xMidYMid meet"/>
+    <rect x="18" y="18" width="988" height="1500" rx="54" fill="none" stroke="url(#match-foil)" stroke-width="18" opacity=".55"/>
+    <rect x="33" y="33" width="958" height="1470" rx="44" fill="none" stroke="url(#match-foil)" stroke-width="5" opacity=".9"/>
+    <path d="M42 110L42 64Q42 42 64 42H110M914 1494H960Q982 1494 982 1472V1426" fill="none" stroke="#fff" stroke-width="4" opacity=".75"/>
+  </svg>`;
+}
+
+/** PROMO is independent provenance, and can be added after a card has been graded. */
+export function renderPromoArtwork(imageURI: string, slab: boolean) {
+  const width = slab ? 720 : 1024,
+    height = slab ? 1360 : 1536;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <image href="${xml(rasterURI(imageURI))}" width="${width}" height="${height}"/>
+    <rect x="${slab ? 285 : 398}" y="${slab ? 337 : 54}" width="${slab ? 150 : 228}" height="${slab ? 28 : 52}" rx="14" fill="#54208b" stroke="#e9caff" stroke-width="2"/>
+    <text x="${width / 2}" y="${slab ? 357 : 90}" text-anchor="middle" font-family="DejaVu Sans" font-weight="700" font-size="${slab ? 18 : 32}" fill="#fff">PROMO</text>
   </svg>`;
 }

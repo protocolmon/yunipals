@@ -1,21 +1,70 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-import {YunipalMonsters} from "./YunipalMonsters.sol";
+import {YunipalMonsters, IEvolvedCardMetadata} from "./YunipalMonsters.sol";
 import {PortalRegistry} from "./PortalRegistry.sol";
 import {PortalGates} from "./PortalGates.sol";
 import {PackRegistry} from "./PackRegistry.sol";
 
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 interface IPortalIntakeRoles {
     function hasRole(bytes32 role, address account) external view returns (bool);
 }
 
+interface IGradingArtwork {
+    function cards() external view returns (YunipalMonsters);
+    function packTypeId() external view returns (uint256);
+    function historyCount(uint256 tokenId) external view returns (uint256);
+    function historyAt(uint256 tokenId, uint256 index) external view returns (uint256);
+    function artVersion(uint256 tokenId) external view returns (uint64);
+    function getResult(uint256 id) external view returns (PortalGradingValidator.Result memory);
+    function baseArt(uint32 variant) external view returns (PortalGradingValidator.Asset memory);
+}
+
 /// @notice Stateless intake/result validation deployed with each grading implementation. No funds or upgrade authority.
 contract PortalGradingValidator {
+    function metadataURI(string calldata base, uint64 version, uint256 tokenId) external pure returns (string memory) {
+        return version == 0 ? "" : string.concat(base, Strings.toString(tokenId), ".json");
+    }
+
+    function validCard(YunipalMonsters cards, uint256 packTypeId, uint256 tokenId) external view returns (bool) {
+        try cards.ownerOf(tokenId) returns (address) {} catch { return false; }
+        (uint256[4] memory sources, uint8 count) = cards.sourceCards(tokenId);
+        if (count == 0) return false;
+        for (uint8 i; i < count; ++i) {
+            (uint256 packId,,,,) = cards.provenance(sources[i]);
+            (,, bool known) = cards.cardFacts(sources[i]);
+            if (!known || !cards.registry().compatiblePack(packId, packTypeId)) return false;
+        }
+        return true;
+    }
+
+    function inputArtwork(address grading, uint256 tokenId) external view returns (bytes memory) {
+        IGradingArtwork source = IGradingArtwork(grading);
+        YunipalMonsters cards = source.cards();
+        Asset memory asset;
+        uint64 version;
+        uint256 count = source.historyCount(tokenId);
+        if (count != 0) {
+            version = source.artVersion(tokenId);
+            asset = source.getResult(source.historyAt(tokenId, count - 1)).artwork;
+        } else {
+            address evolution = cards.evolutionController();
+            if (evolution != address(0)) {
+                (asset.uri, asset.hash, version) = IEvolvedCardMetadata(evolution).artwork(tokenId);
+                if (asset.hash != bytes32(0)) return abi.encode(asset, version);
+            }
+            (uint256 packId,, uint32 variant,,) = cards.provenance(tokenId);
+            require(cards.registry().compatiblePack(packId, source.packTypeId()), "unsupported card");
+            asset = source.baseArt(variant);
+        }
+        require(asset.hash != bytes32(0), "input artwork unavailable");
+        return abi.encode(asset, version);
+    }
     function matchingSource(YunipalMonsters cards, PortalRegistry registry, uint256 packTypeId,
-        uint256 portalId, uint256 tokenId) external view returns (uint256 witness) {
+        uint256 portalId, uint256 tokenId) public view returns (uint256 witness) {
         if (!registry.collection().exists(portalId)) return 0;
         try cards.ownerOf(tokenId) returns (address) {} catch { return 0; }
         (uint256[4] memory sources, uint8 count) = cards.sourceCards(tokenId);
@@ -30,6 +79,13 @@ contract PortalGradingValidator {
             if (!(gate.originalOnly ? original : PortalGates.sequenceMatches(gate, sequence))) continue;
             if (witness == 0 || sources[i] < witness) witness = sources[i];
         }
+    }
+
+    function validateWindow(YunipalMonsters cards, PortalRegistry registry, uint256 packTypeId,
+        uint256 tokenId, uint256 portalId, uint64 roundId) external view {
+        (PortalRegistry.Round memory current, bool accepting) = registry.admissionRound(roundId);
+        require(accepting && current.portalId == portalId && current.id == roundId, "portal window closed or changed");
+        require(matchingSource(cards, registry, packTypeId, portalId, tokenId) != 0, "card does not match gates");
     }
 
     struct Receipt {

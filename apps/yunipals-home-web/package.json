@@ -57,7 +57,8 @@
     "test:artwork:ui": "node scripts/test-card-artwork-ui.mjs",
     "test:social": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/social/*.test.ts server/social/*.test.ts",
     "serve": "node scripts/social/serve.mjs",
-    "test:social:ui": "node scripts/social/test-ui.mjs"
+    "test:social:ui": "node scripts/social/test-ui.mjs",
+    "test:gifts:ui": "node scripts/test-grading-gifts-ui.mjs"
   },
   "dependencies": {
     "@protopals/yunipals-market-core": "workspace:*",

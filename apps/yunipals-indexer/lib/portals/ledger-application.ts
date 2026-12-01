@@ -26,6 +26,8 @@ export function portalStateKey(
 ): [string, string] | null {
   const a = event.args;
   switch (event.type) {
+    case "AdmissionRoute":
+      return ["admission_route", a.requestId];
     case "KindConfigured":
       return ["kind", a.kindId];
     case "PaymentPolicySet":

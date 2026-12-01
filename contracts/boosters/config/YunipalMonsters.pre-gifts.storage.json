@@ -1,0 +1,415 @@
+[
+  {
+    "label": "registry",
+    "slot": "0",
+    "offset": 0,
+    "type": {
+      "encoding": "inplace",
+      "label": "contract PackRegistry",
+      "numberOfBytes": "20"
+    }
+  },
+  {
+    "label": "nextTokenId",
+    "slot": "1",
+    "offset": 0,
+    "type": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    }
+  },
+  {
+    "label": "reservedType",
+    "slot": "2",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => uint256)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      }
+    }
+  },
+  {
+    "label": "provenance",
+    "slot": "3",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => struct YunipalMonsters.Provenance)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "struct YunipalMonsters.Provenance",
+        "numberOfBytes": "160",
+        "members": [
+          {
+            "label": "packTypeId",
+            "slot": "0",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint256",
+              "numberOfBytes": "32"
+            }
+          },
+          {
+            "label": "originalTokenId",
+            "slot": "1",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint256",
+              "numberOfBytes": "32"
+            }
+          },
+          {
+            "label": "variantId",
+            "slot": "2",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint32",
+              "numberOfBytes": "4"
+            }
+          },
+          {
+            "label": "traits",
+            "slot": "3",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "struct PackRegistry.Traits",
+              "numberOfBytes": "32",
+              "members": [
+                {
+                  "label": "monsterType",
+                  "slot": "0",
+                  "offset": 0,
+                  "type": {
+                    "encoding": "inplace",
+                    "label": "uint32",
+                    "numberOfBytes": "4"
+                  }
+                },
+                {
+                  "label": "color",
+                  "slot": "0",
+                  "offset": 4,
+                  "type": {
+                    "encoding": "inplace",
+                    "label": "uint32",
+                    "numberOfBytes": "4"
+                  }
+                },
+                {
+                  "label": "horn",
+                  "slot": "0",
+                  "offset": 8,
+                  "type": {
+                    "encoding": "inplace",
+                    "label": "uint32",
+                    "numberOfBytes": "4"
+                  }
+                },
+                {
+                  "label": "glitter",
+                  "slot": "0",
+                  "offset": 12,
+                  "type": {
+                    "encoding": "inplace",
+                    "label": "uint32",
+                    "numberOfBytes": "4"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "label": "isOriginal",
+            "slot": "4",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "bool",
+              "numberOfBytes": "1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "label": "tokenMetadataBaseURI",
+    "slot": "4",
+    "offset": 0,
+    "type": {
+      "encoding": "bytes",
+      "label": "string",
+      "numberOfBytes": "32"
+    }
+  },
+  {
+    "label": "cardFacts",
+    "slot": "5",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => struct YunipalMonsters.CardFacts)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "struct YunipalMonsters.CardFacts",
+        "numberOfBytes": "32",
+        "members": [
+          {
+            "label": "sequence",
+            "slot": "0",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint32",
+              "numberOfBytes": "4"
+            }
+          },
+          {
+            "label": "mintedAt",
+            "slot": "0",
+            "offset": 4,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint64",
+              "numberOfBytes": "8"
+            }
+          },
+          {
+            "label": "initialized",
+            "slot": "0",
+            "offset": 12,
+            "type": {
+              "encoding": "inplace",
+              "label": "bool",
+              "numberOfBytes": "1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "label": "cardFactsImportClosed",
+    "slot": "6",
+    "offset": 0,
+    "type": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    }
+  },
+  {
+    "label": "gradingRegistry",
+    "slot": "6",
+    "offset": 1,
+    "type": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  },
+  {
+    "label": "_recordedSequences",
+    "slot": "7",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => mapping(uint32 => uint256))",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "mapping",
+        "key": {
+          "encoding": "inplace",
+          "label": "uint32",
+          "numberOfBytes": "4"
+        },
+        "label": "mapping(uint32 => uint256)",
+        "numberOfBytes": "32",
+        "value": {
+          "encoding": "inplace",
+          "label": "uint256",
+          "numberOfBytes": "32"
+        }
+      }
+    }
+  },
+  {
+    "label": "evolutionController",
+    "slot": "8",
+    "offset": 0,
+    "type": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  },
+  {
+    "label": "adventureController",
+    "slot": "9",
+    "offset": 0,
+    "type": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  },
+  {
+    "label": "cardReservation",
+    "slot": "10",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => address)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "address",
+        "numberOfBytes": "20"
+      }
+    }
+  },
+  {
+    "label": "transferLocked",
+    "slot": "11",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => bool)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "bool",
+        "numberOfBytes": "1"
+      }
+    }
+  },
+  {
+    "label": "_fusions",
+    "slot": "12",
+    "offset": 0,
+    "type": {
+      "encoding": "mapping",
+      "key": {
+        "encoding": "inplace",
+        "label": "uint256",
+        "numberOfBytes": "32"
+      },
+      "label": "mapping(uint256 => struct YunipalMonsters.Fusion)",
+      "numberOfBytes": "32",
+      "value": {
+        "encoding": "inplace",
+        "label": "struct YunipalMonsters.Fusion",
+        "numberOfBytes": "224",
+        "members": [
+          {
+            "label": "parentA",
+            "slot": "0",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint256",
+              "numberOfBytes": "32"
+            }
+          },
+          {
+            "label": "parentB",
+            "slot": "1",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint256",
+              "numberOfBytes": "32"
+            }
+          },
+          {
+            "label": "sources",
+            "slot": "2",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint256[4]",
+              "numberOfBytes": "128",
+              "base": {
+                "encoding": "inplace",
+                "label": "uint256",
+                "numberOfBytes": "32"
+              }
+            }
+          },
+          {
+            "label": "sequenceSum",
+            "slot": "6",
+            "offset": 0,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint16",
+              "numberOfBytes": "2"
+            }
+          },
+          {
+            "label": "sourceCount",
+            "slot": "6",
+            "offset": 2,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint8",
+              "numberOfBytes": "1"
+            }
+          },
+          {
+            "label": "level",
+            "slot": "6",
+            "offset": 3,
+            "type": {
+              "encoding": "inplace",
+              "label": "uint8",
+              "numberOfBytes": "1"
+            }
+          }
+        ]
+      }
+    }
+  }
+]

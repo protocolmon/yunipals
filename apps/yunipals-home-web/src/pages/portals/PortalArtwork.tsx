@@ -33,7 +33,8 @@ export function PortalHero() {
             </a>
           </div>
           <p className="mt-8 text-sm text-white/65">
-            Choose a matching portal and enter your spell before it closes.
+            Draw a random portal, or find a matching portal to earn a special
+            holo border.
           </p>
         </div>
         <div className="relative min-h-80 lg:min-h-full">

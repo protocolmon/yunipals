@@ -206,6 +206,8 @@ const quote = core.extend({
 });
 const grade = z.number().int().min(1).max(100);
 const history = z.object({
+  promo: z.object({ giftId: uint, openedAt: uint }).optional(),
+  promoImage: z.string().optional(),
   tokenId: uint,
   historyCount: uint,
   pending: uint,
@@ -214,6 +216,7 @@ const history = z.object({
   history: z.array(
     z.object({
       id: uint,
+      portalMatch: z.boolean().optional(),
       request: z
         .object({
           submitter: address,

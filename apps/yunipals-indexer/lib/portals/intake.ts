@@ -66,10 +66,6 @@ export class PortalIntakeSigner {
       roundId?: bigint;
     }
   ) {
-    if (input.artVersion !== 0n)
-      throw new PortalUserError(
-        "This card has already been graded. Each card can be graded only once."
-      );
     // Re-read the committed row. Never acknowledge an in-memory or failed upload.
     const spell = await store.spell(input.commitment);
     if (
@@ -93,6 +89,7 @@ export class PortalIntakeSigner {
         "The private spell could not be verified in storage. Please upload it again.",
         503
       );
+    // Artwork revisions include serum/fusion work; grade history is checked in quote.
     const quote = await chain.quote(
       input.tokenId,
       input.submitter,

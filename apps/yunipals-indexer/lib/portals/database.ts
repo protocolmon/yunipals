@@ -147,3 +147,29 @@ export async function grantPortalPrivateRoles(
     `GRANT SELECT,INSERT,UPDATE ON ${qualified(signing)} TO ${portalSqlIdentifier(roles.worker)}`
   );
 }
+
+/** Optional companion roles; call after gifts:migrate. Relay journal writes require explicit opt-in. */
+export async function grantGiftRoles(
+  db: Pick<Pool, "query">,
+  schema: string,
+  roles: { api: string; ledger: string },
+  sponsored: boolean
+) {
+  if (roles.api === roles.ledger)
+    throw new Error("Separate gift API and indexing roles required.");
+  const tables = ["gift_v1_event", "gift_v1_cursor"]
+    .map(
+      (name) => `${portalSqlIdentifier(schema)}.${portalSqlIdentifier(name)}`
+    )
+    .join(",");
+  await db.query(
+    `GRANT SELECT ON ${tables} TO ${portalSqlIdentifier(roles.api)}`
+  );
+  await db.query(
+    `GRANT SELECT,INSERT,UPDATE,DELETE ON ${tables} TO ${portalSqlIdentifier(roles.ledger)}`
+  );
+  if (sponsored)
+    await db.query(
+      `GRANT SELECT,INSERT,UPDATE ON ${portalSqlIdentifier(schema)}.portal_v5_transaction TO ${portalSqlIdentifier(roles.api)}`
+    );
+}

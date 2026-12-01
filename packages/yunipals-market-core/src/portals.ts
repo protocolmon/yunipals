@@ -185,6 +185,7 @@ export type PortalAIContext = {
   baseColor: (typeof portalColorNames)[number];
   evolution?: {
     witnessTokenId?: string;
+    matched?: boolean;
     sources: import("./serums.js").EvolutionSource[];
     history: {
       tokenId: string;

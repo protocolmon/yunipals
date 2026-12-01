@@ -143,9 +143,11 @@ describe("private spell intake receipts", () => {
   });
   it("never signs a regrading admission even with an otherwise valid stored spell", async () => {
     const f = fixture();
-    f.request.artVersion = 1n as 0n;
+    f.chain.quote.mockRejectedValueOnce(
+      new Error("Each card can be graded only once.")
+    );
     await expect(f.issue()).rejects.toThrow("only once");
-    expect(f.chain.quote).not.toHaveBeenCalled();
+    expect(f.chain.quote).toHaveBeenCalled();
     expect(f.readContract).not.toHaveBeenCalled();
   });
   it("never acknowledges missing or corrupted private input", async () => {

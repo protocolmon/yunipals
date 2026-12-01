@@ -43,6 +43,10 @@ for name in ["PackRegistry", "YunipalMonsters", "BoosterPacks", "YunipalEvolutio
     if artwork.exists():
         frozen = json.loads(artwork.read_text())
         assert fields[:len(frozen)] == frozen, f"Incompatible artwork-revision storage change in {name}"
+    gifts = root / "contracts/boosters/config" / f"{name}.pre-gifts.storage.json"
+    if gifts.exists():
+        frozen = json.loads(gifts.read_text())
+        assert fields[:len(frozen)] == frozen, f"Incompatible pre-gifts storage change in {name}"
     gap_ends = {"YunipalMonsters": 50, "PortalCollection": 55, "PortalRegistry": 55, "PortalGrading": 48, "PortalGradingCompetition": 50}
     if name in gap_ends:
         gap = next(item for item in layout["storage"] if item["label"] == "__gap")

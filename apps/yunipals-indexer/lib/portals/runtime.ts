@@ -1,4 +1,5 @@
 import pg from "pg";
+import { configuredGiftRelay } from "./gifts.js";
 import { connectPortalChain } from "./chain.js";
 import { PortalAssets } from "./assets.js";
 import { PortalLedgerStore } from "./ledger-store.js";
@@ -78,6 +79,7 @@ export async function createPortalRuntime(
     assets,
     ledger,
     intake,
+    giftRelay: configuredGiftRelay(env, chain, db),
     db,
     close: async () => {
       await Promise.all([db.end(), readPool?.end()]);
@@ -86,5 +88,8 @@ export async function createPortalRuntime(
 }
 export type PortalRuntime = Omit<
   Awaited<ReturnType<typeof createPortalRuntime>>,
-  "db" | "intake"
-> & { intake?: ReturnType<typeof configuredPortalIntake> };
+  "db" | "intake" | "giftRelay"
+> & {
+  intake?: ReturnType<typeof configuredPortalIntake>;
+  giftRelay?: ReturnType<typeof configuredGiftRelay>;
+};

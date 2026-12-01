@@ -9,6 +9,7 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {IERC4906} from "@openzeppelin/contracts/interfaces/IERC4906.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 import {BoosterAdmin} from "./BoosterAdmin.sol";
+import {YunipalCardMetadata} from "./YunipalCardMetadata.sol";
 import {PackRegistry} from "./PackRegistry.sol";
 
 interface IOriginalBurn {
@@ -78,7 +79,11 @@ contract YunipalMonsters is IERC4906, ERC721Upgradeable, BoosterAdmin {
     mapping(uint256 => address) public cardReservation;
     mapping(uint256 => bool) public transferLocked;
     mapping(uint256 => Fusion) private _fusions;
-    uint256[37] private __gap;
+    address public promoRegistry;
+    YunipalCardMetadata private immutable _metadata = new YunipalCardMetadata();
+    mapping(uint256 => uint256) public ownershipNonce;
+    uint256[35] private __gap;
+    event PromoRegistryBound(address indexed registry);
 
     event MonsterMinted(
         uint256 indexed tokenId,
@@ -173,21 +178,20 @@ contract YunipalMonsters is IERC4906, ERC721Upgradeable, BoosterAdmin {
 
     function tokenURI(uint256 tokenId) public view override returns (string memory) {
         _requireOwned(tokenId);
-        if (gradingRegistry != address(0)) {
-            string memory graded = IGradedCardMetadata(gradingRegistry).metadataURI(tokenId);
-            if (bytes(graded).length != 0) return graded;
-        }
-        if (evolutionController != address(0)) {
-            string memory evolved = IEvolvedCardMetadata(evolutionController).metadataURI(tokenId);
-            if (bytes(evolved).length != 0) return evolved;
-        }
-        require(_fusions[tokenId].level == 0, "fusion metadata unavailable");
-        if (bytes(tokenMetadataBaseURI).length != 0) {
-            return string.concat(tokenMetadataBaseURI, Strings.toString(tokenId), ".json");
-        }
-        Provenance storage p = provenance[tokenId];
-        PackRegistry.Pack memory pack = registry.getPack(p.packTypeId);
-        return string.concat(pack.rules.metadataBaseURI, Strings.toString(p.variantId), ".json");
+        return _metadata.tokenURI(this, tokenId);
+    }
+
+    function bindPromoRegistry(address promo) external onlyRole(CONFIG_ROLE) {
+        require(promoRegistry == address(0) && promo.code.length != 0
+            && IEvolvedCardMetadata(promo).cards() == address(this), "invalid promo registry");
+        promoRegistry = promo;
+        emit PromoRegistryBound(promo);
+    }
+
+    function notifyPromoUpdate(uint256 tokenId) external {
+        require(msg.sender == promoRegistry, "promo registry only");
+        _requireOwned(tokenId);
+        emit MetadataUpdate(tokenId);
     }
 
     /// @notice Called atomically by the mint engine with its pre-batch cumulative count.
@@ -389,6 +393,9 @@ contract YunipalMonsters is IERC4906, ERC721Upgradeable, BoosterAdmin {
         // Any reservation failure reverts the entire update, including its Transfer log.
         from = super._update(to, tokenId, auth);
         if (from != address(0)) {
+            // Mint callbacks have a fixed VRF gas budget. Initial ownership uses
+            // nonce zero; only subsequent ownership changes invalidate draws.
+            ++ownershipNonce[tokenId];
             require(!transferLocked[tokenId] && (to != address(0) || cardReservation[tokenId] == address(0)),
                 "card reserved");
             require(evolutionController == address(0) || gradingRegistry == address(0)

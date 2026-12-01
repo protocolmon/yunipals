@@ -1,5 +1,8 @@
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
-import { injectedWallet } from "@rainbow-me/rainbowkit/wallets";
+import {
+  injectedWallet,
+  base as baseWallet
+} from "@rainbow-me/rainbowkit/wallets";
 import { fallback } from "viem";
 import { createConfig, http } from "wagmi";
 import { base, bsc, mainnet, polygon } from "wagmi/chains";
@@ -52,5 +55,10 @@ export const walletConfig = environment.fixtures
       projectId: environment.walletConnectProjectId,
       wallets: environment.walletConnectProjectId
         ? undefined
-        : [{ groupName: "Browser wallets", wallets: [injectedWallet] }]
+        : [
+            {
+              groupName: "Browser wallets",
+              wallets: [baseWallet, injectedWallet]
+            }
+          ]
     });

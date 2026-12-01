@@ -38,6 +38,11 @@ const AdventurePage = lazy(() =>
   }))
 );
 
+const GradingGiftPage = lazy(() =>
+  import("@/pages/portals/GradingGiftPage").then((module) => ({
+    default: module.GradingGiftPage
+  }))
+);
 const PortalPage = lazy(() =>
   import("@/pages/portals/PortalPage").then((module) => ({
     default: module.PortalPage
@@ -518,6 +523,8 @@ function AppContent() {
           <Route path="/proposals/:slug" element={<ProposalPage />} />
           <Route path="/brandkit" element={<BrandkitPage />} />
           <Route path="/portals/*" element={<GradingRedirect />} />
+          <Route path="/grading/gifts" element={<GradingGiftPage />} />
+          <Route path="/grading/gifts/:giftId" element={<GradingGiftPage />} />
           <Route path="/grading" element={<PortalPage />} />
           <Route path="/grading/mine" element={<PortalOwnerPage />} />
           <Route

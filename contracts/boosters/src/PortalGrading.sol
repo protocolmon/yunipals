@@ -15,6 +15,7 @@ import {PortalCollection} from "./PortalCollection.sol";
 import {PortalRegistry} from "./PortalRegistry.sol";
 import {PortalGates} from "./PortalGates.sol";
 import {PortalGradingCompetition} from "./PortalGradingCompetition.sol";
+import {PortalRandomAdmission} from "./PortalRandomAdmission.sol";
 import {PortalGradingValidator} from "./PortalGradingValidator.sol";
 
 contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
@@ -117,7 +118,26 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
     uint256 public totalPortalLiability;
     PortalGradingCompetition public competition;
     mapping(uint256 => bytes32) public competitionCommitments;
-    uint256[25] private __gap;
+    PortalRandomAdmission public randomAdmission;
+    mapping(uint256 => bool) public portalMatch;
+    mapping(uint256 => uint256) public randomSelection;
+    uint256[22] private __gap;
+    error InvalidRandomAdmission();
+    event RandomAdmissionConfigured(address indexed coordinator);
+    event AdmissionRoute(uint256 indexed requestId, bool portalMatch, uint256 selectionId);
+
+    function admissionModeVersion() external pure returns (uint256) { return 1; }
+
+    function configureRandomAdmission(PortalRandomAdmission coordinator) external onlyRole(CONFIG_ROLE) {
+        require(address(randomAdmission) == address(0) && address(coordinator).code.length != 0
+            && address(coordinator.grading()) == address(this), InvalidRandomAdmission());
+        randomAdmission = coordinator;
+        emit RandomAdmissionConfigured(address(coordinator));
+    }
+
+    function validCard(uint256 tokenId) public view returns (bool) {
+        return _validator.validCard(cards, packTypeId, tokenId);
+    }
 
     event PaymentPolicySet(
         uint256 indexed kindId,
@@ -327,21 +347,7 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
     }
 
     function inputArtwork(uint256 tokenId) public view returns (Asset memory asset, uint64 version) {
-        if (hasCompletedGrade(tokenId)) {
-            version = artVersion[tokenId];
-            uint256[] storage history = _history[tokenId];
-            asset = _results[history[history.length - 1]].artwork;
-        } else {
-            address evolution = cards.evolutionController();
-            if (evolution != address(0)) {
-                (asset.uri, asset.hash, version) = IEvolvedCardMetadata(evolution).artwork(tokenId);
-                if (asset.hash != bytes32(0)) return (asset, version);
-            }
-            (uint256 packId,, uint32 variant,,) = cards.provenance(tokenId);
-            require(cards.registry().compatiblePack(packId, packTypeId), "unsupported card");
-            asset = _baseArt[variant];
-        }
-        require(asset.hash != bytes32(0), "input artwork unavailable");
+        return abi.decode(_validator.inputArtwork(address(this), tokenId), (Asset, uint64));
     }
 
     function spellCommitment(
@@ -431,16 +437,17 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
             address(competition) == address(0) ? bytes32(0) : competition.admissionHash(), receipt);
         require(!admissionsPaused, "admission paused");
         require(registry.collection().claimController() == address(this), "claim controller unbound");
-        (PortalRegistry.Round memory current, bool accepting) = registry.admissionRound(admission.roundId);
-        require(
-            accepting && current.portalId == admission.portalId && current.id == admission.roundId,
-            "portal window closed or changed"
-        );
+        uint256 selectionId;
+        if (admission.roundId == 0) {
+            require(address(randomAdmission) != address(0) && validCard(admission.tokenId), InvalidRandomAdmission());
+            selectionId = randomAdmission.consume(submitter, admission.tokenId, admission.portalId);
+        } else {
+            _validator.validateWindow(cards, registry, packTypeId, admission.tokenId, admission.portalId, admission.roundId);
+        }
         require(cards.ownerOf(admission.tokenId) == submitter, "card owner only");
         require(pendingRequest[admission.tokenId] == 0, "card has pending job");
         require(!hasCompletedGrade(admission.tokenId), "card already graded");
         if (cards.evolutionController() != address(0)) cards.reserveCard(admission.tokenId, true);
-        require(matches(admission.portalId, admission.tokenId), "card does not match gates");
         require(admission.rubricId == activeRubric && _rubrics[activeRubric].configured, "rubric changed");
         require(
             admission.spellCommitment != bytes32(0) && admission.nonce == nonces[submitter],
@@ -464,7 +471,10 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
         request.portalId = admission.portalId;
         request.kindId = kindId;
         request.submitter = submitter;
-        request.roundId = current.id;
+        request.roundId = admission.roundId;
+        portalMatch[id] = admission.roundId != 0;
+        randomSelection[id] = selectionId;
+        emit AdmissionRoute(id, admission.roundId != 0, selectionId);
         request.acceptedAt = uint64(block.timestamp);
         request.acceptedBlock = uint64(block.number);
         request.artVersion = version;
@@ -501,7 +511,7 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
             admission.tokenId,
             admission.portalId,
             submitter,
-            current.id,
+            admission.roundId,
             version,
             admission.spellCommitment,
             activeRubric
@@ -553,8 +563,7 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
     }
 
     function metadataURI(uint256 tokenId) external view returns (string memory) {
-        return
-            artVersion[tokenId] == 0 ? "" : string.concat(metadataBaseURI, Strings.toString(tokenId), ".json");
+        return _validator.metadataURI(metadataBaseURI, artVersion[tokenId], tokenId);
     }
 
     function _validateAsset(Asset memory asset) private view {

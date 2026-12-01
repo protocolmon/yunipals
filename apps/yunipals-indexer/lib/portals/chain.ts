@@ -26,7 +26,8 @@ import {
   portalCollectionAbi,
   portalRegistryAbi,
   portalGradingAbi,
-  portalCompetitionAbi
+  portalCompetitionAbi,
+  portalRandomAdmissionAbi
 } from "@protopals/yunipals-market-core/portalAbi";
 import { z } from "zod";
 import {
@@ -247,7 +248,55 @@ export class PortalChain {
     };
   }
 
-  async active(roundId?: bigint) {
+  async matched(id: bigint, blockNumber?: bigint) {
+    try {
+      return await this.client.readContract({
+        address: this.deployment.grading,
+        abi: portalGradingAbi,
+        functionName: "portalMatch",
+        args: [id],
+        blockNumber
+      });
+    } catch (error) {
+      const cause =
+        error instanceof BaseError
+          ? error.walk(
+              (c) =>
+                c instanceof ContractFunctionZeroDataError ||
+                c instanceof ContractFunctionRevertedError
+            )
+          : null;
+      if (
+        cause instanceof ContractFunctionZeroDataError ||
+        (cause instanceof ContractFunctionRevertedError &&
+          !cause.data?.errorName)
+      )
+        return false;
+      throw error;
+    }
+  }
+  async randomAssignment(owner: Address, tokenId: bigint) {
+    const coordinator = await this.client.readContract({
+      address: this.deployment.grading,
+      abi: portalGradingAbi,
+      functionName: "randomAdmission"
+    });
+    if (coordinator === zeroAddress)
+      throw new PortalUserError("Random grading is being prepared.", 503);
+    const [id, portalId, expiresAt, ready, usable] =
+      await this.client.readContract({
+        address: coordinator,
+        abi: portalRandomAdmissionAbi,
+        functionName: "assignment",
+        args: [owner, tokenId]
+      });
+    return { coordinator, id, portalId, expiresAt, ready, usable };
+  }
+
+  async active(
+    roundId?: bigint,
+    assignment?: { portalId: bigint; expiresAt: bigint }
+  ) {
     const block = await this.client.getBlock();
     const at = { blockNumber: block.number };
     const { registry, grading, collection, usdc } = this.deployment;
@@ -328,6 +377,15 @@ export class PortalChain {
       })
     ]);
     let [round, accepting] = state;
+    if (assignment) {
+      round = {
+        id: 0n,
+        portalId: assignment.portalId,
+        startsAt: 0n,
+        endsAt: assignment.expiresAt
+      };
+      accepting = assignment.expiresAt > block.timestamp;
+    }
     const revealedAdmissions = await this.client
       .readContract({
         address: grading,
@@ -350,7 +408,7 @@ export class PortalChain {
         }
         throw error;
       });
-    if (roundId !== undefined && roundId !== round.id) {
+    if (!assignment && roundId !== undefined && roundId !== round.id) {
       if (!revealedAdmissions)
         throw new PortalUserError(
           "Early portal submissions are not available yet."
@@ -511,7 +569,7 @@ export class PortalChain {
       ? "unconfigured"
       : live === 0n
         ? "empty"
-        : round.id === 0n
+        : !assignment && round.id === 0n
           ? "not_started"
           : portal?.retired
             ? "retired"
@@ -599,7 +657,18 @@ export class PortalChain {
   }
 
   async quote(tokenId: bigint, submitter: Address, roundId?: bigint) {
-    const active = await this.active(roundId);
+    const random = roundId === 0n;
+    const assignment = random
+      ? await this.randomAssignment(submitter, tokenId)
+      : undefined;
+    if (assignment && !assignment.usable)
+      throw new PortalUserError(
+        "Draw a portal for this card and wait for its reveal.",
+        409
+      );
+    const active = assignment
+      ? await this.active(undefined, assignment)
+      : await this.active(roundId);
     if (active.competition && !active.competition.accepting)
       throw new PortalUserError(
         "The current challenge is full. Entries reopen after its grades and the next theme are ready."
@@ -611,13 +680,21 @@ export class PortalChain {
     const [owner, eligible, input, nonce, pending, completedGrades] =
       await Promise.all([
         this.owner(tokenId, active.asOfBlock),
-        this.client.readContract({
-          address: this.deployment.grading,
-          abi: portalGradingAbi,
-          functionName: "matches",
-          args: [active.round.portalId, tokenId],
-          blockNumber: active.asOfBlock
-        }),
+        random
+          ? this.client.readContract({
+              address: this.deployment.grading,
+              abi: portalGradingAbi,
+              functionName: "validCard",
+              args: [tokenId],
+              blockNumber: active.asOfBlock
+            })
+          : this.client.readContract({
+              address: this.deployment.grading,
+              abi: portalGradingAbi,
+              functionName: "matches",
+              args: [active.round.portalId, tokenId],
+              blockNumber: active.asOfBlock
+            }),
         this.input(tokenId, active.asOfBlock),
         this.nonce(submitter, active.asOfBlock),
         this.client.readContract({
@@ -704,7 +781,8 @@ export class PortalChain {
   async evolutionContext(
     tokenId: bigint,
     portalId: bigint,
-    blockNumber: bigint
+    blockNumber: bigint,
+    random = false
   ) {
     const state = await this.evolutionState(tokenId, blockNumber);
     if (
@@ -712,15 +790,22 @@ export class PortalChain {
       (state.history.level === 0 && state.history.doses.length === 0)
     )
       return null;
-    const witness = await this.client.readContract({
-      address: this.deployment.grading,
-      abi: evolutionGradingAbi,
-      functionName: "matchingSource",
-      args: [portalId, tokenId],
-      blockNumber
-    });
-    if (!witness) throw new Error("The accepted card has no matching source.");
-    return { ...state, witnessTokenId: witness.toString() };
+    const witness = random
+      ? 0n
+      : await this.client.readContract({
+          address: this.deployment.grading,
+          abi: evolutionGradingAbi,
+          functionName: "matchingSource",
+          args: [portalId, tokenId],
+          blockNumber
+        });
+    if (!witness && !random)
+      throw new Error("The accepted card has no matching source.");
+    return {
+      ...state,
+      witnessTokenId: random ? state.sources[0].tokenId : witness.toString(),
+      matched: !random
+    };
   }
 
   async card(tokenId: bigint, before?: bigint, limit = 10) {
@@ -779,7 +864,13 @@ export class PortalChain {
             blockNumber
           })
         ]);
-        return { id, request, result, grader };
+        return {
+          id,
+          request,
+          result,
+          grader,
+          portalMatch: await this.matched(id, blockNumber)
+        };
       })
     );
     const evolution = await this.evolutionState(tokenId, blockNumber);
