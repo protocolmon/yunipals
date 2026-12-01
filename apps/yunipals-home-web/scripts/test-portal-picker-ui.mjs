@@ -109,6 +109,17 @@ status.rotation.upcoming = Array.from({ length: 11 }, (_, i) => ({
     ...status.portal,
     id: String(170 + i),
     active: false,
+    gates:
+      i === 1
+        ? {
+            ...status.portal.gates,
+            colorGate: 3,
+            typeGate: 10,
+            originalOnly: true,
+            glitterGate: true,
+            diamondGate: true
+          }
+        : status.portal.gates,
     retired: i === 2
   }
 }));
@@ -471,10 +482,36 @@ try {
       .isDisabled()
   );
   await schedule.getByText("Redeemed · this window stays closed").waitFor();
-  await schedule
-    .getByText("Entry requirements", { exact: true })
-    .first()
-    .click();
+  assert.equal(await schedule.locator("details").count(), 0);
+  await schedule.getByText("Yellow", { exact: true }).first().waitFor();
+  await schedule.getByText("Yuniair", { exact: true }).first().waitFor();
+  const colorThumbnail = schedule
+    .locator('img[src$="color-yellow-v1.webp"]')
+    .first();
+  await colorThumbnail.scrollIntoViewIfNeeded();
+  await colorThumbnail.evaluate((image) => image.decode());
+  assert(await colorThumbnail.evaluate((image) => image.naturalWidth > 0));
+  const closingTime = schedule
+    .locator("time")
+    .filter({ hasText: "Closes in" })
+    .first();
+  await closingTime.waitFor();
+  assert.equal(
+    await closingTime.getAttribute("datetime"),
+    new Date(Number(status.rotation.upcoming[0].endsAt) * 1000).toISOString()
+  );
+  assert(await closingTime.getAttribute("title"));
+  await schedule.getByText("Diamond horn", { exact: true }).waitFor();
+  await schedule.getByText("Glitter required", { exact: true }).waitFor();
+  await schedule.getByText("Original cards only", { exact: true }).waitFor();
+  await schedule.getByText("Red", { exact: true }).waitFor();
+  await schedule.getByText("Yunifairy", { exact: true }).waitFor();
+  assert.equal(await closingTime.textContent(), "Closes in 22 min");
+  status.now += 60;
+  await page.evaluate(() => window.__refresh());
+  await schedule.getByText("Closes in 21 min", { exact: true }).waitFor();
+  status.now -= 60;
+  await page.evaluate(() => window.__refresh());
   await schedule.getByText("Sequence 0–99", { exact: true }).first().waitFor();
   status.revealedAdmissions = true;
   await page.evaluate(() => window.__refresh());
