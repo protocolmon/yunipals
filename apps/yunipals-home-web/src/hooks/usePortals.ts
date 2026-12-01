@@ -42,7 +42,7 @@ import {
 } from "@/lib/portals";
 
 export function usePortals(status: ActivePortalStatus | null) {
-  const { address, chainId } = useAccount();
+  const { address, chainId, isConnected } = useAccount();
   const client = usePublicClient({
     chainId: status?.deployment.chainId ?? environment.portalChainId
   });
@@ -478,6 +478,7 @@ export function usePortals(status: ActivePortalStatus | null) {
   }
   return {
     address,
+    isConnected,
     chainId,
     client,
     phase,

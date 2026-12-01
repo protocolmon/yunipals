@@ -3,6 +3,7 @@ import { Expand } from "lucide-react";
 import { CardLightbox } from "@/components/CardLightbox";
 import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import type { CardArtwork } from "@/components/BoosterCardViewer";
+import { cardArtworkCutoutStyle } from "@/lib/cardArtworkCutout";
 import { cn } from "@/lib/utils";
 
 /** Static card artwork that opens the shared large tilt view. */
@@ -47,13 +48,14 @@ export function ExpandableCardArtwork({
         )}
         <img
           src={image}
+          style={cardArtworkCutoutStyle(image)}
           alt={label}
           width={1024}
           height={1536}
           loading="lazy"
           decoding="async"
           className={cn(
-            "aspect-[2/3] w-full rounded-2xl object-contain",
+            "card-artwork-cutout aspect-[2/3] w-full rounded-2xl object-contain",
             (!imageReady || imageFailed) && "opacity-0"
           )}
           onLoad={() => setLoadedSource(image)}

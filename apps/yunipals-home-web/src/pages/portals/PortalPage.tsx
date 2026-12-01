@@ -118,9 +118,11 @@ export function PortalPage() {
         <PortalHero />
       )}
       <div className="mb-6 flex flex-wrap items-center gap-5 text-sm font-semibold">
-        <Link className="underline" to="/grading/mine">
-          My portals · balances &amp; claims
-        </Link>
+        {actions.isConnected && (
+          <Link className="underline" to="/grading/mine">
+            My portals · balances &amp; claims
+          </Link>
+        )}
         {status && (
           <span>
             {status.supply.live} live portals · {status.supply.burned} burned

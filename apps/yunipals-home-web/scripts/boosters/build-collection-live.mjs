@@ -231,7 +231,9 @@ const assets = [
         "images/card-effects/prismatic-glitter-v1.webp",
         "images/card-effects/rainbow-aperture-v1.svg",
         // Keep the deployed masks in sync with every silhouette used by the UI.
-        ...Object.values(cardArtworkCutouts).map((path) => path.slice(1)),
+        ...new Set(
+          Object.values(cardArtworkCutouts).map((path) => path.slice(1))
+        ),
         "images/portals/dragon-before.webp",
         "images/portals/dragon-after.webp",
         "images/monster-actions/adventures-v1.webp",

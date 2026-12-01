@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowRight, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 
 export function PortalHero() {
   return (
@@ -118,26 +119,20 @@ export function PortalStory() {
         <div>
           <div className="relative grid grid-cols-2 items-center gap-4 sm:gap-6">
             <figure className="-rotate-3 motion-safe:transition-transform motion-safe:hover:rotate-0">
-              <img
-                src="/images/portals/dragon-before.webp"
-                width={1024}
-                height={1536}
-                alt="Original blue Yunidragon standing peacefully in a meadow"
-                loading="lazy"
-                className="w-full rounded-2xl shadow-card"
+              <ExpandableCardArtwork
+                image="/images/portals/dragon-before.webp"
+                label="Original blue Yunidragon standing peacefully in a meadow"
+                className="drop-shadow-md"
               />
               <figcaption className="mt-4 text-center text-sm font-bold">
                 Before the spell
               </figcaption>
             </figure>
             <figure className="rotate-3 motion-safe:transition-transform motion-safe:hover:rotate-0">
-              <img
-                src="/images/portals/dragon-after.webp"
-                width={1024}
-                height={1536}
-                alt="The same Yunidragon with rainbow scales, lunging forward through a thunderstorm"
-                loading="lazy"
-                className="w-full rounded-2xl shadow-cardHover"
+              <ExpandableCardArtwork
+                image="/images/portals/dragon-after.webp"
+                label="The same Yunidragon with rainbow scales, lunging forward through a thunderstorm"
+                className="drop-shadow-md"
               />
               <figcaption className="mt-4 text-center text-sm font-bold text-grape">
                 A bolder chapter
@@ -145,7 +140,7 @@ export function PortalStory() {
             </figure>
             <span
               aria-hidden="true"
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-white bg-grape p-2 text-white shadow-card"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-white bg-grape p-2 text-white shadow-card"
             >
               <ArrowRight size={20} />
             </span>
