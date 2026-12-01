@@ -394,14 +394,16 @@ try {
           items: url.searchParams
             .get("portalIds")
             .split(",")
-            .map((portalId, i) => ({
+            .map((portalId) => ({
               portalId,
               count:
                 countMode === "empty" || url.searchParams.get("owner") !== owner
                   ? 0
-                  : i === 0
+                  : portalId === "170"
                     ? 3
-                    : 0,
+                    : portalId === "160"
+                      ? 2
+                      : 0,
               retired: false
             }))
         }
@@ -491,6 +493,17 @@ try {
   await page
     .getByLabel("Your spell", { exact: true })
     .fill("Keep my spell while I choose a portal.");
+  await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+  const currentOption = page.locator('[role="option"][data-select-value="2"]');
+  await currentOption.getByText("2 matching cards", { exact: true }).waitFor();
+  assert.equal(await currentOption.locator("img").count(), 4);
+  assert.equal(
+    await currentOption.locator('img[src$="any-v1.webp"]').count(),
+    2
+  );
+  await page.screenshot({
+    path: "/tmp/portal-requirements-dropdown-desktop.png"
+  });
   await choosePortal("2");
   assert.equal(
     await page.getByLabel("Your spell", { exact: true }).inputValue(),
@@ -507,12 +520,55 @@ try {
     await schedule.getByText("No matching cards", { exact: true }).count(),
     9
   );
-  assert.equal(countRequests[0].split(",").length, 10); // retired portal excluded
+  assert.equal(countRequests[0].split(",").length, 11); // current + upcoming, retired excluded
   const requestCount = countRequests.length;
   await page.evaluate(() => window.__refresh());
   await page.waitForTimeout(3500); // status polling / countdown do not reload counts
   assert.equal(countRequests.length, requestCount);
   assert.equal(cardRpcChecks, 0, "badges do not trigger card RPC checks");
+  for (const card of await schedule.getByRole("listitem").all()) {
+    if (
+      !(await card.getByText("Redeemed · this window stays closed").count())
+    ) {
+      assert.equal(
+        await card
+          .getByRole("group", { name: "Entry requirements" })
+          .locator("img")
+          .count(),
+        4
+      );
+    }
+  }
+  const gated = schedule
+    .getByRole("listitem")
+    .filter({ hasText: "Rainbow Portal #171" });
+  assert.equal(
+    await gated.locator('img[src$="finish-glitter-v1.webp"]').count(),
+    1
+  );
+  assert.equal(
+    await gated.locator('img[src$="horn-diamond-v1.webp"]').count(),
+    1
+  );
+  // Twelve distinct portals must be split into bounded API calls, not truncated.
+  const beforeFullQueue = countRequests.length;
+  status.rotation.upcoming[2].portal.retired = false;
+  await page.evaluate(() => window.__refresh());
+  await schedule
+    .getByText("No matching cards", { exact: true })
+    .nth(9)
+    .waitFor();
+  assert.equal(
+    new Set(
+      countRequests.slice(beforeFullQueue).flatMap((ids) => ids.split(","))
+    ).size,
+    12
+  );
+  assert(countRequests.every((ids) => ids.split(",").length <= 11));
+  status.rotation.upcoming[2].portal.retired = true;
+  await page.evaluate(() => window.__refresh());
+  await schedule.getByText("Redeemed · this window stays closed").waitFor();
+
   await schedule.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "/tmp/portal-counts-desktop.png" });
   assert(
@@ -541,7 +597,7 @@ try {
   );
   assert(await closingTime.getAttribute("title"));
   await schedule.getByText("Diamond horn", { exact: true }).waitFor();
-  await schedule.getByText("Glitter required", { exact: true }).waitFor();
+  await schedule.getByText("Glitter", { exact: true }).waitFor();
   await schedule.getByText("Original cards only", { exact: true }).waitFor();
   await schedule.getByText("Red", { exact: true }).waitFor();
   await schedule.getByText("Yunifairy", { exact: true }).waitFor();
@@ -589,6 +645,15 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth
     )
   );
+  await page.getByRole("combobox", { name: "Portal (optional)" }).click();
+  await page.screenshot({
+    path: "/tmp/portal-requirements-dropdown-mobile.png"
+  });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
   await choosePortal("2");
   await page
     .getByRole("heading", { name: "Rainbow Portal #160", exact: true })
@@ -600,6 +665,10 @@ try {
   countMode = "error";
   await page.evaluate(() => window.__refreshCounts());
   await revealed.getByRole("button", { name: "Retry card counts" }).waitFor();
+  await page
+    .getByLabel("Portal (optional)")
+    .getByText("Count unavailable", { exact: true })
+    .waitFor();
   assert.equal(await submitLinks.count(), 0);
   countMode = "empty";
   await revealed.getByRole("button", { name: "Retry card counts" }).click();
@@ -610,6 +679,10 @@ try {
   assert.equal(await submitLinks.count(), 0);
   await page.evaluate(() => window.__wallet(undefined));
   await revealed.getByText(/Connect your wallet/).waitFor();
+  await page
+    .getByLabel("Portal (optional)")
+    .getByText("Connect wallet to see matches", { exact: true })
+    .waitFor();
   assert.equal(await submitLinks.count(), 0);
   countMode = "normal";
   await page.evaluate((value) => window.__wallet(value), owner);

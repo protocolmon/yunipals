@@ -237,6 +237,8 @@ const assets = [
         "images/portals/dragon-before.webp",
         "images/portals/dragon-after.webp",
         "images/monster-actions/adventures-v1.webp",
+        "images/adventure-traits/any-v1.webp",
+        "images/adventure-traits/finish-glitter-v1.webp",
         "images/adventure-traits/color-blue-v1.webp",
         "images/adventure-traits/horn-diamond-v1.webp",
         "images/adventure-traits/species-yunisheep-v1.webp",

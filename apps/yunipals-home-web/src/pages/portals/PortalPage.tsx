@@ -34,6 +34,11 @@ import { PortalCompetitions } from "./PortalCompetitions";
 import { PortalHero, PortalStory } from "./PortalArtwork";
 import { PortalCardPicker } from "./PortalCardPicker";
 import { PortalSchedule } from "./PortalSchedule";
+import { PortalRequirements, PortalMatchBadge } from "./PortalRequirements";
+import {
+  usePortalCardCounts,
+  portalCountSummary
+} from "@/hooks/usePortalCardCounts";
 import { PortalGradingGuide } from "./PortalGradingGuide";
 
 const matchAbi = parseAbi([
@@ -61,6 +66,7 @@ export function PortalPage() {
   const status = query.data?.enabled ? query.data : null;
   const currentStatus = currentQuery.data?.enabled ? currentQuery.data : null;
   const actions = usePortals(status, random);
+  const counts = usePortalCardCounts(currentStatus, actions.address);
   const { openConnectModal } = useConnectModal();
   const switcher = useSwitchChain();
   const preferredTokenId = /^[1-9][0-9]{0,77}$/.test(search.get("card") ?? "")
@@ -551,27 +557,59 @@ export function PortalPage() {
                     });
                   }}
                   variant="field"
-                  className="mt-2 w-full"
+                  className="mt-2 w-full [&>span:first-child]:w-full [&>span:first-child]:whitespace-normal [&>span:first-child]:text-left"
                 >
                   <SelectItem value="random">
                     Random portal · no matching required
                   </SelectItem>
-                  {portalChoices.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      value={item.id}
-                      disabled={Boolean(
-                        selectedCard && !matches.data?.includes(item.id)
-                      )}
-                    >
-                      {item.portal.name} #{item.portal.id} ·{" "}
-                      {selectedCard
-                        ? matches.data?.includes(item.id)
-                          ? "PORTAL MATCH"
-                          : "does not match"
-                        : "match required"}
-                    </SelectItem>
-                  ))}
+                  {portalChoices.map((item) => {
+                    const summary = portalCountSummary(
+                      counts,
+                      item.portal.id,
+                      actions.address,
+                      currentStatus?.deployment.chainId
+                    );
+                    const selectedMatchesPortal = matches.data?.includes(
+                      item.id
+                    );
+                    const selectedLabel = matches.isError
+                      ? "Match check unavailable"
+                      : !matches.data
+                        ? "Checking selected card…"
+                        : selectedMatchesPortal
+                          ? "Selected card · PORTAL MATCH"
+                          : "Selected card does not match";
+                    return (
+                      <SelectItem
+                        key={item.id}
+                        value={item.id}
+                        textValue={`${item.portal.name} #${item.portal.id}`}
+                        disabled={Boolean(
+                          selectedCard && !selectedMatchesPortal
+                        )}
+                        className="min-w-0"
+                      >
+                        <span className="block min-w-0">
+                          <span className="block">
+                            {item.portal.name} #{item.portal.id}
+                          </span>
+                          <span className="mt-1 flex flex-wrap gap-1">
+                            <PortalMatchBadge {...summary} />
+                            {selectedCard && (
+                              <PortalMatchBadge
+                                label={selectedLabel}
+                                positive={Boolean(selectedMatchesPortal)}
+                              />
+                            )}
+                          </span>
+                          <PortalRequirements
+                            gates={item.portal.gates}
+                            compact
+                          />
+                        </span>
+                      </SelectItem>
+                    );
+                  })}
                   {selectedRound &&
                     !portalChoices.some(
                       (item) => item.id === selectedRound
