@@ -4,7 +4,6 @@ import {
   portalRpcTransport,
   portalLogBlockRange,
   portalRpcUrls,
-  PortalRpcStartupError,
   preflightPortalRpc,
   verifyPortalRpcChains
 } from "../lib/portals/rpc.js";
@@ -12,7 +11,10 @@ import {
 const hash = `0x${"a".repeat(64)}` as Hex;
 const absent = `0x${"b".repeat(64)}` as Hex;
 const grading = "0x1111111111111111111111111111111111111111";
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 function rpc(
   response: (host: string, method: string, params: unknown[]) => unknown
 ) {
@@ -27,7 +29,7 @@ function rpc(
         params: unknown[];
       };
       methods.push(body.method);
-      const value = response(
+      const value = await response(
         new URL(request.url).hostname,
         body.method,
         body.params
@@ -37,9 +39,9 @@ function rpc(
           JSON.stringify({
             jsonrpc: "2.0",
             id: body.id,
-            error: { code: -32602, message: value.message }
+            error: { code: -32603, message: value.message }
           }),
-          { status: 403 }
+          { status: 503 }
         );
       return new Response(
         JSON.stringify({ jsonrpc: "2.0", id: body.id, result: value }),
@@ -90,11 +92,18 @@ describe("portal RPC compatibility", () => {
     ).toHaveLength(1);
   });
   it("uses a fallback for gateway access errors without converting errors to null", async () => {
-    rpc((host) =>
-      host === "one.test" ? new Error("archive access denied") : null
+    rpc((host, method) =>
+      method === "eth_chainId"
+        ? "0x2105"
+        : host === "one.test"
+          ? new Error("archive access denied")
+          : null
     );
     const client = createPublicClient({
-      transport: portalRpcTransport(["https://one.test", "https://two.test"])
+      transport: portalRpcTransport(
+        ["https://one.test", "https://two.test"],
+        8453
+      )
     });
     expect(
       await client.request({
@@ -112,7 +121,7 @@ describe("portal RPC compatibility", () => {
       )
     ).rejects.toThrow("RPC 2");
   });
-  it("starts without a fallback that does not answer, and leaves it unused", async () => {
+  it("retains an unavailable fallback for verified recovery", async () => {
     rpc((host) =>
       host === "one.test" ? "0x2105" : new Error("rate limit exceeded")
     );
@@ -123,23 +132,163 @@ describe("portal RPC compatibility", () => {
         8453,
         (message) => warnings.push(message)
       )
-    ).toEqual(["https://one.test"]);
+    ).toEqual(["https://one.test", "https://two.test/secret-key"]);
     expect(warnings).toEqual([
-      "Portal RPC 2 is unavailable and stays unused until the next start."
+      "Portal RPC 2 is unavailable; it will be retried automatically."
     ]);
   });
-  it("does not start when the primary endpoint does not answer", async () => {
-    rpc((host) =>
-      host === "two.test" ? "0x2105" : new Error("rate limit exceeded")
-    );
-    const failure = await verifyPortalRpcChains(
-      ["https://one.test/secret-key", "https://two.test"],
-      8453,
-      () => {}
-    ).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(PortalRpcStartupError);
-    expect((failure as Error).message).toBe("Portal RPC 1 is unavailable.");
+  it("starts through a healthy fallback when the primary is unavailable", async () => {
+    rpc((host) => (host === "two.test" ? "0x2105" : new Error("unavailable")));
+    expect(
+      await verifyPortalRpcChains(
+        ["https://one.test/secret-key", "https://two.test"],
+        8453,
+        () => {}
+      )
+    ).toEqual(["https://one.test/secret-key", "https://two.test"]);
   });
+  it("fails closed when no endpoint can be verified", async () => {
+    rpc(() => new Error("unavailable"));
+    await expect(
+      verifyPortalRpcChains(["https://one.test/secret-key"], 8453, () => {})
+    ).rejects.toThrow("No portal RPC endpoint is available.");
+  });
+  it("ejects a failed provider, backs off repeated failures and restores it without restart", async () => {
+    let now = Date.now(),
+      healthy = false;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const seen: string[] = [];
+    rpc((host, method) => {
+      seen.push(`${host}:${method}`);
+      if (method === "eth_chainId") return "0x2105";
+      if (host === "one.test" && !healthy) return new Error("unavailable");
+      return host === "one.test" ? "0x1" : "0x2";
+    });
+    const client = createPublicClient({
+      transport: portalRpcTransport(
+        ["https://one.test", "https://two.test"],
+        8453
+      )
+    });
+    const read = () => client.request({ method: "eth_blockNumber" });
+    expect(await read()).toBe("0x2");
+    seen.length = 0;
+    expect(await read()).toBe("0x2");
+    expect(seen).toEqual(["two.test:eth_blockNumber"]);
+    now += 30_001;
+    expect(await read()).toBe("0x2");
+    healthy = true;
+    now += 30_001;
+    seen.length = 0;
+    expect(await read()).toBe("0x2"); // second failure has a 60-second cooldown
+    expect(seen).toEqual(["two.test:eth_blockNumber"]);
+    now += 30_001;
+    seen.length = 0;
+    expect(await read()).toBe("0x1");
+    expect(seen).toEqual(["one.test:eth_chainId", "one.test:eth_blockNumber"]);
+  });
+  it("permits only one recovery probe and checks its chain before readmission", async () => {
+    let now = Date.now(),
+      recovering = false;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let probes = 0;
+    rpc(async (host, method) => {
+      if (host === "one.test") {
+        if (recovering && method === "eth_chainId") {
+          probes++;
+          await gate;
+          return "0x1"; // recovered URL now serves the wrong chain
+        }
+        if (method !== "eth_chainId") return new Error("unavailable");
+      }
+      return method === "eth_chainId" ? "0x2105" : "0x2";
+    });
+    const client = createPublicClient({
+      transport: portalRpcTransport(
+        ["https://one.test", "https://two.test"],
+        8453
+      )
+    });
+    const read = () => client.request({ method: "eth_blockNumber" });
+    expect(await read()).toBe("0x2");
+    now += 30_001;
+    recovering = true;
+    const first = read();
+    await vi.waitFor(() => expect(probes).toBe(1));
+    expect(await read()).toBe("0x2");
+    release();
+    expect(await first).toBe("0x2");
+    now += 600_000;
+    expect(await read()).toBe("0x2");
+    expect(probes).toBe(1);
+  });
+  it("shares initial chain verification without rejecting concurrent healthy requests", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let checks = 0;
+    rpc(async (_host, method) => {
+      if (method === "eth_chainId") {
+        checks++;
+        await gate;
+        return "0x2105";
+      }
+      return "0x1";
+    });
+    const client = createPublicClient({
+      transport: portalRpcTransport(["https://one.test"], 8453)
+    });
+    const requests = Promise.all(
+      Array.from({ length: 5 }, () =>
+        client.request({ method: "eth_blockNumber" })
+      )
+    );
+    await vi.waitFor(() => expect(checks).toBe(1));
+    release();
+    expect(await requests).toEqual(Array(5).fill("0x1"));
+    expect(checks).toBe(1);
+  });
+  it.each([3, -32602])(
+    "does not eject a provider for a request error %s",
+    async (code) => {
+      let calls = 0;
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const body = await new Request(input, init).json();
+          if (body.method !== "eth_chainId") calls++;
+          return new Response(
+            JSON.stringify(
+              body.method === "eth_chainId"
+                ? { jsonrpc: "2.0", id: body.id, result: "0x2105" }
+                : {
+                    jsonrpc: "2.0",
+                    id: body.id,
+                    error: { code, message: "request rejected" }
+                  }
+            ),
+            { headers: { "content-type": "application/json" } }
+          );
+        }
+      );
+      const client = createPublicClient({
+        transport: portalRpcTransport(["https://one.test"], 8453)
+      });
+      for (let i = 0; i < 2; i++)
+        await expect(
+          client.request({
+            method: "eth_call",
+            params: [{ to: grading }, "latest"]
+          })
+        ).rejects.toThrow();
+      expect(calls).toBe(2);
+    }
+  );
   it("performs only read operations and flags incompatible missing-receipt behavior", async () => {
     const methods = rpc((_host, method, params) => {
       if (method === "eth_chainId") return "0x2105";

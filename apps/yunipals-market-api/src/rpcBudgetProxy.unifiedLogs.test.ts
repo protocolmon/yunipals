@@ -95,7 +95,7 @@ async function fixture(
     pacingMs?: number;
     logEndpointCount?: number;
     freeRequestTimeoutMs?: number;
-    beforeReply?: () => Promise<void>;
+    beforeReply?: (pool: string) => Promise<void>;
   } = {}
 ) {
   const seen: { pool: string; calls: Call[]; at: number }[] = [];
@@ -114,15 +114,16 @@ async function fixture(
         | Call[];
       const calls = Array.isArray(body) ? body : [body];
       seen.push({ pool, calls, at: Date.now() });
-      await options.beforeReply?.();
+      await options.beforeReply?.(pool);
       assert.equal(request.headers[unifiedRpcProfileHeader], undefined); // proxy strips internal policy headers
       const reject =
         (pool.startsWith("logs") && logFailures-- > 0) ||
         (pool === "primary" &&
           (options.primaryRejectLogs ?? true) &&
           calls.some((call) => call.method === "eth_getLogs"));
-      const failureStatus =
-        pool.startsWith("logs") ? (options.logFailureStatus ?? 403) : 403;
+      const failureStatus = pool.startsWith("logs")
+        ? (options.logFailureStatus ?? 403)
+        : 403;
       output.setHeader("content-type", "application/json");
       const reply = (call: Call) =>
         reject
@@ -442,7 +443,10 @@ test("concurrent unified logs use available dedicated pacing capacity before pri
       assert.ok(calls[i]!.at - calls[i - 1]!.at >= 150);
     }
   }
-  assert.equal(f.seen.some((row) => row.pool === "primary"), false);
+  assert.equal(
+    f.seen.some((row) => row.pool === "primary"),
+    false
+  );
   // A completed dedicated cycle must not turn the next request into a primary
   // probe merely because the circular preference advanced past the log group.
   assert.equal((await f.request({ ...logs, id: 99 })).status, 200);
@@ -532,4 +536,82 @@ test("rate-limited logs and a rejecting free primary preserve the first provider
     paidCalls: 0,
     refused: 0
   });
+});
+
+test("timed-out unified upstream is quarantined before the caller deadline and recovers after cooldown", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let hang = true,
+    held = false,
+    release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  t.after(release);
+  const f = await fixture({
+    primaryRejectLogs: false,
+    freeRequestTimeoutMs: 10_000,
+    beforeReply: async (pool) => {
+      if (pool === "logs" && (hang || held)) await gate;
+    }
+  });
+  const start = performance.now();
+  const result = await f.request();
+  assert.equal(result.status, 200);
+  assert.ok(
+    performance.now() - start < 5_000,
+    "fallback must finish before the 10s caller deadline"
+  );
+  assert.deepEqual(
+    f.seen.map((row) => row.pool),
+    ["logs", "primary"]
+  );
+  let metrics = await f.metrics();
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].coolingDown, true);
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].failures, 1);
+  assert.equal((await f.request()).status, 200);
+  assert.deepEqual(
+    f.seen.map((row) => row.pool),
+    ["logs", "primary", "primary"]
+  );
+
+  now += 30_001;
+  hang = false;
+  held = true;
+  const recovery = f.request();
+  while (f.seen.filter((row) => row.pool === "logs").length < 2)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  metrics = await f.metrics();
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].probeInFlight, true);
+  assert.equal((await f.request()).status, 200);
+  assert.equal(f.seen.filter((row) => row.pool === "logs").length, 2);
+  release();
+  held = false;
+  assert.equal((await recovery).status, 200);
+  metrics = await f.metrics();
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].coolingDown, false);
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].probeInFlight, false);
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].successes, 1);
+  assert.equal((await f.request()).status, 200);
+  assert.equal(f.seen.at(-1)?.pool, "logs");
+  assert.equal(f.counts.paidReservations, 0);
+});
+
+test("failed recovery backs off again and eventually restores the same configured endpoint", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const f = await fixture({ logFailures: 2, primaryRejectLogs: false });
+  assert.equal((await f.request()).status, 200);
+  now += 30_001;
+  assert.equal((await f.request()).status, 200);
+  let metrics = await f.metrics();
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].retryAfterMs, 60_000);
+  now += 30_001;
+  assert.equal((await f.request()).status, 200);
+  assert.equal(f.seen.filter((row) => row.pool === "logs").length, 2);
+  now += 30_001;
+  assert.equal((await f.request()).status, 200);
+  metrics = await f.metrics();
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].retryAfterMs, 0);
+  assert.equal(metrics.freeEndpoints.unifiedSourceLogs[0].successes, 1);
 });

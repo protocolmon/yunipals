@@ -913,7 +913,9 @@ export async function connectPortalChain(env: NodeJS.ProcessEnv = process.env) {
   if (!grading || !isAddress(grading) || !env.PORTALS_RPC_URL)
     throw new Error("Portal grading address and RPC URL are required.");
   const urls = await verifyPortalRpcChains(portalRpcUrls(env), chainId);
-  const client = createPublicClient({ transport: portalRpcTransport(urls) });
+  const client = createPublicClient({
+    transport: portalRpcTransport(urls, chainId)
+  });
   if ((await client.getChainId()) !== chainId)
     throw new Error("Portal RPC chain mismatch.");
   const [registry, cards, usdc] = await Promise.all([

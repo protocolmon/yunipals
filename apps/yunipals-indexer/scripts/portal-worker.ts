@@ -127,7 +127,8 @@ async function main() {
             await verifyPortalRpcChains(
               portalRpcUrls(process.env),
               runtime.chain.deployment.chainId
-            )
+            ),
+            runtime.chain.deployment.chainId
           )
         })
       : null;
