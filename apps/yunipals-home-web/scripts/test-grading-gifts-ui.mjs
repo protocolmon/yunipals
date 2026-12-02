@@ -85,7 +85,7 @@ const createdLog = {
 const modules = {
   "virtual:gift-wallet.ts": `import {useState} from 'react';export const useAccount=()=>{const[address,setAddress]=useState('${addr(9)}');window.__setGiftAccount=setAddress;return{address,chainId:window.__walletChain ?? 8453};};export const useWalletClient=()=>({data:{sendTransaction:async(tx)=>{await window.__walletGate;if(window.__rejectWallet)throw new Error('Transaction cancelled in your wallet.');window.__sent.push({...tx,value:tx.value.toString()});return '0x'+window.__sent.length.toString(16).padStart(64,'0');}}});export const useSwitchChain=()=>({switchChain:()=>{}});export const useConnectModal=()=>({openConnectModal:()=>{}});
  export const usePublicClient=({chainId})=>{window.__balanceChain=chainId;return({getBalance:async({address})=>window.__readGiftBalance('ETH',address),getBlock:async()=>({timestamp:BigInt(Math.floor(Date.now()/1000))}),call:async()=>({}),waitForTransactionReceipt:async({hash,onReplaced})=>{window.__waited.push(hash);await window.__receiptGate;if(window.__receiptFailure)throw new Error('RPC unavailable');if(window.__cancelReplacement){onReplaced({reason:'cancelled',transaction:{hash:'0x'+'b'.repeat(64)}});}return {status:window.__revert?'reverted':'success',transactionHash:hash,logs:[${JSON.stringify(createdLog)}]};},readContract:async({address,functionName,args})=>functionName==='ownerOf'?'${addr(9)}':['historyCount','allowance'].includes(functionName)?0n:functionName==='balanceOf'?window.__readGiftBalance('USDC',args[0]):({cards:'${config.cards}',usdc:'${config.usdc}',promoRegistry:'${config.promo}',issuer:'${config.gifts}',linkEscrow:'${config.escrow}',gifts:'${config.gifts}',grading:'${config.grading}'}[functionName])});};`,
-  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate,useLocation}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};window.__sent=[];window.__waited=[];function Navigation(){window.__giftNavigate=useNavigate();const location=useLocation();return <output data-testid="location">{location.pathname+location.search+location.hash}</output>;}const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={['/grading/gifts/1']}><Navigation/><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/><Route path='/grading' element={<h1>Grading destination</h1>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
+  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route,useNavigate,useLocation}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};window.__sent=[];window.__waited=[];function Navigation(){window.__giftNavigate=useNavigate();const location=useLocation();return <output hidden data-testid="location">{location.pathname+location.search+location.hash}</output>;}const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><BrowserRouter><Navigation/><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/><Route path='/grading' element={<h1>Grading destination</h1>}/></Routes></BrowserRouter></QueryClientProvider></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "gift-ui-"));
 const server = await createServer({
@@ -120,7 +120,7 @@ const server = await createServer({
       },
       configureServer(vite) {
         vite.middlewares.use(async (req, res, next) => {
-          if (req.url !== "/__gift") return next();
+          if (!req.url?.startsWith("/grading")) return next();
           res.setHeader("Content-Type", "text/html");
           res.end(
             await vite.transformIndexHtml(
@@ -168,7 +168,11 @@ try {
   await page.route("**/*", async (route) => {
     const request = route.request(),
       url = new URL(request.url());
-    requests.push(request.url() + (request.postData() ?? ""));
+    requests.push(
+      request.url() +
+        (request.postData() ?? "") +
+        JSON.stringify(request.headers())
+    );
     if (url.hostname !== "127.0.0.1") return route.abort();
     if (url.pathname === "/fixture/v1/portals/gifts/config")
       return route.fulfill({ json: config });
@@ -252,7 +256,7 @@ try {
     return route.continue();
   });
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  await page.goto(`${origin}/__gift#${secret}`);
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page
     .getByRole("status")
     .filter({ hasText: "Loading gift contents…" })
@@ -273,7 +277,12 @@ try {
   await page
     .getByRole("button", { name: "Open your gift", exact: true })
     .waitFor();
-  assert.equal(new URL(page.url()).hash, "");
+  assert.equal(page.url(), `${origin}/grading/gifts/1#${secret}`);
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .waitFor();
+  assert.equal(page.url(), `${origin}/grading/gifts/1#${secret}`);
   assert.equal(claims, 0);
   assert.equal(
     await page.getByText("Transaction options", { exact: true }).count(),
@@ -393,6 +402,7 @@ try {
   );
   assert.equal(claims, 1);
   assert(!requests.some((request) => request.includes(secret)));
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page.reload();
   await page.getByText("View the card and its history").waitFor();
   assert.equal(
@@ -424,11 +434,9 @@ try {
   for (const label of ["USDC included", "ETH included"]) {
     assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
   }
-  const costDetails = page
-    .locator("details")
-    .filter({
-      has: page.locator("summary", { hasText: "Cost and wallet details" })
-    });
+  const costDetails = page.locator("details").filter({
+    has: page.locator("summary", { hasText: "Cost and wallet details" })
+  });
   assert.equal(await costDetails.getAttribute("open"), null);
   assert.equal(
     await page.getByText("Balance: 25.5 USDC", { exact: true }).isVisible(),
@@ -650,7 +658,7 @@ try {
   gift.opened = false;
   gift.owner = config.escrow;
   gift.link.available = true;
-  await page.goto(`${origin}/__gift#${secret}`);
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page.reload();
   await page
     .getByRole("button", { name: "Open your gift", exact: true })
@@ -725,7 +733,7 @@ try {
   assert.equal(claims, 1, "Paid fallback must not call the relay again");
   // The depositor can reopen the original bearer URL and share it unchanged.
   gift.link.depositor = addr(9);
-  await page.goto(`${origin}/__gift#${secret}`);
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page.reload();
   await page
     .getByRole("button", { name: "Open your gift", exact: true })
@@ -811,8 +819,19 @@ try {
   assert.equal(await page.evaluate(() => window.__sent.length), 0);
   assert.equal(gift.link.version, "1");
   // Without the secret, do not mislabel replacement as ordinary sharing.
+  await page.goto(`${origin}/grading/gifts/1`);
   await page.reload();
   await options.locator("summary").waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Open your gift", exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page.getByLabel("Current gift link", { exact: true }).count(),
+    0
+  );
   assert.equal(await options.getAttribute("open"), null);
   await options.locator("summary").click();
   await options
@@ -828,7 +847,7 @@ try {
   gift.opened = false;
   gift.link.available = true;
   relayMode = "normal";
-  await page.goto(`${origin}/__gift#${secret}`);
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page.reload();
   await page.getByRole("button", { name: "Keep wrapped", exact: true }).click();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
@@ -846,13 +865,20 @@ try {
   );
   assert.equal(
     await page.getByTestId("location").textContent(),
-    "/grading/gifts/1"
+    `/grading/gifts/1#${secret}`
   );
+  // A spent link stays reloadable; the new owner can still open or regift it.
+  await page.reload();
+  await page.getByRole("button", { name: "Share gift", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .waitFor();
+  assert.equal(page.url(), `${origin}/grading/gifts/1#${secret}`);
   // Reduced motion still has a deliberate reveal, followed by the same handoff.
   gift.owner = config.escrow;
   gift.link.available = true;
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(`${origin}/__gift#${secret}`);
+  await page.goto(`${origin}/grading/gifts/1#${secret}`);
   await page.reload();
   await page
     .getByRole("button", { name: "Open your gift", exact: true })
@@ -872,7 +898,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; fixed grading gift funding and calldata, collapsed creator costs and Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
+    "PASS: full gift link survives reload without transmitting the secret in URLs, bodies or headers; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; fixed grading gift funding and calldata, collapsed creator costs and Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
   );
 } finally {
   await browser?.close();

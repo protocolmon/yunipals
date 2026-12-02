@@ -174,6 +174,8 @@ export function GradingGiftPage() {
   });
   const [tokenId, setTokenId] = useState("");
   const [lookup, setLookup] = useState("");
+  // Keep the bearer secret in the fragment so reloads retain access. Fragments
+  // stay in the browser; claims send a recipient-bound signature, not the secret.
   const [secret, setSecret] = useState<Hex | null>(() =>
     /^#0x[0-9a-fA-F]{64}$/.test(window.location.hash)
       ? (window.location.hash.slice(1) as Hex)
@@ -203,14 +205,6 @@ export function GradingGiftPage() {
     queryFn: () => fetchPortalCard(tokenId),
     enabled: /^[1-9][0-9]{0,77}$/.test(tokenId)
   });
-  useEffect(() => {
-    if (window.location.hash)
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search
-      );
-  }, []);
   const same = (value?: string) =>
     !!address && value?.toLowerCase() === address.toLowerCase();
   const owns = same(gift?.owner),
@@ -230,8 +224,9 @@ export function GradingGiftPage() {
     Number(gift.link.expiresAt) > Date.now() / 1000 &&
     secretMatches;
 
-  // A bearer link is a recipient entry point, even when its sender opens it.
-  const recipientView = Boolean(secret && !share);
+  // An active bearer link is a recipient entry point, even for its sender.
+  // Once claimed, an old fragment must not hide the new owner's gift controls.
+  const recipientView = Boolean(secret && !share && gift?.link.available);
 
   const shareUrl =
     share ||
