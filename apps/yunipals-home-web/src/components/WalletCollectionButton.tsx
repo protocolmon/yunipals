@@ -14,8 +14,7 @@ import { useAnalyticsConnectModal } from "@/hooks/useAnalyticsConnectModal";
 import { environment } from "@/environment";
 import {
   collectionDefinitions,
-  collectionEdition,
-  collectionEditions
+  collectionEdition
 } from "@/lib/collectionEdition";
 import {
   personalCollectionHref,
@@ -23,6 +22,8 @@ import {
 } from "@/lib/collectorPreferences";
 import { shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+const menuCollectionEditions = ["og", "tcg"] as const;
 
 export function WalletCollectionButton() {
   const navigate = useNavigate();
@@ -159,7 +160,7 @@ export function WalletCollectionButton() {
           <p className="px-3 pb-2 pt-1 font-mono text-xs text-muted">
             {shortAddress(address)}
           </p>
-          {collectionEditions.map((edition) => {
+          {menuCollectionEditions.map((edition) => {
             const active =
               pathname.toLowerCase() === collectionPath &&
               new URLSearchParams(search).get("collection") !== "islands" &&
