@@ -1098,6 +1098,14 @@ try {
         );
       })
     );
+    const slabRatio = await tiltCard.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width / box.height;
+    });
+    assert(
+      Math.abs(slabRatio - 720 / 1360) < 0.01,
+      "Tilt effects must follow slab proportions"
+    );
     // Reduced motion stays still; enabling motion restores the shared tilt controls.
     await viewer.focus();
     await page.keyboard.press("ArrowRight");
