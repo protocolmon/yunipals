@@ -31,7 +31,7 @@ export async function publishPortalSlab(
   }
 ) {
   const renderer = input.portalMatch
-    ? `${portalSlabRenderer}/fused-edge-v1`
+    ? `${portalSlabRenderer}/fused-edge-v1/match-label-v2`
     : portalSlabRenderer;
   const image = await assets.input(
     input.result.artwork.uri,
