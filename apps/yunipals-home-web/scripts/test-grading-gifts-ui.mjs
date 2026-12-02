@@ -147,7 +147,21 @@ try {
     errors = [],
     requests = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  let releaseGift;
+  const giftGate = new Promise((resolve) => {
+    releaseGift = resolve;
+  });
+  let releaseHistory;
+  const historyGate = new Promise((resolve) => {
+    releaseHistory = resolve;
+  });
   let claims = 0;
+  let relayMode = "normal";
+  let historyMode = "rows";
+  const historyEvents = [
+    { name: "GiftCreated", hash: `0x${"c".repeat(64)}`, block: "99" },
+    { name: "Transfer", hash: `0x${"c".repeat(64)}`, block: "99" }
+  ];
   await page.route("**/*", async (route) => {
     const request = route.request(),
       url = new URL(request.url());
@@ -161,13 +175,37 @@ try {
       return route.fulfill({
         json: { indexedThroughBlock: "100", events: [] }
       });
-    if (url.pathname === "/fixture/v1/portals/gifts/1")
+    if (url.pathname === "/fixture/v1/portals/gifts/1") {
+      await giftGate;
       return route.fulfill({ json: gift });
-    if (url.pathname === "/fixture/v1/portals/gifts/1/history")
-      return route.fulfill({
-        json: { indexedThroughBlock: "100", events: [] }
-      });
+    }
+    if (url.pathname === "/fixture/v1/portals/gifts/1/history") {
+      await historyGate;
+      return route.fulfill(
+        historyMode === "error"
+          ? { status: 503, json: { error: "Unavailable" } }
+          : {
+              json: {
+                indexedThroughBlock: "100",
+                events: historyMode === "empty" ? [] : historyEvents
+              }
+            }
+      );
+    }
     if (url.pathname === "/fixture/v1/portals/gifts/relay") {
+      if (relayMode === "unavailable")
+        return route.fulfill({
+          status: 503,
+          json: {
+            error:
+              "Sponsorship is unavailable. You can submit with your wallet."
+          }
+        });
+      if (relayMode === "network-error")
+        return route.fulfill({
+          status: 503,
+          json: { error: "Portals are temporarily unavailable." }
+        });
       const body = JSON.parse(request.postData());
       claims++;
       assert.equal(body.recipient.toLowerCase(), addr(9));
@@ -212,10 +250,32 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.goto(`${origin}/__gift#${secret}`);
   await page
+    .getByRole("status")
+    .filter({ hasText: "Loading gift contents…" })
+    .locator(".yunipals-loader-mark")
+    .waitFor();
+  const loadingHistory = page.getByRole("region", {
+    name: "Gift history",
+    exact: true
+  });
+  await loadingHistory.locator("summary").click();
+  await loadingHistory
+    .getByRole("status")
+    .filter({ hasText: "Loading gift history…" })
+    .locator(".yunipals-loader-mark")
+    .waitFor();
+  releaseGift();
+  releaseHistory();
+  await page
     .getByRole("button", { name: "Claim & open", exact: true })
     .waitFor();
   assert.equal(new URL(page.url()).hash, "");
   assert.equal(claims, 0);
+  assert.equal(
+    await page.getByText("Transaction options", { exact: true }).count(),
+    0
+  );
+  assert.equal(await page.getByRole("checkbox").count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   assert(
     await page.evaluate(
@@ -486,9 +546,112 @@ try {
     path: "/tmp/yunipals-gift-sharing.png",
     fullPage: true
   });
+  // History uses the shared table, including distinct events in one transaction.
+  gift.opened = false;
+  gift.link.available = true;
+  await page.goto(`${origin}/__gift#${secret}`);
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Claim & open", exact: true })
+    .waitFor();
+  const history = page.getByRole("region", {
+    name: "Gift history",
+    exact: true
+  });
+  await history.locator("summary").click();
+  const table = history.getByRole("table", {
+    name: "Confirmed gift history",
+    exact: true
+  });
+  await table.getByRole("rowheader", { name: "Gift created" }).waitFor();
+  await table.getByRole("rowheader", { name: "Gift transferred" }).waitFor();
+  assert.equal(
+    await table.getByRole("link", { name: "View transaction" }).count(),
+    2
+  );
+  assert.equal(
+    await table
+      .getByRole("link", { name: "View transaction" })
+      .first()
+      .getAttribute("href"),
+    `https://basescan.org/tx/0x${"c".repeat(64)}`
+  );
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth
+      )
+    );
+    await page.screenshot({
+      path: `/tmp/yunipals-gift-history-${width}.png`,
+      fullPage: true
+    });
+  }
+  historyMode = "error";
+  await history.getByRole("button", { name: "Refresh gift history" }).click();
+  await history.getByRole("alert").waitFor();
+  historyMode = "empty";
+  await history.getByRole("button", { name: "Refresh gift history" }).click();
+  await history.getByText("Waiting for confirmed activity.").waitFor();
+  // Unknown relay errors cannot invite a second, paid transaction.
+  relayMode = "network-error";
+  await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  await dialog.getByText("Portals are temporarily unavailable.").waitFor();
+  assert.equal(
+    await dialog.getByRole("button", { name: "Open gift · pay gas" }).count(),
+    0
+  );
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  relayMode = "unavailable";
+  await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  const paidFallback = dialog.getByRole("button", {
+    name: "Open gift · pay gas",
+    exact: true
+  });
+  await paidFallback.waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  await paidFallback.click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 1);
+  assert.equal(await page.evaluate(() => window.__sent[0].to), config.escrow);
+  assert.equal(claims, 1, "Paid fallback must not call the relay again");
+  // The depositor can reopen the original bearer URL and share it unchanged.
+  gift.link.depositor = addr(9);
+  await page.goto(`${origin}/__gift#${secret}`);
+  await page.reload();
+  await page.getByRole("button", { name: "Share gift", exact: true }).waitFor();
+  const originalLink = `${origin}/grading/gifts/1#${secret}`;
+  assert.equal(
+    await page.getByLabel("Gift link", { exact: true }).inputValue(),
+    originalLink
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        }
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Copy link", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__copied), originalLink);
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  assert.equal(gift.link.version, "1");
+  // Without the secret, do not mislabel replacement as ordinary sharing.
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Create replacement link", exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Share gift", exact: true }).count(),
+    0
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction."
   );
 } finally {
   await browser?.close();

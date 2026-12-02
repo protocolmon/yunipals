@@ -40,8 +40,13 @@ import {
 } from "@/components/ui/dialog";
 import {
   TransactionStatus,
+  TransactionHistory,
+  TransactionLink,
   type TransactionTone
 } from "@/components/ui/transaction";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
+import { DataTable } from "@/components/ui/table";
+import { PortalRequestError } from "@/lib/portalRetry";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
 import {
@@ -149,7 +154,14 @@ export function GradingGiftPage() {
         .object({
           indexedThroughBlock: z.string().nullable(),
           events: z.array(
-            z.object({ name: z.string(), hash: z.string() }).passthrough()
+            z.object({
+              name: z.string(),
+              hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+              block: z
+                .string()
+                .regex(/^[0-9]+$/)
+                .optional()
+            })
           )
         })
         .parse(await portalRequest(`/gifts/${giftId}/history`)),
@@ -168,7 +180,12 @@ export function GradingGiftPage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [payGas, setPayGas] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [sponsorshipFallback, setSponsorshipFallback] = useState<{
+    giftId: string;
+    wallet: string;
+    open: boolean;
+  } | null>(null);
   const [transferTo, setTransferTo] = useState("");
   const preview = useQuery({
     queryKey: ["gift-card-preview", tokenId],
@@ -201,6 +218,12 @@ export function GradingGiftPage() {
     gift.link.available &&
     Number(gift.link.expiresAt) > Date.now() / 1000 &&
     secretMatches;
+
+  const shareUrl =
+    share ||
+    (manages && claimable && secret && gift
+      ? `${window.location.origin}/grading/gifts/${gift.id}#${secret}`
+      : "");
 
   const currentWallet = useRef({ address, chainId });
   currentWallet.current = { address, chainId };
@@ -300,12 +323,15 @@ export function GradingGiftPage() {
   }
 
   async function shareGift() {
-    if (!share) return;
+    if (!shareUrl) return;
     try {
       if (navigator.share)
-        await navigator.share({ title: "A Yunipals gift for you", url: share });
+        await navigator.share({
+          title: "A Yunipals gift for you",
+          url: shareUrl
+        });
       else {
-        await navigator.clipboard.writeText(share);
+        await navigator.clipboard.writeText(shareUrl);
         setMessage(
           "Gift link copied. Send it to the person you want to surprise."
         );
@@ -491,8 +517,9 @@ export function GradingGiftPage() {
       "Link created for one year. Copy it now; the secret is not saved. Any previous link is invalid."
     );
   }
-  async function redeem(open: boolean) {
+  async function redeem(open: boolean, payGas = false) {
     if (!config || !gift || !address || !wallet.data || !client) return;
+    setSponsorshipFallback(null);
     const deadline = (await client.getBlock()).timestamp + 300n;
     const recipient = address;
     setTransaction({
@@ -540,6 +567,22 @@ export function GradingGiftPage() {
               action,
               version: gift.link.version
             })
+          }).catch((error: unknown) => {
+            // Offer paid fallback only for the relay's explicit pre-submission
+            // refusal. A network error could hide an already submitted claim.
+            if (
+              error instanceof PortalRequestError &&
+              error.status === 503 &&
+              error.message ===
+                "Sponsorship is unavailable. You can submit with your wallet."
+            ) {
+              setSponsorshipFallback({
+                giftId: gift.id,
+                wallet: address,
+                open
+              });
+            }
+            throw error;
           })
         );
       await confirm(open ? "Open gift" : "Claim gift", response.hash as Hex);
@@ -748,7 +791,7 @@ export function GradingGiftPage() {
               </button>
             </form>
           ) : !gift ? (
-            <p role="status">Loading gift contents…</p>
+            <YunipalsLoader label="Loading gift contents…" />
           ) : (
             <>
               <p className="text-xl font-bold">
@@ -884,7 +927,7 @@ export function GradingGiftPage() {
                       </button>
                     </details>
                   )}
-                  {(owns || manages) && !share && (
+                  {(owns || manages) && !shareUrl && (
                     <div className="space-y-2">
                       <button
                         className={boosterButtonClass}
@@ -892,13 +935,13 @@ export function GradingGiftPage() {
                         onClick={() => void run("Share gift", link)}
                       >
                         <Share2 size={18} aria-hidden="true" />
-                        Share gift
+                        {manages ? "Create replacement link" : "Share gift"}
                       </button>
                       <p className="text-sm text-muted">
                         Creates a link valid for one year. Anyone with the link
                         can claim the gift.
                         {manages
-                          ? " Your previous link will stop working."
+                          ? " To reuse your current link, open the original full link you saved or sent. Creating a replacement invalidates it."
                           : ""}
                       </p>
                     </div>
@@ -935,22 +978,6 @@ export function GradingGiftPage() {
                       already claimed. Ask the sender for the current link.
                     </p>
                   )}
-                  {gift.sponsored && (
-                    <details className="text-sm text-muted">
-                      <summary className="cursor-pointer">
-                        Transaction options
-                      </summary>
-                      <label className="mt-2 flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={payGas}
-                          disabled={busy}
-                          onChange={(event) => setPayGas(event.target.checked)}
-                        />
-                        Use my ETH to pay gas instead of sponsorship
-                      </label>
-                    </details>
-                  )}
                   <p className="text-sm text-muted">
                     {gift.sponsored
                       ? "Claiming and opening are gas sponsored."
@@ -960,7 +987,7 @@ export function GradingGiftPage() {
               )}
             </>
           )}
-          {share && (
+          {shareUrl && (
             <div className="space-y-3">
               <button
                 className={boosterButtonClass}
@@ -973,7 +1000,7 @@ export function GradingGiftPage() {
                 Gift link
                 <input
                   readOnly
-                  value={share}
+                  value={shareUrl}
                   className={giftInputClass}
                   onFocus={(event) => event.target.select()}
                 />
@@ -981,7 +1008,7 @@ export function GradingGiftPage() {
               <button
                 className={dialogButtonVariants({ variant: "secondary" })}
                 onClick={() =>
-                  void navigator.clipboard.writeText(share).then(
+                  void navigator.clipboard.writeText(shareUrl).then(
                     () => setMessage("Secret link copied."),
                     () => setMessage("Select the link and copy it manually.")
                   )
@@ -1000,32 +1027,6 @@ export function GradingGiftPage() {
               )}
             </div>
           )}
-          {giftId && historyQuery.data && (
-            <details className="text-sm text-muted">
-              <summary className="cursor-pointer font-bold">
-                Confirmed gift history
-              </summary>
-              <ul className="mt-2 space-y-1">
-                {historyQuery.data.events.map((event, index) => (
-                  <li key={`${event.hash}:${index}`}>
-                    {(
-                      {
-                        GiftCreated: "Gift created",
-                        GiftOpened: "Gift opened",
-                        LinkCreated: "Secret link created",
-                        LinkClaimed: "Gift claimed",
-                        LinkWithdrawn: "Link invalidated",
-                        Transfer: "Gift transferred"
-                      } as Record<string, string>
-                    )[event.name] ?? "Gift updated"}
-                  </li>
-                ))}
-              </ul>
-              {!historyQuery.data.events.length && (
-                <p>Waiting for confirmed activity.</p>
-              )}
-            </details>
-          )}
           {message && (
             <p role="status" className="break-words text-sm">
               {message}
@@ -1033,6 +1034,82 @@ export function GradingGiftPage() {
           )}
         </div>
       </div>
+      {giftId && (
+        <section className="mt-8 min-w-0" aria-label="Gift history">
+          <TransactionHistory
+            title="Gift history"
+            count={historyQuery.data?.events.length ?? 0}
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+          >
+            <div className="py-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <p className="text-sm text-muted">Confirmed activity</p>
+                <button
+                  type="button"
+                  className="rounded-full p-2 text-grape hover:bg-lavender/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape disabled:opacity-50"
+                  aria-label="Refresh gift history"
+                  title="Refresh gift history"
+                  disabled={historyQuery.isFetching}
+                  onClick={() => void historyQuery.refetch()}
+                >
+                  <RefreshCw
+                    size={18}
+                    aria-hidden="true"
+                    className={cn(
+                      historyQuery.isFetching && "motion-safe:animate-spin"
+                    )}
+                  />
+                </button>
+              </div>
+              {historyQuery.isPending ? (
+                <YunipalsLoader label="Loading gift history…" />
+              ) : historyQuery.isError ? (
+                <p role="alert" className="text-sm text-muted">
+                  Gift history is temporarily unavailable. Refresh to try again.
+                </p>
+              ) : historyQuery.data.events.length ? (
+                <DataTable
+                  caption="Confirmed gift history"
+                  headers={["Activity", "Block", "Transaction"]}
+                  rows={historyQuery.data.events.map((event, index) => ({
+                    key: `${event.hash}:${index}`,
+                    label:
+                      (
+                        {
+                          GiftCreated: "Gift created",
+                          GiftOpened: "Gift opened",
+                          LinkCreated: "Gift link created",
+                          LinkClaimed: "Gift claimed",
+                          LinkWithdrawn: "Link invalidated",
+                          Transfer: "Gift transferred"
+                        } as Record<string, string>
+                      )[event.name] ?? "Gift updated",
+                    values: [
+                      event.block ?? "—",
+                      explorer ? (
+                        <TransactionLink
+                          key="transaction"
+                          compact
+                          href={`${explorer}/tx/${event.hash}`}
+                        >
+                          View transaction
+                        </TransactionLink>
+                      ) : (
+                        "—"
+                      )
+                    ]
+                  }))}
+                />
+              ) : (
+                <p role="status" className="text-sm text-muted">
+                  Waiting for confirmed activity.
+                </p>
+              )}
+            </div>
+          </TransactionHistory>
+        </section>
+      )}
       <DialogSurface
         ref={dialog}
         aria-labelledby={dialogTitle}
@@ -1068,6 +1145,31 @@ export function GradingGiftPage() {
             <RefreshCw size={18} aria-hidden="true" />
           </button>
         )}
+        {!busy &&
+          sponsorshipFallback &&
+          sponsorshipFallback.giftId === giftId &&
+          sponsorshipFallback.wallet === address &&
+          (owns || claimable) && (
+            <div className="mt-4 space-y-3">
+              <p className="text-sm text-muted">
+                Gas sponsorship is unavailable. You can try again later for
+                free, or choose to pay the network fee from your wallet.
+              </p>
+              <button
+                className={dialogButtonVariants({ variant: "secondary" })}
+                onClick={() =>
+                  void run(
+                    sponsorshipFallback.open ? "Open gift" : "Claim gift",
+                    () => redeem(sponsorshipFallback.open, true)
+                  )
+                }
+              >
+                {sponsorshipFallback.open
+                  ? "Open gift · pay gas"
+                  : "Claim gift · pay gas"}
+              </button>
+            </div>
+          )}
         {!busy && (
           <button
             className={cn(dialogButtonVariants(), "mt-4")}
