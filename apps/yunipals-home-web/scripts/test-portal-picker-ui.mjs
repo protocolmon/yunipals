@@ -495,7 +495,16 @@ try {
   await page.getByRole("combobox", { name: "Portal (optional)" }).click();
   const currentOption = page.locator('[role="option"][data-select-value="2"]');
   await currentOption.getByText("2 matching cards", { exact: true }).waitFor();
-  assert.equal(await currentOption.locator("img").count(), 4);
+  assert.equal(await currentOption.locator("img").count(), 5);
+  const portalThumb = currentOption.locator("img").first();
+  await portalThumb.evaluate((img) => img.decode());
+  assert.equal(
+    await portalThumb.getAttribute("src"),
+    "/images/portals/rainbow-portal-card-v3.webp"
+  );
+  const thumbBox = await portalThumb.boundingBox();
+  assert(thumbBox.width >= 48 && thumbBox.width <= 56);
+  assert(Math.abs(thumbBox.height / thumbBox.width - 1.5) < 0.02);
   assert.equal(
     await currentOption.locator('img[src$="any-v1.webp"]').count(),
     2
