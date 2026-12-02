@@ -422,10 +422,12 @@ export function registerGiftRoutes(
       return response;
     }
   });
-  router.get("/v1/portals/gifts/promo/:tokenId.png", async (c) => {
+  router.get("/v1/portals/gifts/promo/:filename", async (c) => {
+    const match = /^([0-9]+)\.png$/.exec(c.req.param("filename"));
+    if (!match) throw new PortalUserError("Invalid PROMO artwork path.", 400);
+    const tokenId = BigInt(uint.parse(match[1]));
     const runtime = await get(),
       config = await giftContracts(runtime.chain);
-    const tokenId = BigInt(uint.parse(c.req.param("tokenId")));
     const provenance = await runtime.chain.client.readContract({
       address: config.promo,
       abi: cardPromoRegistryAbi,
