@@ -4,6 +4,9 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { renderAsync } from "@resvg/resvg-js";
 import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
   createWalletClient,
   defineChain,
   custom,
@@ -51,8 +54,9 @@ const relayInput = z
     version: uint.optional()
   })
   .strict();
-const json = (v: unknown) =>
+const json = (v: unknown, status = 200) =>
   new Response(JSON.stringify(portalJson(v)), {
+    status,
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
   });
 
@@ -276,96 +280,154 @@ export function registerGiftRoutes(
     });
   });
   router.post("/v1/portals/gifts/relay", async (c) => {
-    const body = relayInput.parse(await c.req.json()),
-      runtime = await get(),
-      relay = runtime.giftRelay;
-    if (!relay)
-      throw new PortalUserError(
-        "Sponsorship is unavailable. You can submit with your wallet.",
+    const body = relayInput.parse(await c.req.json());
+    let stage = "runtime";
+    try {
+      const runtime = await get(),
+        relay = runtime.giftRelay;
+      if (!relay)
+        throw new PortalUserError(
+          "Sponsorship is unavailable. You can submit with your wallet.",
+          503
+        );
+      stage = "contracts";
+      const config = await giftContracts(runtime.chain);
+      stage = "permissions";
+      const relayAddress = relay.sender.wallet.account.address;
+      const privileged = await Promise.all(
+        [
+          zeroHash,
+          ...[
+            "GRADER_ROLE",
+            "INTAKE_ROLE",
+            "CONFIG_ROLE",
+            "UPGRADER_ROLE",
+            "PAUSER_ROLE"
+          ].map((role) => keccak256(toHex(role)))
+        ].map((role) =>
+          runtime.chain.client.readContract({
+            address: config.grading,
+            abi: parseAbi([
+              "function hasRole(bytes32,address) view returns (bool)"
+            ]),
+            functionName: "hasRole",
+            args: [role, relayAddress]
+          })
+        )
+      );
+      const owner = await runtime.chain.client.readContract({
+        address: config.gifts,
+        abi: gradingGiftsAbi,
+        functionName: "owner"
+      });
+      if (
+        privileged.some(Boolean) ||
+        owner.toLowerCase() === relayAddress.toLowerCase()
+      )
+        throw new Error("Gift relay must use a separate unprivileged wallet.");
+      stage = "authorization";
+      const now = (await runtime.chain.client.getBlock()).timestamp,
+        deadline = BigInt(body.deadline);
+      if (
+        deadline <= now ||
+        deadline > now + 600n ||
+        body.recipient === zeroAddress
+      )
+        throw new PortalUserError("The gift authorization expired.");
+      const to = body.action === "open" ? config.gifts : config.escrow;
+      const data =
+        body.action === "open"
+          ? encodeFunctionData({
+              abi: gradingGiftsAbi,
+              functionName: "openFor",
+              args: [
+                BigInt(body.giftId),
+                body.recipient as Address,
+                deadline,
+                body.signature as Hex
+              ]
+            })
+          : encodeFunctionData({
+              abi: giftLinkEscrowAbi,
+              functionName: "claim",
+              args: [
+                BigInt(body.giftId),
+                BigInt(uint.parse(body.version)),
+                body.recipient as Address,
+                body.action === "claim-open",
+                deadline,
+                body.signature as Hex
+              ]
+            });
+      stage = "simulation";
+      await runtime.chain.client.call({
+        account: relay.sender.wallet.account.address,
+        to,
+        data
+      });
+      stage = "submission";
+      const hash = await relay.sender.send({
+        operation: `gift:${keccak256(data)}`,
+        to,
+        data
+      });
+      return json({ hash, state: "submitted" });
+    } catch (error) {
+      if (error instanceof PortalUserError || error instanceof z.ZodError)
+        throw error;
+      const reverted =
+        error instanceof BaseError &&
+        error.walk(
+          (cause) =>
+            cause instanceof ContractFunctionRevertedError ||
+            cause instanceof ExecutionRevertedError
+        );
+      const contractRejected =
+        reverted instanceof ContractFunctionRevertedError ||
+        reverted instanceof ExecutionRevertedError;
+      // Fixed diagnostic fields only: never log authorizations, calldata, keys,
+      // provider URLs or raw error messages.
+      console.error(
+        JSON.stringify({
+          event: "gift_relay_unavailable",
+          stage,
+          code: contractRejected
+            ? "contract_rejected"
+            : "dependency_unavailable"
+        })
+      );
+      if (stage !== "submission" && contractRejected)
+        throw new PortalUserError(
+          "This gift could not be opened. Refresh its status and check that your link is still valid.",
+          409
+        );
+      // Once the sender is entered, a durable transaction may already exist.
+      // Only failures before that boundary explicitly permit an automatic retry.
+      const preflight = stage !== "submission";
+      const response = json(
+        {
+          error: preflight
+            ? "Gift opening is temporarily unavailable. No transaction was submitted. Please try again shortly."
+            : "We could not confirm submission. Check the gift status before trying again.",
+          code: preflight
+            ? "gift_preflight_unavailable"
+            : "gift_submission_unknown"
+        },
         503
       );
-    const config = await giftContracts(runtime.chain);
-    const relayAddress = relay.sender.wallet.account.address;
-    const privileged = await Promise.all(
-      [
-        zeroHash,
-        ...[
-          "GRADER_ROLE",
-          "INTAKE_ROLE",
-          "CONFIG_ROLE",
-          "UPGRADER_ROLE",
-          "PAUSER_ROLE"
-        ].map((role) => keccak256(toHex(role)))
-      ].map((role) =>
-        runtime.chain.client.readContract({
-          address: config.grading,
-          abi: parseAbi([
-            "function hasRole(bytes32,address) view returns (bool)"
-          ]),
-          functionName: "hasRole",
-          args: [role, relayAddress]
-        })
-      )
-    );
-    const owner = await runtime.chain.client.readContract({
-      address: config.gifts,
-      abi: gradingGiftsAbi,
-      functionName: "owner"
-    });
-    if (
-      privileged.some(Boolean) ||
-      owner.toLowerCase() === relayAddress.toLowerCase()
-    )
-      throw new Error("Gift relay must use a separate unprivileged wallet.");
-    const now = (await runtime.chain.client.getBlock()).timestamp,
-      deadline = BigInt(body.deadline);
-    if (
-      deadline <= now ||
-      deadline > now + 600n ||
-      body.recipient === zeroAddress
-    )
-      throw new PortalUserError("The gift authorization expired.");
-    const to = body.action === "open" ? config.gifts : config.escrow;
-    const data =
-      body.action === "open"
-        ? encodeFunctionData({
-            abi: gradingGiftsAbi,
-            functionName: "openFor",
-            args: [
-              BigInt(body.giftId),
-              body.recipient as Address,
-              deadline,
-              body.signature as Hex
-            ]
-          })
-        : encodeFunctionData({
-            abi: giftLinkEscrowAbi,
-            functionName: "claim",
-            args: [
-              BigInt(body.giftId),
-              BigInt(uint.parse(body.version)),
-              body.recipient as Address,
-              body.action === "claim-open",
-              deadline,
-              body.signature as Hex
-            ]
-          });
-    await runtime.chain.client.call({
-      account: relay.sender.wallet.account.address,
-      to,
-      data
-    });
-    const hash = await relay.sender.send({
-      operation: `gift:${keccak256(data)}`,
-      to,
-      data
-    });
-    return json({ hash, state: "submitted" });
+      if (preflight) {
+        response.headers.set("Retry-After", "15");
+        response.headers.set("Access-Control-Expose-Headers", "Retry-After");
+      }
+      return response;
+    }
   });
-  router.get("/v1/portals/gifts/promo/:tokenId.png", async (c) => {
+  router.get("/v1/portals/gifts/promo/:filename", async (c) => {
+    const match = /^([0-9]+)\.png$/.exec(c.req.param("filename"));
+    if (!match) throw new PortalUserError("Invalid PROMO artwork path.", 400);
+    const tokenId = BigInt(uint.parse(match[1]));
     const runtime = await get(),
       config = await giftContracts(runtime.chain);
-    const tokenId = BigInt(uint.parse(c.req.param("tokenId")));
     const provenance = await runtime.chain.client.readContract({
       address: config.promo,
       abi: cardPromoRegistryAbi,

@@ -7,7 +7,7 @@ import {
   useSwitchChain
 } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   encodeFunctionData,
@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/transaction";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { DataTable } from "@/components/ui/table";
-import { PortalRequestError } from "@/lib/portalRetry";
+import { PortalRequestError, retryGiftPreflight } from "@/lib/portalRetry";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
 import {
@@ -77,6 +77,7 @@ export function GradingGiftPage() {
   const queryClient = useQueryClient();
   const { giftId } = useParams(),
     navigate = useNavigate();
+  const { pathname, hash } = useLocation();
   const { address, chainId } = useAccount(),
     wallet = useWalletClient(),
     switcher = useSwitchChain();
@@ -174,10 +175,10 @@ export function GradingGiftPage() {
   });
   const [tokenId, setTokenId] = useState("");
   const [lookup, setLookup] = useState("");
+  // Keep the bearer secret in the fragment so reloads retain access. Fragments
+  // stay in the browser; claims send a recipient-bound signature, not the secret.
   const [secret, setSecret] = useState<Hex | null>(() =>
-    /^#0x[0-9a-fA-F]{64}$/.test(window.location.hash)
-      ? (window.location.hash.slice(1) as Hex)
-      : null
+    /^#0x[0-9a-fA-F]{64}$/.test(hash) ? (hash.slice(1) as Hex) : null
   );
   const [share, setShare] = useState(""),
     [message, setMessage] = useState(""),
@@ -198,19 +199,20 @@ export function GradingGiftPage() {
     open: boolean;
   } | null>(null);
   const [transferTo, setTransferTo] = useState("");
+  useEffect(() => {
+    // Fragment navigation does not remount this page. Re-read the current link
+    // for pasted URLs, router navigation and back/forward, including removal.
+    setSecret(
+      /^#0x[0-9a-fA-F]{64}$/.test(hash) ? (hash.slice(1) as Hex) : null
+    );
+    setShare("");
+    setSponsorshipFallback(null);
+  }, [pathname, hash]);
   const preview = useQuery({
     queryKey: ["gift-card-preview", tokenId],
     queryFn: () => fetchPortalCard(tokenId),
     enabled: /^[1-9][0-9]{0,77}$/.test(tokenId)
   });
-  useEffect(() => {
-    if (window.location.hash)
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search
-      );
-  }, []);
   const same = (value?: string) =>
     !!address && value?.toLowerCase() === address.toLowerCase();
   const owns = same(gift?.owner),
@@ -230,8 +232,9 @@ export function GradingGiftPage() {
     Number(gift.link.expiresAt) > Date.now() / 1000 &&
     secretMatches;
 
-  // A bearer link is a recipient entry point, even when its sender opens it.
-  const recipientView = Boolean(secret && !share);
+  // An active bearer link is a recipient entry point, even for its sender.
+  // Once claimed, an old fragment must not hide the new owner's gift controls.
+  const recipientView = Boolean(secret && !share && gift?.link.available);
 
   const shareUrl =
     share ||
@@ -527,6 +530,7 @@ export function GradingGiftPage() {
   async function redeem(open: boolean, payGas = false) {
     if (!config || !gift || !address || !wallet.data || !client) return;
     setSponsorshipFallback(null);
+    const claimLocation = window.location.pathname + window.location.hash;
     const deadline = (await client.getBlock()).timestamp + 300n;
     const recipient = address;
     setTransaction({
@@ -563,18 +567,38 @@ export function GradingGiftPage() {
       const response = z
         .object({ hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) })
         .parse(
-          await portalRequest("/gifts/relay", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              giftId: gift.id,
-              recipient,
-              deadline: deadline.toString(),
-              signature,
-              action,
-              version: gift.link.version
-            })
-          }).catch((error: unknown) => {
+          await retryGiftPreflight(
+            () =>
+              portalRequest("/gifts/relay", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  giftId: gift.id,
+                  recipient,
+                  deadline: deadline.toString(),
+                  signature,
+                  action,
+                  version: gift.link.version
+                })
+              }),
+            () => {
+              checkWallet();
+              if (
+                window.location.pathname + window.location.hash !==
+                claimLocation
+              )
+                throw new Error(
+                  "The gift link changed. Open the current gift again."
+                );
+            },
+            () =>
+              setTransaction({
+                title: open ? "Open gift" : "Claim gift",
+                tone: "pending",
+                status:
+                  "Reconnecting to open your gift… No transaction has been submitted."
+              })
+          ).catch((error: unknown) => {
             // Offer paid fallback only for the relay's explicit pre-submission
             // refusal. A network error could hide an already submitted claim.
             if (
@@ -657,7 +681,7 @@ export function GradingGiftPage() {
   const goToGrading = () => {
     if (!opening) return;
     setOpenedGift(null);
-    navigate(`/grading?card=${opening.tokenId}#portal-cast`);
+    navigate(`/grading?card=${opening.tokenId}`);
   };
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
@@ -843,7 +867,7 @@ export function GradingGiftPage() {
               {gift.opened && !gift.alreadyGraded && (
                 <Link
                   className={boosterButtonClass}
-                  to={`/grading?card=${gift.tokenId}#portal-cast`}
+                  to={`/grading?card=${gift.tokenId}`}
                 >
                   Grade this card
                 </Link>

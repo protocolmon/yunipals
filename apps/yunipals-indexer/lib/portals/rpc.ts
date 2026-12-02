@@ -76,7 +76,15 @@ function providerFailure(error: unknown) {
   );
 }
 
-export function portalRpcTransport(urls: readonly string[], chainId: number) {
+export function portalRpcTransport(
+  urls: readonly string[],
+  chainId: number,
+  report: (event: {
+    event: "portal_rpc_unavailable" | "portal_rpc_recovered";
+    endpoint: number;
+    retryAfterMs?: number;
+  }) => void = (event) => console.warn(JSON.stringify(event))
+) {
   if (!urls.length) throw new Error("A portal RPC endpoint is required.");
   return fallback(
     urls.map((url, index) => {
@@ -120,6 +128,11 @@ export function portalRpcTransport(urls: readonly string[], chainId: number) {
               if (!verified || recovering) await verifyChain();
               const result = await endpoint.request(args);
               if (attemptGeneration === generation) {
+                if (recovering)
+                  report({
+                    event: "portal_rpc_recovered",
+                    endpoint: index + 1
+                  });
                 retryAt = 0;
                 failures = 0;
               }
@@ -137,8 +150,18 @@ export function portalRpcTransport(urls: readonly string[], chainId: number) {
                     300_000,
                     portalRpcCooldownMs * 2 ** Math.min(failures++, 4)
                   );
+                report({
+                  event: "portal_rpc_unavailable",
+                  endpoint: index + 1,
+                  retryAfterMs: retryAt - Date.now()
+                });
               } else if (!wrongChain && attemptGeneration === generation) {
                 // A legitimate RPC error still proves the provider responded.
+                if (recovering)
+                  report({
+                    event: "portal_rpc_recovered",
+                    endpoint: index + 1
+                  });
                 retryAt = 0;
                 failures = 0;
               }

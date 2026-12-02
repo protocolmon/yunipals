@@ -164,10 +164,12 @@ describe("portal RPC compatibility", () => {
       if (host === "one.test" && !healthy) return new Error("unavailable");
       return host === "one.test" ? "0x1" : "0x2";
     });
+    const report = vi.fn();
     const client = createPublicClient({
       transport: portalRpcTransport(
         ["https://one.test", "https://two.test"],
-        8453
+        8453,
+        report
       )
     });
     const read = () => client.request({ method: "eth_blockNumber" });
@@ -186,6 +188,11 @@ describe("portal RPC compatibility", () => {
     seen.length = 0;
     expect(await read()).toBe("0x1");
     expect(seen).toEqual(["one.test:eth_chainId", "one.test:eth_blockNumber"]);
+    expect(report.mock.calls.map(([event]) => event)).toEqual([
+      { event: "portal_rpc_unavailable", endpoint: 1, retryAfterMs: 30_000 },
+      { event: "portal_rpc_unavailable", endpoint: 1, retryAfterMs: 60_000 },
+      { event: "portal_rpc_recovered", endpoint: 1 }
+    ]);
   });
   it("permits only one recovery probe and checks its chain before readmission", async () => {
     let now = Date.now(),
