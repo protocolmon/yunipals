@@ -94,10 +94,12 @@ inputs.push({
 });
 inputs.sort((a, b) => a.path.localeCompare(b.path));
 const raw = result.outputFiles[0].contents;
-// Bundling moves import.meta.url to dist/. Keep the slab renderer's pinned
-// fonts beside the bundle so publication never depends on host system fonts.
+// Bundling moves import.meta.url to dist/. Both slab publication and the gift
+// PROMO image endpoint need pinned fonts beside the bundle.
 const assets = inputs.some((input) =>
-  input.path.endsWith("/lib/portals/slab.ts")
+  ["/lib/portals/slab.ts", "/lib/portals/gifts.ts"].some((renderer) =>
+    input.path.endsWith(renderer)
+  )
 )
   ? ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "LICENSE.txt"].map((name) => {
       const source = "apps/yunipals-indexer/lib/portals/fonts/" + name;
