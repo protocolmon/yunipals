@@ -7,6 +7,7 @@ import {
   portalArtworkCutoutRecipe,
   renderPortalMatchArtwork,
   portalMatchBorderRecipe,
+  portalMatchCaseRecipe,
   renderNamedPortalArtwork
 } from "@protopals/yunipals-market-core/portalSlab";
 import { portalAssetHash, type PortalAssets } from "./assets.js";
@@ -33,7 +34,7 @@ export async function publishPortalSlab(
   }
 ) {
   const renderer = input.portalMatch
-    ? `${portalSlabRenderer}/fused-edge-v2/match-label-v3`
+    ? `${portalSlabRenderer}/fused-edge-v2/match-label-v3/prismatic-case-v1`
     : portalSlabRenderer;
   const image = await assets.input(
     input.result.artwork.uri,
@@ -113,6 +114,7 @@ export async function publishPortalSlab(
     cardName: input.cardName ?? null,
     namedArtwork: namedArtwork ?? null,
     naming: input.naming ?? null,
+    caseRecipe: input.portalMatch ? portalMatchCaseRecipe : null,
     cutoutRecipe: cutout ? portalArtworkCutoutRecipe : null,
     borderRecipe: input.portalMatch ? portalMatchBorderRecipe : null,
     renderer,

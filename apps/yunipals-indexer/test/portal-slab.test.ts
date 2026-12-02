@@ -233,5 +233,13 @@ describe("slab artwork silhouette and match label", () => {
     expect(pixel(plain, 70, 200)[0]).toBeGreaterThan(220);
     expect(pixel(matched, 70, 200)[0]).toBeLessThan(110);
     expect(pixel(matched, 0, 0)[3]).toBe(0);
+    // The case differs independently of the label; the card itself is identical.
+    expect(pixel(plain, 29, 650)[0]).toBeGreaterThan(180);
+    expect(pixel(matched, 29, 650)[0]).toBeLessThan(140);
+    expect(pixel(matched, 360, 800)).toEqual(pixel(plain, 360, 800));
+    expect(matchSvg).toContain(
+      'data-slab-case="portal-match/prismatic-case-v1"'
+    );
+    expect(plainSvg).toContain('data-slab-case="standard"');
   });
 });
