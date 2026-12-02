@@ -82,7 +82,7 @@ const createdLog = {
 const modules = {
   "virtual:gift-wallet.ts": `import {useState} from 'react';export const useAccount=()=>{const[address,setAddress]=useState('${addr(9)}');window.__setGiftAccount=setAddress;return{address,chainId:window.__walletChain ?? 8453};};export const useWalletClient=()=>({data:{sendTransaction:async(tx)=>{await window.__walletGate;if(window.__rejectWallet)throw new Error('Transaction cancelled in your wallet.');window.__sent.push({...tx,value:tx.value.toString()});return '0x'+window.__sent.length.toString(16).padStart(64,'0');}}});export const useSwitchChain=()=>({switchChain:()=>{}});export const useConnectModal=()=>({openConnectModal:()=>{}});
  export const usePublicClient=({chainId})=>{window.__balanceChain=chainId;return({getBalance:async({address})=>window.__readGiftBalance('ETH',address),getBlock:async()=>({timestamp:BigInt(Math.floor(Date.now()/1000))}),call:async()=>({}),waitForTransactionReceipt:async({hash,onReplaced})=>{window.__waited.push(hash);await window.__receiptGate;if(window.__receiptFailure)throw new Error('RPC unavailable');if(window.__cancelReplacement){onReplaced({reason:'cancelled',transaction:{hash:'0x'+'b'.repeat(64)}});}return {status:window.__revert?'reverted':'success',transactionHash:hash,logs:[${JSON.stringify(createdLog)}]};},readContract:async({address,functionName,args})=>functionName==='ownerOf'?'${addr(9)}':['historyCount','allowance'].includes(functionName)?0n:functionName==='balanceOf'?window.__readGiftBalance('USDC',args[0]):({cards:'${config.cards}',usdc:'${config.usdc}',promoRegistry:'${config.promo}',issuer:'${config.gifts}',linkEscrow:'${config.escrow}',gifts:'${config.gifts}',grading:'${config.grading}'}[functionName])});};`,
-  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};window.__sent=[];window.__waited=[];function Navigation(){window.__giftNavigate=useNavigate();return null;}const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={['/grading/gifts/1']}><Navigation/><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
+  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate,useLocation}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};window.__sent=[];window.__waited=[];function Navigation(){window.__giftNavigate=useNavigate();const location=useLocation();return <output data-testid="location">{location.pathname+location.search+location.hash}</output>;}const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={['/grading/gifts/1']}><Navigation/><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/><Route path='/grading' element={<h1>Grading destination</h1>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "gift-ui-"));
 const server = await createServer({
@@ -209,7 +209,7 @@ try {
       const body = JSON.parse(request.postData());
       claims++;
       assert.equal(body.recipient.toLowerCase(), addr(9));
-      assert.equal(body.action, "claim-open");
+      assert(["claim", "claim-open"].includes(body.action));
       assert(
         await verifyTypedData({
           address: signer.address,
@@ -233,13 +233,14 @@ try {
             giftId: 1n,
             version: 1n,
             recipient: addr(9),
-            open: true,
+            open: body.action === "claim-open",
             deadline: BigInt(body.deadline)
           },
           signature: body.signature
         })
       );
-      gift.opened = true;
+      gift.opened = body.action === "claim-open";
+      gift.owner = addr(9);
       gift.link.available = false;
       return route.fulfill({
         json: { hash: `0x${"a".repeat(64)}`, state: "submitted" }
@@ -267,7 +268,7 @@ try {
   releaseGift();
   releaseHistory();
   await page
-    .getByRole("button", { name: "Claim & open", exact: true })
+    .getByRole("button", { name: "Open your gift", exact: true })
     .waitFor();
   assert.equal(new URL(page.url()).hash, "");
   assert.equal(claims, 0);
@@ -276,6 +277,35 @@ try {
     0
   );
   assert.equal(await page.getByRole("checkbox").count(), 0);
+  await page.evaluate(() => window.__setGiftAccount(undefined));
+  await page
+    .getByRole("button", { name: "Connect wallet to receive your gift" })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Open your gift", exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "View Yunipals card 508 larger" })
+      .count(),
+    0
+  );
+  await page
+    .getByRole("img", {
+      name: "A sealed holographic Yunipals gift pack with a golden bow"
+    })
+    .waitFor();
+  await page.screenshot({
+    path: "/tmp/yunipals-gift-pack-desktop.png",
+    fullPage: true
+  });
+  await page.evaluate((account) => window.__setGiftAccount(account), addr(9));
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert(
     await page.evaluate(
@@ -283,21 +313,46 @@ try {
     )
   );
   await page
-    .getByRole("button", { name: "View Yunipals card 508 larger" })
+    .getByRole("button", { name: "View Yunipals gift pack larger" })
     .scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
-    const img = document.querySelector('img[alt="Yunipals card 508"]');
+    const img = document.querySelector(
+      'img[alt="A sealed holographic Yunipals gift pack with a golden bow"]'
+    );
     return img?.complete && img.naturalWidth > 0;
+  });
+  assert.equal(
+    await page
+      .getByRole("button", { name: "View Yunipals card 508 larger" })
+      .count(),
+    0
+  );
+  assert.equal(await page.getByText("Card #508", { exact: false }).count(), 0);
+  await page.screenshot({
+    path: "/tmp/yunipals-gift-pack-mobile.png",
+    fullPage: true
   });
   if (values.screenshot)
     await page.screenshot({ path: values.screenshot, fullPage: true });
   await page.evaluate(() => {
     window.__receiptFailure = true;
   });
-  await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", { name: "Your gift transaction" });
   await dialog.getByRole("button", { name: "Check status" }).waitFor();
   assert.equal(claims, 1);
+  assert.equal(
+    await page.getByRole("dialog", { name: "Yunipals pack opening" }).count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "View Yunipals card 508 larger" })
+      .count(),
+    0
+  );
   assert.equal(
     await dialog
       .getByRole("link", { name: "View transaction" })
@@ -308,18 +363,33 @@ try {
     window.__receiptFailure = false;
   });
   await dialog.getByRole("button", { name: "Check status" }).click();
-  await dialog.getByRole("button", { name: "Done", exact: true }).click();
-  await page
-    .getByText("Gift opened. Your card, USDC and ETH are in your wallet.")
+  const opening = page.getByRole("dialog", { name: "Yunipals pack opening" });
+  await opening.waitFor();
+  assert.equal(await dialog.isVisible(), false);
+  await opening.getByRole("button", { name: "Rip pack seal" }).click();
+  await opening
+    .getByRole("button", { name: "Grade my card", exact: true })
     .waitFor();
+  await page.screenshot({ path: "/tmp/yunipals-gift-reveal-mobile.png" });
+  assert.equal(
+    await opening
+      .getByRole("button", { name: "Grade my card" })
+      .evaluate((el) => el === document.activeElement),
+    true
+  );
+  await opening.getByRole("button", { name: "Grade my card" }).click();
+  await page.getByRole("heading", { name: "Grading destination" }).waitFor();
+  assert.equal(
+    await page.getByTestId("location").textContent(),
+    "/grading?card=508#portal-cast"
+  );
   assert.equal(claims, 1);
   assert(!requests.some((request) => request.includes(secret)));
-  await page.getByText("View the card and its history").waitFor();
   await page.reload();
   await page.getByText("View the card and its history").waitFor();
   assert.equal(
     await page
-      .getByRole("button", { name: "Claim & open", exact: true })
+      .getByRole("button", { name: "Open your gift", exact: true })
       .count(),
     0
   );
@@ -548,11 +618,12 @@ try {
   });
   // History uses the shared table, including distinct events in one transaction.
   gift.opened = false;
+  gift.owner = config.escrow;
   gift.link.available = true;
   await page.goto(`${origin}/__gift#${secret}`);
   await page.reload();
   await page
-    .getByRole("button", { name: "Claim & open", exact: true })
+    .getByRole("button", { name: "Open your gift", exact: true })
     .waitFor();
   const history = page.getByRole("region", {
     name: "Gift history",
@@ -596,7 +667,9 @@ try {
   await history.getByText("Waiting for confirmed activity.").waitFor();
   // Unknown relay errors cannot invite a second, paid transaction.
   relayMode = "network-error";
-  await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
   await dialog.getByText("Portals are temporarily unavailable.").waitFor();
   assert.equal(
     await dialog.getByRole("button", { name: "Open gift · pay gas" }).count(),
@@ -604,7 +677,9 @@ try {
   );
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   relayMode = "unavailable";
-  await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
   const paidFallback = dialog.getByRole("button", {
     name: "Open gift · pay gas",
     exact: true
@@ -612,7 +687,9 @@ try {
   await paidFallback.waitFor();
   assert.equal(await page.evaluate(() => window.__sent.length), 0);
   await paidFallback.click();
-  await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
+  await opening.waitFor();
+  await opening.getByRole("button", { name: "Close pack opening" }).click();
+  await page.getByRole("heading", { name: "Grading destination" }).waitFor();
   assert.equal(await page.evaluate(() => window.__sent.length), 1);
   assert.equal(await page.evaluate(() => window.__sent[0].to), config.escrow);
   assert.equal(claims, 1, "Paid fallback must not call the relay again");
@@ -649,9 +726,57 @@ try {
     await page.getByRole("button", { name: "Share gift", exact: true }).count(),
     0
   );
+  // Claiming without opening preserves the surprise and does not start grading.
+  gift.link.depositor = addr(10);
+  gift.owner = config.escrow;
+  gift.opened = false;
+  gift.link.available = true;
+  relayMode = "normal";
+  await page.goto(`${origin}/__gift#${secret}`);
+  await page.reload();
+  await page.getByRole("button", { name: "Keep wrapped", exact: true }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByText(
+      "Gift claimed. Keep it unopened or use Share gift to pass it on."
+    )
+    .waitFor();
+  assert.equal(await opening.count(), 0);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "View Yunipals card 508 larger" })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page.getByTestId("location").textContent(),
+    "/grading/gifts/1"
+  );
+  // Reduced motion still has a deliberate reveal, followed by the same handoff.
+  gift.owner = config.escrow;
+  gift.link.available = true;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${origin}/__gift#${secret}`);
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
+  await opening.waitFor();
+  assert.equal(
+    await opening.getByRole("button", { name: "Grade my card" }).count(),
+    0
+  );
+  await opening.getByRole("button", { name: "Rip pack seal" }).click();
+  await opening.getByRole("button", { name: "Grade my card" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { name: "Grading destination" }).waitFor();
+  assert.equal(
+    await page.getByTestId("location").textContent(),
+    "/grading?card=508#portal-cast"
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
   );
 } finally {
   await browser?.close();

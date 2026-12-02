@@ -6,8 +6,54 @@ const pickerAbi = parseAbi([
   "function matches(uint256 portalId, uint256 tokenId) view returns (bool)",
   "function pendingRequest(uint256 tokenId) view returns (uint256)",
   "function historyCount(uint256 tokenId) view returns (uint256)",
-  "function ownerOf(uint256 tokenId) view returns (address)"
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function tokenURI(uint256 tokenId) view returns (string)"
 ]);
+
+/** Select a deep-linked card from current chain state, without waiting for ownership indexing. */
+export async function loadPreferredPortalCard(
+  client: Pick<PublicClient, "getBlockNumber" | "multicall">,
+  context: Pick<PortalCardContext, "cards" | "grading" | "owner">,
+  tokenId: string
+) {
+  const blockNumber = await client.getBlockNumber();
+  const args = [BigInt(tokenId)] as const;
+  const [valid, pending, owner, grades, metadataUri] = await client.multicall({
+    blockNumber,
+    allowFailure: false,
+    contracts: [
+      {
+        address: context.grading,
+        abi: pickerAbi,
+        functionName: "validCard",
+        args
+      },
+      {
+        address: context.grading,
+        abi: pickerAbi,
+        functionName: "pendingRequest",
+        args
+      },
+      { address: context.cards, abi: pickerAbi, functionName: "ownerOf", args },
+      {
+        address: context.grading,
+        abi: pickerAbi,
+        functionName: "historyCount",
+        args
+      },
+      { address: context.cards, abi: pickerAbi, functionName: "tokenURI", args }
+    ]
+  });
+  if (owner.toLowerCase() !== context.owner.toLowerCase())
+    throw new Error(
+      "Connect the wallet that received this card, or choose another card."
+    );
+  if (!valid || pending !== 0n || grades !== 0n)
+    throw new Error(
+      "This card is already graded, busy or unavailable. Choose another card."
+    );
+  return { tokenId, metadataUri, name: "Yunipal" };
+}
 
 type PortalCardContext = {
   cards: Address;

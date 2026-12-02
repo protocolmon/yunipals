@@ -64,6 +64,10 @@ import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { assertGiftCardUngraded } from "@/lib/portalCardPicker";
 import { PortalCardPicker } from "./PortalCardPicker";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
+import { BoosterPackOpening } from "@/pages/boosters/BoosterPackOpening";
+import { ExpandablePackArtwork } from "@/pages/boosters/ExpandablePackArtwork";
+
+const giftPackImage = "/images/boosters/yunipals-gift-pack-v1.webp";
 
 const giftInputClass =
   "mt-2 block w-full rounded-full border border-line bg-white px-4 py-2.5 text-sm font-bold text-ink placeholder:font-normal placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
@@ -181,6 +185,16 @@ export function GradingGiftPage() {
     [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Capture the confirmed contents; indexer polling must not gate the reveal.
+  const [openedGift, setOpenedGift] = useState<{
+    giftId: string;
+    tokenId: string;
+    collection: string;
+    recipient: string;
+    image: string;
+    usdc: string;
+    eth: string;
+  } | null>(null);
   const [sponsorshipFallback, setSponsorshipFallback] = useState<{
     giftId: string;
     wallet: string;
@@ -612,6 +626,18 @@ export function GradingGiftPage() {
     }
     setShare("");
     setSecret(null);
+    if (open || owns) {
+      setOpenedGift({
+        giftId: gift.id,
+        tokenId: gift.tokenId,
+        collection: config.cards,
+        recipient,
+        image: portalImage(gift.image),
+        usdc: formatUnits(BigInt(gift.usdcAmount), 6),
+        eth: formatEther(BigInt(gift.ethAmount))
+      });
+      setTransactionOpen(false);
+    }
     setMessage(
       open || owns
         ? "Gift opened. Your card, USDC and ETH are in your wallet."
@@ -632,17 +658,32 @@ export function GradingGiftPage() {
     gift?.image ??
     preview.data?.publication[0]?.result.slab?.uri ??
     preview.data?.originalArtwork.uri;
+  const opening =
+    openedGift && openedGift.giftId === giftId && same(openedGift.recipient)
+      ? openedGift
+      : null;
+  const wrapped = Boolean(giftId && (!gift?.opened || busy) && !opening);
+  const goToGrading = () => {
+    if (!opening) return;
+    setOpenedGift(null);
+    navigate(`/grading?card=${opening.tokenId}#portal-cast`);
+  };
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <p className="font-bold uppercase tracking-widest text-grape">
         Yunipals Grading Gifts
       </p>
       <h1 className="mt-5 font-display text-3xl">
-        {giftId ? `Grading gift #${giftId}` : "Give a little Yunipals magic"}
+        {wrapped && !manages && !owns
+          ? "A little magic, just for you"
+          : giftId
+            ? `Grading gift #${giftId}`
+            : "Give a little Yunipals magic"}
       </h1>
       <p className="my-3 text-muted">
-        One TCG card, USDC and ETH in a transferable gift. Keep it wrapped,
-        regift it, or open it. Opening permanently labels the card PROMO.
+        {wrapped
+          ? "Someone wrapped a Yunipal for you. Open your gift, meet your card, then bring it to life with a spell."
+          : "One TCG card, USDC and ETH in a transferable gift. Keep it wrapped, regift it, or open it. Opening permanently labels the card PROMO."}
       </p>
       {(configQuery.error || giftQuery.error) && (
         <p role="alert" className="my-4">
@@ -651,7 +692,16 @@ export function GradingGiftPage() {
       )}
       <div className="grid gap-8 rounded-card bg-hero-lav p-6 md:grid-cols-2">
         <div>
-          {image ? (
+          {wrapped ? (
+            <div className="flex justify-center py-4">
+              <ExpandablePackArtwork
+                image={giftPackImage}
+                label="Yunipals gift pack"
+                alt="A sealed holographic Yunipals gift pack with a golden bow"
+                priority
+              />
+            </div>
+          ) : image ? (
             <ExpandableCardArtwork
               image={portalImage(image)}
               label={`Yunipals card ${gift?.tokenId ?? tokenId}`}
@@ -795,9 +845,17 @@ export function GradingGiftPage() {
           ) : (
             <>
               <p className="text-xl font-bold">
-                Card #{gift.tokenId} + {formatUnits(BigInt(gift.usdcAmount), 6)}{" "}
-                USDC + {formatEther(BigInt(gift.ethAmount))} ETH
+                {wrapped ? "One surprise TCG card" : `Card #${gift.tokenId}`} +{" "}
+                {formatUnits(BigInt(gift.usdcAmount), 6)} USDC +{" "}
+                {formatEther(BigInt(gift.ethAmount))} ETH
               </p>
+              {wrapped && (
+                <p className="text-sm text-muted">
+                  Yours to keep, gift or grade. Opening adds a permanent PROMO
+                  label to your card. The USDC and ETH go to your wallet for
+                  grading and gas; fees may vary.
+                </p>
+              )}
               {gift.previewPending && (
                 <p className="text-sm text-muted">
                   Artwork preview · the graded display is still being published.
@@ -809,7 +867,7 @@ export function GradingGiftPage() {
               {gift.opened && !gift.alreadyGraded && (
                 <Link
                   className={boosterButtonClass}
-                  to={`/grading?card=${gift.tokenId}`}
+                  to={`/grading?card=${gift.tokenId}#portal-cast`}
                 >
                   Grade this card
                 </Link>
@@ -840,7 +898,7 @@ export function GradingGiftPage() {
                       className={boosterButtonClass}
                       onClick={openConnectModal}
                     >
-                      Connect or create a wallet
+                      Connect wallet to receive your gift
                     </button>
                   )}
                   {address && claimable && !owns && (
@@ -849,19 +907,21 @@ export function GradingGiftPage() {
                         className={boosterButtonClass}
                         disabled={busy}
                         onClick={() =>
-                          void run("Claim gift", () => redeem(false))
-                        }
-                      >
-                        Claim &amp; keep wrapped
-                      </button>
-                      <button
-                        className={boosterButtonClass}
-                        disabled={busy}
-                        onClick={() =>
                           void run("Open gift", () => redeem(true))
                         }
                       >
-                        Claim &amp; open
+                        Open your gift
+                      </button>
+                      <button
+                        className={dialogButtonVariants({
+                          variant: "secondary"
+                        })}
+                        disabled={busy}
+                        onClick={() =>
+                          void run("Claim gift", () => redeem(false))
+                        }
+                      >
+                        Keep wrapped
                       </button>
                     </div>
                   )}
@@ -871,7 +931,7 @@ export function GradingGiftPage() {
                       disabled={busy}
                       onClick={() => void run("Open gift", () => redeem(true))}
                     >
-                      Open gift
+                      Open your gift
                     </button>
                   )}
                   {owns && (
@@ -1220,6 +1280,24 @@ export function GradingGiftPage() {
             setPicker(false);
           }}
           onClose={() => setPicker(false)}
+        />
+      )}
+      {opening && !transactionOpen && (
+        <BoosterPackOpening
+          tokenId={opening.tokenId}
+          collection={opening.collection}
+          recipient={opening.recipient}
+          packImage={giftPackImage}
+          artwork={{
+            name: `Yunipal #${opening.tokenId}`,
+            image: opening.image,
+            attributes: {},
+            status: "ready",
+            holo: null
+          }}
+          contentsDescription={`Your gift includes ${opening.usdc} USDC and ${opening.eth} ETH, now in your wallet.`}
+          completionAction={{ label: "Grade my card", onClick: goToGrading }}
+          onClose={goToGrading}
         />
       )}
       {!giftId && (

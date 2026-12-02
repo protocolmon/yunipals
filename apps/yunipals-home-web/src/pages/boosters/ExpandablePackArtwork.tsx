@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Expand } from "lucide-react";
 import { CardLightbox } from "@/components/CardLightbox";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { cn } from "@/lib/utils";
 
 export function ExpandablePackArtwork({
@@ -15,6 +16,17 @@ export function ExpandablePackArtwork({
   priority?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [loadedImage, setLoadedImage] = useState<string>();
+  const [failedImage, setFailedImage] = useState<string>();
+  if (failedImage === image)
+    return (
+      <div
+        role="status"
+        className="flex aspect-[2/3] w-56 max-w-full items-center justify-center rounded-lg bg-lavender/30 p-6 text-center text-sm text-muted sm:w-72"
+      >
+        The pack preview is unavailable. You can still open your pack.
+      </div>
+    );
   return (
     <>
       <button
@@ -24,6 +36,13 @@ export function ExpandablePackArtwork({
         onClick={() => setExpanded(true)}
         className="group relative block w-56 max-w-full cursor-zoom-in rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape sm:w-72"
       >
+        {loadedImage !== image && (
+          <CardArtworkLoader
+            label={label}
+            message="Loading your pack…"
+            className="absolute inset-0"
+          />
+        )}
         <img
           src={image}
           alt={alt}
@@ -33,8 +52,11 @@ export function ExpandablePackArtwork({
           fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           draggable={false}
+          onLoad={() => setLoadedImage(image)}
+          onError={() => setFailedImage(image)}
           className={cn(
             "aspect-[2/3] w-full rounded-lg object-contain drop-shadow-xl",
+            loadedImage !== image && "opacity-0",
             priority && "motion-safe:animate-float"
           )}
         />

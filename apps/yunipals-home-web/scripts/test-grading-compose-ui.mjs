@@ -138,14 +138,16 @@ const modules = {
   "virtual:compose-wallet.ts": `
 window.__sent=[];window.__fulfilled=false;window.__assignment=false;window.__graded=false;
 const client={
- chain:undefined,getBlock:async()=>({number:100n,timestamp:BigInt(Math.floor(Date.now()/1000))}),getChainId:async()=>8453,
+ chain:undefined,getBlockNumber:async()=>100n,getBlock:async()=>({number:100n,timestamp:BigInt(Math.floor(Date.now()/1000))}),getChainId:async()=>8453,
  estimateFeesPerGas:async()=>({maxFeePerGas:2n,maxPriorityFeePerGas:1n}),call:async()=>({}),
  readContract:async({functionName})=>{
   if(functionName==='assignment')return window.__assignment?[1n,175n,9999999999n,window.__fulfilled,window.__fulfilled]:[0n,0n,0n,false,false];
   if(functionName==='historyCount')return window.__graded?1n:0n;
   return {registry:'${other}',usdc:'${other}',cards:'${cards}',portalEconomicsVersion:2n,collection:'${other}',claimController:'${grading}',randomAdmission:'${other}',quoteRandomness:100n,ownerOf:'${owner}',promoRegistry:'${other}',issuer:'${other}',linkEscrow:'${other}',gifts:'${other}',grading:'${grading}'}[functionName];
  },
- multicall:async({contracts})=>contracts.map(c=>c.args[0]===160n)
+ multicall:async({contracts})=>contracts.some(c=>c.functionName==='tokenURI')
+ ?[true,0n,location.search.includes('wrongOwner')?'${other}':'${owner}',0n,location.origin+'/fixture/card-600.json']
+ :contracts.map(c=>c.args[0]===160n)
 };
 export const useAccount=()=>({address:'${owner}',isConnected:true,chainId:8453});
 export const usePublicClient=()=>client;
@@ -153,7 +155,7 @@ export const useWalletClient=()=>({data:{sendTransaction:async(request)=>{window
 export const useSwitchChain=()=>({switchChain:()=>{}});
 export const useConnectModal=()=>({openConnectModal:()=>{}});`,
   "virtual:compose-tracker.ts": `const tracker={assertAvailable:()=>{},add:()=>({id:'1'}),wait:async()=>({status:'success'})};export const usePortalTransactions=()=>({tracker});`,
-  "virtual:compose-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{PortalPage}from'/src/pages/portals/PortalPage';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.yunipalsIndexerUrl=environment.portalApiUrl;environment.portalGrading='${grading}';environment.evolutionEnabled=true;const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={[location.search.includes('gift')?'/grading/gifts':'/grading']}><Routes><Route path='/grading/gifts' element={<GradingGiftPage/>}/><Route path='/grading' element={<PortalPage/>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
+  "virtual:compose-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{PortalPage}from'/src/pages/portals/PortalPage';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.yunipalsIndexerUrl=environment.portalApiUrl;environment.portalGrading='${grading}';environment.evolutionEnabled=true;const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={[location.search.includes('gift')?'/grading/gifts':'/grading'+location.search]}><Routes><Route path='/grading/gifts' element={<GradingGiftPage/>}/><Route path='/grading' element={<PortalPage/>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "grading-compose-"));
 const server = await createServer({
@@ -460,9 +462,33 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth
     )
   );
+  // The gift handoff selects the received card directly, without opening a collection picker.
+  await page.goto(`${origin}__compose?card=600`);
+  await page.getByText("Yunipal #600", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Change card", exact: true })
+    .waitFor();
+  assert.equal(await picker.count(), 0);
+  await page
+    .getByLabel("Your spell", { exact: true })
+    .fill("A gift of starlight.");
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  await page.goto(`${origin}__compose?card=600&wrongOwner=1`);
+  await page
+    .getByText(
+      "Connect the wallet that received this card, or choose another card."
+    )
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Change card", exact: true })
+      .count(),
+    0
+  );
+  await page.getByRole("button", { name: "Recheck gift card" }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: gift picker excludes graded/reserved cards, lazy artwork, scroll, enlargement/focus, stale gift guard, optional portal/card preservation, real prepare/VRF/review and retry reuse"
+    "PASS: gift picker excludes graded/reserved cards, lazy artwork, scroll, enlargement/focus, stale gift guard, optional portal/card preservation, real prepare/VRF/review and retry reuse; deep-linked gift selection and wrong-owner rejection"
   );
 } finally {
   await browser?.close();

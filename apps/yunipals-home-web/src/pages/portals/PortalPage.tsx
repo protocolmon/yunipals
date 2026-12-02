@@ -25,9 +25,11 @@ import {
   portalCardImage,
   portalPrice,
   portalRange,
+  portalDeploymentMatches,
   type ActivePortalStatus
 } from "@/lib/portals";
 import { cn } from "@/lib/utils";
+import { loadPreferredPortalCard } from "@/lib/portalCardPicker";
 import { packGridTraits } from "@/lib/boosterCollectionGrid";
 import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
@@ -121,8 +123,37 @@ export function PortalPage() {
     currentStatus?.deployment.cards,
     currentStatus?.deployment.grading
   ]);
-  const selectedCard =
-    selection?.context === selectionContext ? selection.card : null;
+  const preferredCard = useQuery({
+    queryKey: ["portals", "preferred-card", selectionContext, preferredTokenId],
+    enabled: Boolean(
+      preferredTokenId &&
+        currentStatus &&
+        actions.address &&
+        actions.client &&
+        selection?.context !== selectionContext &&
+        !actions.submitted
+    ),
+    queryFn: async () => {
+      if (!currentStatus || !portalDeploymentMatches(currentStatus))
+        throw new Error("The portal configuration changed. Please refresh.");
+      return loadPreferredPortalCard(
+        actions.client!,
+        {
+          cards: currentStatus.deployment.cards as Address,
+          grading: currentStatus.deployment.grading as Address,
+          owner: actions.address!
+        },
+        preferredTokenId!
+      );
+    },
+    retry: 1
+  });
+  const selectedCard: PortalSelectableCard | null =
+    selection?.context === selectionContext
+      ? selection.card
+      : actions.submitted
+        ? null
+        : (preferredCard.data ?? null);
   const tokenId = selectedCard?.tokenId ?? "";
   const portalChoices = [
     ...(currentStatus?.portal && currentStatus.open
@@ -488,6 +519,28 @@ export function PortalPage() {
                   Presence remain.
                 </p>
                 <p className="text-sm font-bold">Your card</p>
+                {preferredTokenId &&
+                  actions.address &&
+                  !selectedCard &&
+                  !actions.submitted &&
+                  (preferredCard.isFetching ? (
+                    <YunipalsLoader label="Checking your gift card…" />
+                  ) : preferredCard.isError ? (
+                    <div className="mt-3 flex items-center gap-3">
+                      <p role="alert" className="text-sm text-muted">
+                        {preferredCard.error.message}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label="Recheck gift card"
+                        title="Recheck gift card"
+                        className="rounded-full border border-line p-2 text-grape focus-visible:outline-grape"
+                        onClick={() => void preferredCard.refetch()}
+                      >
+                        <RefreshCw size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : null)}
                 {selectedCard && (
                   <div className="mt-3 flex items-center gap-4 rounded-2xl bg-lavender/15 p-3">
                     <div className="w-20 shrink-0">
