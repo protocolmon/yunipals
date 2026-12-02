@@ -70,7 +70,7 @@ function fixture() {
 }
 
 describe("competition artwork publication", () => {
-  it("returns only the requested canonical artwork without loading full card history", async () => {
+  it("returns the graded slab even when unslabbed named artwork exists", async () => {
     const { runtime, storeQuery, onchain } = fixture();
     const summaries = await competitionArtwork(
       runtime,
@@ -84,8 +84,8 @@ describe("competition artwork publication", () => {
         {
           tokenId: "509",
           name: "Glass Dreamweaver",
-          image: named.uri,
-          thumbnail: `https://art.example.test/${named.hash.slice(2)}.thumb-v1.png`
+          image: asset.uri,
+          thumbnail: `https://art.example.test/${asset.hash.slice(2)}.thumb-v1.png`
         }
       ]
     ]);

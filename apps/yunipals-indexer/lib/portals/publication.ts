@@ -189,7 +189,9 @@ export async function competitionArtwork(
       );
       if (!publication) return;
       const slab = publication.slab;
-      const image = slab.namedArtwork ?? slab;
+      // Standings show the graded result, including its score, match badge
+      // and transparent slab silhouette. namedArtwork is the unslabbed layer.
+      const image = slab;
       artwork.set(row.request, {
         tokenId: row.token,
         name: slab.cardName ?? `Card #${row.token}`,

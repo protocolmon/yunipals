@@ -288,8 +288,7 @@ try {
   let reportTheme = { batchId: "3", title: "Moonlit guardians" };
   let reportRequestId = "7";
   const competitionPages = [];
-  const standingsHash =
-    "ed1ccb9b9cc0e780863a6b8277e766bc7d0c78fe2b4adb4bfbbe28928f991f65";
+  const standingsHash = "b".repeat(64);
   let standingsLeaders = [];
   let thumbnailReads = 0;
   let fullArtworkReads = 0;
@@ -312,7 +311,7 @@ try {
         return route.fulfill({ status: 503, body: "" });
       return route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect width="1024" height="1536" fill="plum"/><rect x="30" y="40" width="964" height="1456" rx="85" fill="purple"/></svg>'
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1360"><rect x="14" y="10" width="692" height="1338" rx="78" fill="lavender"/><text x="360" y="160" text-anchor="middle" font-size="64">92.3</text><text x="360" y="220" text-anchor="middle" font-size="24">PORTAL MATCH</text><rect x="64" y="374" width="592" height="888" rx="50" fill="purple"/></svg>'
       });
     }
     if (url.pathname.startsWith("/images/test-grading-report")) {
@@ -1286,10 +1285,11 @@ try {
   await standings
     .locator(".card-artwork-loader")
     .waitFor({ state: "detached" });
-  assert.match(
-    await preview.getAttribute("style"),
-    /emberglass-dreamweaver-cutout/
-  );
+  assert.equal(await preview.getAttribute("width"), "720");
+  assert.equal(await preview.getAttribute("height"), "1360");
+  assert.equal(await preview.getAttribute("style"), null);
+  const previewSize = await preview.boundingBox();
+  assert(Math.abs(previewSize.width / previewSize.height - 720 / 1360) < 0.01);
   const enlarge = standings.getByRole("button", {
     name: "View Emberglass Dreamweaver larger"
   });
@@ -1304,6 +1304,22 @@ try {
     fullImage
   );
   assert(fullArtworkReads > 0);
+  const enlarged = page.locator("dialog img");
+  assert.equal(await enlarged.getAttribute("src"), fullImage);
+  assert.deepEqual(
+    await enlarged.evaluate((img) => ({
+      width: img.naturalWidth,
+      height: img.naturalHeight
+    })),
+    { width: 720, height: 1360 }
+  );
+  assert.equal(
+    await page
+      .locator("dialog .tilt-card")
+      .evaluate((el) => getComputedStyle(el).maskImage),
+    "none"
+  );
+  await page.screenshot({ path: "/tmp/yunipals-standings-graded-viewer.png" });
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
   assert(await enlarge.evaluate((el) => el === document.activeElement));
@@ -1345,7 +1361,7 @@ try {
     .locator(".card-artwork-loader")
     .waitFor({ state: "detached" });
   console.log(
-    "PASS: branded standings thumbnail loading, matching cutout, full-size keyboard viewer, thumbnail fallback and unavailable artwork"
+    "PASS: branded standings thumbnail loading, transparent graded slab, full-size keyboard viewer, thumbnail fallback and unavailable artwork"
   );
   assert.deepEqual(errors, []);
   console.log(
