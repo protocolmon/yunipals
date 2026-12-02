@@ -681,7 +681,7 @@ export function GradingGiftPage() {
   const goToGrading = () => {
     if (!opening) return;
     setOpenedGift(null);
-    navigate(`/grading?card=${opening.tokenId}#portal-cast`);
+    navigate(`/grading?card=${opening.tokenId}`);
   };
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
@@ -867,7 +867,7 @@ export function GradingGiftPage() {
               {gift.opened && !gift.alreadyGraded && (
                 <Link
                   className={boosterButtonClass}
-                  to={`/grading?card=${gift.tokenId}#portal-cast`}
+                  to={`/grading?card=${gift.tokenId}`}
                 >
                   Grade this card
                 </Link>

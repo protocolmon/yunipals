@@ -472,7 +472,7 @@ try {
   await page.getByRole("heading", { name: "Grading destination" }).waitFor();
   assert.equal(
     await page.getByTestId("location").textContent(),
-    "/grading?card=508#portal-cast"
+    "/grading?card=508"
   );
   assert.equal(claims, 1);
   assert(!requests.some((request) => request.includes(secret)));
@@ -1008,7 +1008,7 @@ try {
   await page.getByRole("heading", { name: "Grading destination" }).waitFor();
   assert.equal(
     await page.getByTestId("location").textContent(),
-    "/grading?card=508#portal-cast"
+    "/grading?card=508"
   );
   assert.deepEqual(errors, []);
   console.log(

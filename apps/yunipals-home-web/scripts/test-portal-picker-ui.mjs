@@ -896,7 +896,7 @@ try {
   // or opening the picker. Keep this separate from the plain-page badge tests.
   const listingsBeforeGift = requests.length;
   await page.evaluate((value) => window.__wallet(value), owner);
-  await page.evaluate(() => window.__navigate("/grading?card=4#portal-cast"));
+  await page.evaluate(() => window.__navigate("/grading?card=4"));
   await page.getByText("Yunipal #4", { exact: true }).waitFor();
   await page
     .getByRole("button", { name: "Change card", exact: true })
@@ -927,7 +927,7 @@ try {
   );
   await page.evaluate((value) => window.__wallet(value), owner);
   await page.getByText("Yunipal #4", { exact: true }).waitFor();
-  await page.evaluate(() => window.__navigate("/grading?card=7#portal-cast"));
+  await page.evaluate(() => window.__navigate("/grading?card=7"));
   await page
     .getByRole("alert")
     .filter({ hasText: "This card is already graded, busy or unavailable" })
@@ -939,7 +939,7 @@ try {
     0
   );
   mode = "error";
-  await page.evaluate(() => window.__navigate("/grading?card=6#portal-cast"));
+  await page.evaluate(() => window.__navigate("/grading?card=6"));
   await page
     .getByRole("alert")
     .filter({ hasText: "RPC unavailable" })
