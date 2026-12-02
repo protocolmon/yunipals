@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { renderAsync } from "@resvg/resvg-js";
 import {
   renderPortalSlab,
+  renderPortalArtworkCutout,
+  portalArtworkCutoutRecipe,
   renderPortalMatchArtwork,
   portalMatchBorderRecipe,
   renderNamedPortalArtwork
@@ -13,7 +15,7 @@ import type { PortalCompletion } from "./chain.js";
 const fontFiles = ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf"].map((name) =>
   fileURLToPath(new URL(`./fonts/${name}`, import.meta.url))
 );
-export const portalSlabRenderer = "portal-slab-layout-v2/resvg-js-2.6.2";
+export const portalSlabRenderer = "portal-slab-layout-v3/resvg-js-2.6.2";
 export async function publishPortalSlab(
   assets: PortalAssets,
   input: {
@@ -31,7 +33,7 @@ export async function publishPortalSlab(
   }
 ) {
   const renderer = input.portalMatch
-    ? `${portalSlabRenderer}/fused-edge-v1/match-label-v2`
+    ? `${portalSlabRenderer}/fused-edge-v2/match-label-v3`
     : portalSlabRenderer;
   const image = await assets.input(
     input.result.artwork.uri,
@@ -71,10 +73,21 @@ export async function publishPortalSlab(
     displayBytes = Buffer.from(named.asPng());
     namedArtwork = await assets.put(displayBytes, "png");
   }
+  const cutout = renderPortalArtworkCutout(
+    `data:image/png;base64,${displayBytes.toString("base64")}`,
+    input.result.artwork.hash
+  );
+  if (cutout) {
+    displayBytes = Buffer.from(
+      (await renderAsync(cutout, renderOptions)).asPng()
+    );
+    namedArtwork = await assets.put(displayBytes, "png");
+  }
   if (input.portalMatch) {
     const fused = await renderAsync(
       renderPortalMatchArtwork(
-        `data:image/png;base64,${displayBytes.toString("base64")}`
+        `data:image/png;base64,${displayBytes.toString("base64")}`,
+        input.result.artwork.hash
       ),
       renderOptions
     );
@@ -100,6 +113,7 @@ export async function publishPortalSlab(
     cardName: input.cardName ?? null,
     namedArtwork: namedArtwork ?? null,
     naming: input.naming ?? null,
+    cutoutRecipe: cutout ? portalArtworkCutoutRecipe : null,
     borderRecipe: input.portalMatch ? portalMatchBorderRecipe : null,
     renderer,
     fonts: await Promise.all(

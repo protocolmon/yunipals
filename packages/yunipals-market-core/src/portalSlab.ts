@@ -112,6 +112,9 @@ export function renderPortalSlab(input: PortalSlabInput): string {
     throw new Error("Invalid slab identity.");
   const theme = portalSlabThemes[input.kindId] ?? neutralTheme;
   const portalName = input.portalName ?? theme.name;
+  const matched = input.portalMatch === true;
+  const ink = matched ? "#ffffff" : "#2c2341";
+  const accent = matched ? "#e8d8ff" : theme.accent;
   const image = xml(rasterURI(input.imageURI));
   const average = (
     portalScoreCategories.reduce((sum, key) => sum + input.scores[key], 0) / 4
@@ -137,6 +140,7 @@ export function renderPortalSlab(input: PortalSlabInput): string {
     <linearGradient id="${id}-glass" x2="1" y2="1"><stop stop-color="#ecedfa"/><stop offset=".45" stop-color="#d4d7e7"/><stop offset="1" stop-color="#dce5ec"/></linearGradient>
     <linearGradient id="${id}-rainbow" x2="1" y2=".7">${stops}</linearGradient>
     <linearGradient id="${id}-paper" x2="1" y2="1"><stop stop-color="${theme.paper[0]}"/><stop offset=".53" stop-color="${theme.paper[1]}"/><stop offset="1" stop-color="${theme.paper[2]}"/></linearGradient>
+    <linearGradient id="${id}-match-paper" x2="1" y2=".8"><stop stop-color="#24153e"/><stop offset=".3" stop-color="#493171"/><stop offset=".6" stop-color="#193e52"/><stop offset=".83" stop-color="#463161"/><stop offset="1" stop-color="#271a44"/></linearGradient>
     <linearGradient id="${id}-shine" x2="1" y2=".9"><stop stop-color="#fff" stop-opacity=".8"/><stop offset=".48" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".24"/></linearGradient>
     <radialGradient id="${id}-well"><stop stop-color="#3f3159"/><stop offset="1" stop-color="#191725"/></radialGradient>
     <filter id="${id}-shadow" x="-12%" y="-8%" width="124%" height="120%"><feDropShadow dx="0" dy="9" stdDeviation="7" flood-color="#20182e" flood-opacity=".25"/></filter>
@@ -149,23 +153,24 @@ export function renderPortalSlab(input: PortalSlabInput): string {
   <path d="M43 110V85Q43 40 90 40H590" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".72"/>
   <path d="M680 1210v53q0 60-60 60H126" fill="none" stroke="#fff" stroke-width="3" opacity=".58"/>
   <path d="M25 146v1022M695 205v924" stroke="#fff" stroke-width="3" opacity=".4"/>
-  <rect x="53" y="57" width="614" height="278" rx="28" fill="#838197" stroke="#76748b" stroke-width="2"/>
-  <rect x="56" y="60" width="608" height="272" rx="24" fill="url(#${id}-paper)" stroke="#fff" stroke-width="2"/>
+  <rect x="53" y="57" width="614" height="278" rx="28" fill="${matched ? `url(#${id}-rainbow)` : "#838197"}" stroke="${matched ? "#f6e5ff" : "#76748b"}" stroke-width="2"/>
+  <rect x="56" y="60" width="608" height="272" rx="24" fill="url(#${id}-${matched ? "match-paper" : "paper"})" stroke="#fff" stroke-width="2"/>
   <g clip-path="url(#${id}-label-clip)">
-    ${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<ellipse cx="545" cy="265" rx="${65 + i * 27}" ry="${95 + i * 25}" fill="none" stroke="url(#${id}-rainbow)" stroke-width="${i === 4 ? 3 : 1.4}" opacity=".42" transform="rotate(-30 545 265)"/>`).join("")}
-    <path d="M305 60l150 272h90L395 60z" fill="#fff" opacity=".28"/>
+    ${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<ellipse cx="545" cy="265" rx="${65 + i * 27}" ry="${95 + i * 25}" fill="none" stroke="url(#${id}-rainbow)" stroke-width="${i === 4 ? 3 : 1.4}" opacity="${matched ? ".7" : ".42"}" transform="rotate(-30 545 265)"/>`).join("")}
+    <path d="M305 60l150 272h90L395 60z" fill="#fff" opacity="${matched ? ".06" : ".28"}"/>
+    ${matched ? `<path d="M57 64H660M57 328H660" stroke="url(#${id}-rainbow)" stroke-width="7"/><path d="M409 79l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM638 80l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#e9ddff"/>` : ""}
   </g>
-  <g font-family="Trebuchet MS,Arial,sans-serif" fill="#2c2341">
-    <text x="82" y="108" font-size="37" font-weight="900" letter-spacing="1">YUNIPALS<tspan font-size="18" fill="${theme.accent}" dx="9">TCG</tspan></text>
-    <rect x="81" y="122" width="229" height="25" rx="12.5" fill="#fff" fill-opacity=".65" stroke="url(#${id}-rainbow)" stroke-width="1.6"/>
-    <text x="195" y="139" text-anchor="middle" font-size="12" font-weight="800" letter-spacing="1.7" fill="${theme.accent}">${xml(portalName.toUpperCase().slice(0, 27))}</text>
+  <g font-family="Trebuchet MS,Arial,sans-serif" fill="${ink}">
+    <text x="82" y="108" font-size="37" font-weight="900" letter-spacing="1">YUNIPALS<tspan font-size="18" fill="${accent}" dx="9">TCG</tspan></text>
+    <rect x="81" y="122" width="229" height="25" rx="12.5" fill="${matched ? "#281b42" : "#fff"}" fill-opacity="${matched ? ".9" : ".65"}" stroke="url(#${id}-rainbow)" stroke-width="1.6"/>
+    <text x="195" y="139" text-anchor="middle" font-size="12" font-weight="800" letter-spacing="1.7" fill="${accent}">${xml(portalName.toUpperCase().slice(0, 27))}</text>
     ${lines.map((line, i) => `<text x="82" y="${181 + i * 27}" font-size="25" font-weight="800">${xml(line)}</text>`).join("")}
     <text x="82" y="239" font-size="12" font-weight="800" letter-spacing="1.2">${xml(identifier.slice(0, 52))}</text>
-    <text x="570" y="111" text-anchor="middle" font-size="11" font-weight="800" letter-spacing="2" fill="${theme.accent}">OVERALL</text>
+    <text x="570" y="111" text-anchor="middle" font-size="11" font-weight="800" letter-spacing="2" fill="${accent}">OVERALL</text>
     <text x="570" y="179" text-anchor="middle" font-size="69" font-weight="900" letter-spacing="-4">${average}</text>
     <text x="570" y="204" text-anchor="middle" font-size="13" font-weight="800" letter-spacing="1.4">GRADE / 100</text>
-    <rect x="76" y="254" width="568" height="61" rx="13" fill="#fff" fill-opacity=".66" stroke="#cec9dc" stroke-opacity=".6"/>
-    ${portalScoreCategories.map((category, i) => `<g text-anchor="middle"><text x="${147 + i * 142}" y="274" font-size="10" font-weight="800" letter-spacing="1.1" fill="${theme.accent}">${category.toUpperCase()}</text><text x="${147 + i * 142}" y="301" font-size="23" font-weight="900">${input.scores[category]}</text></g>`).join("")}
+    <rect x="76" y="254" width="568" height="61" rx="13" fill="${matched ? "#161b35" : "#fff"}" fill-opacity="${matched ? ".85" : ".66"}" stroke="${matched ? "#a68bcb" : "#cec9dc"}" stroke-opacity=".6"/>
+    ${portalScoreCategories.map((category, i) => `<g text-anchor="middle"><text x="${147 + i * 142}" y="274" font-size="10" font-weight="800" letter-spacing="1.1" fill="${accent}">${category.toUpperCase()}</text><text x="${147 + i * 142}" y="301" font-size="23" font-weight="900">${input.scores[category]}</text></g>`).join("")}
   </g>
   <rect x="44" y="354" width="632" height="928" rx="35" fill="url(#${id}-well)" stroke="#747488" stroke-width="3"/>
   <rect x="52" y="362" width="616" height="912" rx="29" fill="none" stroke="url(#${id}-rainbow)" stroke-width="2" opacity=".9"/>
@@ -173,7 +178,7 @@ export function renderPortalSlab(input: PortalSlabInput): string {
   <rect x="61" y="371" width="598" height="894" rx="17" fill="none" stroke="#fff" stroke-opacity=".28"/>
   <path d="M48 420v-35q0-27 27-27h220" fill="none" stroke="#fff" stroke-width="2" opacity=".56"/>
   <path d="M61 101v218M660 71v159" stroke="url(#${id}-shine)" stroke-width="4" stroke-linecap="round"/>
-  ${input.portalMatch ? '<rect x="440" y="218" width="204" height="27" rx="13" fill="#f1e8ff" stroke="#b995e7"/><text x="542" y="237" text-anchor="middle" font-family="DejaVu Sans" font-size="14" font-weight="700" fill="#54208b">✦ PORTAL MATCH ✦</text>' : ""}
+  ${matched ? `<rect x="437" y="216" width="210" height="30" rx="15" fill="url(#${id}-rainbow)"/><rect x="439" y="218" width="206" height="26" rx="13" fill="#38204f"/><text x="542" y="236" text-anchor="middle" font-family="DejaVu Sans" font-size="13" font-weight="700" letter-spacing=".7" fill="#fff1c8">✦ PORTAL MATCH ✦</text>` : ""}
   <g transform="translate(360 1307)"><circle r="15" fill="url(#${id}-rainbow)" stroke="#fff" stroke-width="1.5"/><path d="M0-10L8 0 0 10-8 0Z" fill="#fff" fill-opacity=".75"/><path d="M0-8V8M-6 0H6" stroke="${theme.accent}" stroke-width="1.1"/></g>
   <g font-family="Trebuchet MS,Arial,sans-serif" font-size="9" font-weight="800" letter-spacing="2" fill="#5f5875"><text x="78" y="1310">YUNIPALS GRADED</text><text x="642" y="1310" text-anchor="end">${xml(portalName.toUpperCase().slice(0, 22))}</text></g>
   </svg>`;
@@ -200,19 +205,54 @@ export function renderNamedPortalArtwork(imageURI: string, cardName: string) {
   </svg>`;
 }
 
+/** Reviewed native SVG silhouettes, keyed by immutable source artwork, never token ID.
+ * These are the same outlines used by the legacy browser cutouts. Derivatives
+ * inherit a silhouette only through their verified raw artwork hash. */
+const portalArtworkOutlines: Readonly<Record<string, string>> = {
+  "0xf5be7229195e6afaf80e2518d9b958c0cffe5325a0b3f499ba213d395b931beb":
+    "M115 40H910C959 40 997 78 997 125V1410C997 1458 959 1495 910 1495H115C67 1495 29 1458 29 1410V125C29 78 67 40 115 40Z",
+  "0x2e56baf3a192faa7e66929ab04013a83898f06678e0589b81b40f809f632eeb3":
+    "M110 34H919C963 34 998 69 998 112V1422C998 1468 961 1505 916 1505H111C65 1505 29 1468 29 1422V112C29 69 65 34 110 34Z"
+};
+
+export const portalArtworkCutoutRecipe = "portal-artwork/reviewed-outline-v1";
+export function renderPortalArtworkCutout(
+  imageURI: string,
+  rawArtworkHash: string
+) {
+  const outline = portalArtworkOutlines[rawArtworkHash.toLowerCase()];
+  if (!outline) return null; // Unreviewed artwork retains its own alpha.
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
+    <defs><clipPath id="card-outline"><path d="${outline}"/></clipPath></defs>
+    <image href="${xml(rasterURI(imageURI))}" width="1024" height="1536" preserveAspectRatio="xMidYMid meet" clip-path="url(#card-outline)"/>
+  </svg>`;
+}
+
 /** Thin translucent edge layers preserve the source frame, including black and serum finishes.
  * This deterministic mask never paints the character or the name panel. */
-export const portalMatchBorderRecipe = "portal-match/fused-edge-v1";
-export function renderPortalMatchArtwork(imageURI: string) {
+export const portalMatchBorderRecipe = "portal-match/fused-edge-v2";
+export function renderPortalMatchArtwork(
+  imageURI: string,
+  rawArtworkHash?: string
+) {
+  const outline =
+    rawArtworkHash && portalArtworkOutlines[rawArtworkHash.toLowerCase()];
+  const image = xml(rasterURI(imageURI));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536" viewBox="0 0 1024 1536">
     <defs><linearGradient id="match-foil" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="#b9efff"/><stop offset=".18" stop-color="#d88cff"/><stop offset=".38" stop-color="#ffe4a3"/>
       <stop offset=".55" stop-color="#78ead1"/><stop offset=".75" stop-color="#d889ff"/><stop offset="1" stop-color="#b9efff"/>
-    </linearGradient></defs>
-    <image href="${xml(rasterURI(imageURI))}" width="1024" height="1536" preserveAspectRatio="xMidYMid meet"/>
-    <rect x="18" y="18" width="988" height="1500" rx="54" fill="none" stroke="url(#match-foil)" stroke-width="18" opacity=".55"/>
+    </linearGradient><mask id="match-alpha" mask-type="alpha"><image href="${image}" width="1024" height="1536" preserveAspectRatio="xMidYMid meet"/></mask></defs>
+    <image href="${image}" width="1024" height="1536" preserveAspectRatio="xMidYMid meet"/>
+    <g mask="url(#match-alpha)">
+    ${
+      outline
+        ? `<path d="${outline}" fill="none" stroke="url(#match-foil)" stroke-width="22" opacity=".65"/>`
+        : `<rect x="18" y="18" width="988" height="1500" rx="54" fill="none" stroke="url(#match-foil)" stroke-width="18" opacity=".55"/>
     <rect x="33" y="33" width="958" height="1470" rx="44" fill="none" stroke="url(#match-foil)" stroke-width="5" opacity=".9"/>
-    <path d="M42 110L42 64Q42 42 64 42H110M914 1494H960Q982 1494 982 1472V1426" fill="none" stroke="#fff" stroke-width="4" opacity=".75"/>
+    <path d="M42 110L42 64Q42 42 64 42H110M914 1494H960Q982 1494 982 1472V1426" fill="none" stroke="#fff" stroke-width="4" opacity=".75"/>`
+    }
+    </g>
   </svg>`;
 }
 
