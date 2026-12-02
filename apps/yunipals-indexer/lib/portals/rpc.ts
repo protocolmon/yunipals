@@ -1,5 +1,9 @@
 import {
   createPublicClient,
+  custom,
+  BaseError,
+  HttpRequestError,
+  TimeoutError,
   fallback,
   http,
   type Address,
@@ -49,66 +53,147 @@ export function portalRpcUrls(env: NodeJS.ProcessEnv) {
   return urls;
 }
 
-export function portalRpcTransport(urls: readonly string[]) {
+const portalRpcTimeoutMs = 3_000;
+const portalRpcCooldownMs = 30_000;
+
+/** A startup failure caused by an RPC endpoint. Never includes endpoint URLs. */
+export class PortalRpcStartupError extends Error {}
+
+function providerFailure(error: unknown) {
+  if (!(error instanceof BaseError)) return true;
+  // RPC/application errors (for example a contract revert or invalid params)
+  // are not evidence that the endpoint itself is unavailable.
+  const transportError = error.walk(
+    (cause) =>
+      cause instanceof HttpRequestError || cause instanceof TimeoutError
+  );
+  return (
+    transportError instanceof HttpRequestError ||
+    transportError instanceof TimeoutError ||
+    [-32603, -32005, -32016, -32090].includes(
+      Number((error.walk() as { code?: number }).code)
+    )
+  );
+}
+
+export function portalRpcTransport(urls: readonly string[], chainId: number) {
   if (!urls.length) throw new Error("A portal RPC endpoint is required.");
   return fallback(
-    urls.map((url) =>
-      http(url, {
-        timeout: 15_000,
+    urls.map((url, index) => {
+      const endpoint = http(url, {
+        timeout: portalRpcTimeoutMs,
         retryCount: 0
-      })
-    ),
+      })({});
+      let verified = false;
+      let retryAt = 0;
+      let failures = 0;
+      let probing = false;
+      let generation = 0;
+      let wrongChain = false;
+      let verification: Promise<void> | undefined;
+      const verifyChain = () => {
+        verification ??= (async () => {
+          const found = await endpoint.request({ method: "eth_chainId" });
+          if (Number(found) !== chainId) {
+            wrongChain = true;
+            throw new PortalRpcStartupError(
+              `Portal RPC ${index + 1} is on the wrong chain.`
+            );
+          }
+          verified = true;
+        })().finally(() => {
+          verification = undefined;
+        });
+        return verification;
+      };
+      return custom(
+        {
+          async request(args) {
+            if (wrongChain || retryAt > Date.now() || probing)
+              throw new Error(
+                `Portal RPC ${index + 1} is temporarily unavailable.`
+              );
+            const recovering = retryAt > 0;
+            if (recovering) probing = true;
+            const attemptGeneration = generation;
+            try {
+              if (!verified || recovering) await verifyChain();
+              const result = await endpoint.request(args);
+              if (attemptGeneration === generation) {
+                retryAt = 0;
+                failures = 0;
+              }
+              return result;
+            } catch (error) {
+              if (
+                !wrongChain &&
+                attemptGeneration === generation &&
+                providerFailure(error)
+              ) {
+                generation++;
+                retryAt =
+                  Date.now() +
+                  Math.min(
+                    300_000,
+                    portalRpcCooldownMs * 2 ** Math.min(failures++, 4)
+                  );
+              } else if (!wrongChain && attemptGeneration === generation) {
+                // A legitimate RPC error still proves the provider responded.
+                retryAt = 0;
+                failures = 0;
+              }
+              throw error;
+            } finally {
+              if (recovering) probing = false;
+            }
+          }
+        },
+        { key: `portal-rpc-${index}`, retryCount: 0 }
+      );
+    }),
     {
       rank: false,
-      retryCount: 1,
-      retryDelay: 500,
-      // Public gateways sometimes misclassify missing receipts as invalid params.
-      // A second endpoint may answer; an error is never converted into null.
+      retryCount: 0,
+      // Some gateways misclassify missing receipts as invalid params. Try the
+      // next verified endpoint; never convert an error into a missing receipt.
       shouldThrow: () => false
     }
   );
 }
 
-/** A startup failure caused by an RPC endpoint. Its message names the endpoint
- * by position only, so it is safe to log. */
-export class PortalRpcStartupError extends Error {}
-
-/** Confirms the chain of every configured endpoint and returns the endpoints
- * to use. The primary endpoint must answer. A fallback that does not answer is
- * left out until the next start instead of stopping the service: it was not
- * verified, so it must not serve reads later either. An endpoint that answers
- * for another chain is a configuration error and always stops the start. */
+/** At least one configured endpoint must answer on the expected chain. Failed
+ * endpoints remain configured: the transport verifies their chain before it
+ * lets them rejoin. An endpoint answering on another chain fails startup. */
 export async function verifyPortalRpcChains(
   urls: readonly string[],
   chainId: number,
   report: (message: string) => void = (message) => console.warn(message)
 ) {
-  const verified: string[] = [];
-  for (const [index, url] of urls.entries()) {
-    let found: number;
-    try {
-      const client = createPublicClient({
-        transport: http(url, { retryCount: 0, timeout: 15_000 })
-      });
-      found = await client.getChainId();
-    } catch {
-      // Endpoint URLs can contain API keys. Do not forward transport errors.
-      if (index === 0)
-        throw new PortalRpcStartupError("Portal RPC 1 is unavailable.");
+  const checks = await Promise.all(
+    urls.map(async (url, index) => {
+      try {
+        const client = createPublicClient({
+          transport: http(url, { retryCount: 0, timeout: portalRpcTimeoutMs })
+        });
+        return { index, chainId: await client.getChainId() };
+      } catch {
+        return { index, chainId: undefined };
+      }
+    })
+  );
+  for (const check of checks) {
+    if (check.chainId === undefined)
       report(
-        `Portal RPC ${index + 1} is unavailable and stays unused until the next start.`
+        `Portal RPC ${check.index + 1} is unavailable; it will be retried automatically.`
       );
-      continue;
-    }
-    if (found !== chainId)
+    else if (check.chainId !== chainId)
       throw new PortalRpcStartupError(
-        `Portal RPC ${index + 1} is on the wrong chain.`
+        `Portal RPC ${check.index + 1} is on the wrong chain.`
       );
-    verified.push(url);
   }
-  if (!verified.length)
-    throw new PortalRpcStartupError("A portal RPC endpoint is required.");
-  return verified;
+  if (!checks.some((check) => check.chainId === chainId))
+    throw new PortalRpcStartupError("No portal RPC endpoint is available.");
+  return [...urls];
 }
 
 export type PortalRpcPreflightInput = {

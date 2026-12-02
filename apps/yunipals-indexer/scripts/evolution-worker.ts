@@ -123,7 +123,10 @@ async function main() {
       const wallet = createWalletClient({
         chain,
         account: privateKeyToAccount(privateKey as Hex),
-        transport: portalRpcTransport(urls)
+        transport: portalRpcTransport(
+          urls,
+          runtime.portal.chain.deployment.chainId
+        )
       });
       if (
         !(await runtime.chain.client.readContract({

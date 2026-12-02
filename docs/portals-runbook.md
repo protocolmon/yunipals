@@ -233,3 +233,38 @@ Visual grading returns a short `cardName` in the same structured response as the
 The nameplate is a deterministic display derivative, bound to the original artwork hash in the slab manifest. Original images, onchain result hashes, scores and reports remain immutable. Both the named artwork and slab are content-addressed artifacts with the existing canonical-publication access checks.
 
 To name previously published cards, deploy the compatible API and worker, then run the worker with `--queue-names` using its existing authorized environment. This only queues completed publications without a name; the normal worker performs a name-only AI call using the configured grading model and publishes new display artifacts. It never edits or regrades the original result. Saved names survive publication retries. The update retains publication timestamps and earlier public artifact hashes, and cannot overwrite an already named publication. Queue only policies supported by the deployed workers; ordinary API migrations do not initiate naming work.
+
+
+## RPC provider recovery
+
+Configure `PORTALS_RPC_URL` and up to two comma-separated
+`PORTALS_RPC_FALLBACK_URLS`. Portal API and worker transports temporarily skip
+providers that time out, fail HTTP requests, or return infrastructure errors.
+Each HTTP attempt has a three-second timeout. The first cooldown is 30 seconds;
+failed recovery attempts double it up to five minutes. After cooldown, the next
+request can make one recovery attempt while concurrent requests use other
+providers. A successful response restores normal routing. Contract reverts and
+invalid-parameter responses do not quarantine a provider.
+
+Startup requires at least one endpoint on the expected chain. Unavailable
+endpoints remain configured and can recover without a restart; chain identity
+is verified before first use and again on recovery. A wrong-chain response fails
+startup, or permanently excludes that endpoint if detected during recovery.
+Recovery is request-driven, not a background polling job. Circuit state is local
+to each transport and resets when its process restarts.
+
+The shared RPC budget proxy separately maintains circuits for each workload and
+pool. With multiple eligible providers, each free upstream attempt is capped at
+two seconds (or its configured shorter timeout), leaving room for failover before
+the caller disconnects. Timeouts open the circuit immediately; other transient
+failures retain the three-failure threshold. Rate limits use the configured short
+cooldown. Failed recovery attempts increase cooldown up to five minutes, and only
+one recovery request per endpoint is admitted at a time. Queue/pacing allowances
+and paid-provider authorization remain independent and unchanged.
+
+Proxy `/metrics` includes cooldown, remaining cooldown milliseconds, recovery
+probe status and success/failure counters for the unified source, evidence and
+source-log pools as well as legacy pools. Endpoint identities are positions only,
+so credential-bearing URLs are not exposed. Roll out the API/worker transport and
+proxy bundle through the operator's release tooling. No contract, schema or
+historical indexing migration is required.

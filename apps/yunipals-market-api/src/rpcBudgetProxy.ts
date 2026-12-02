@@ -43,6 +43,8 @@ const maximumResponseBytes = 32 * 1024 * 1024;
 const defaultFreeRecentBlocks = 4096n;
 const defaultFreeRequestTimeoutMs = 10000;
 const defaultFreeOrderRequestTimeoutMs = 3000;
+// Leave room for another provider within the indexer's 10-second deadline.
+const maximumFreeFailoverAttemptMs = 2000;
 const defaultFreeFailureCooldownMs = 30000;
 const defaultFreeRateLimitCooldownMs = 2000;
 const defaultFreeSourceMinimumIntervalMs = 400;
@@ -512,6 +514,8 @@ type FreeEndpointState = {
   failures: number;
   consecutiveFailures: number;
   successes: number;
+  probeInFlight: boolean;
+  cooldowns: number;
 };
 
 async function dispatchRpc(
@@ -963,7 +967,9 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       nextDispatchAt: 0,
       failures: 0,
       consecutiveFailures: 0,
-      successes: 0
+      successes: 0,
+      probeInFlight: false,
+      cooldowns: 0
     }));
   const primaryUrls =
     options.freeUpstreams ??
@@ -1146,11 +1152,25 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
     const available: Array<{ state: FreeEndpointState; index: number }> = [];
     for (let offset = 0; offset < pool.length; offset++) {
       const index = (preferred + offset) % pool.length;
-      if (pool[index]!.retryAt <= now)
+      if (pool[index]!.retryAt <= now && !pool[index]!.probeInFlight)
         available.push({ state: pool[index]!, index });
     }
     return available;
   };
+  const coolDown = (state: FreeEndpointState, durationMs: number) => {
+    state.retryAt =
+      Date.now() +
+      Math.min(300_000, durationMs * 2 ** Math.min(state.cooldowns++, 8));
+  };
+  const endpointMetrics = (state: FreeEndpointState, index: number) => ({
+    index,
+    coolingDown: state.retryAt > Date.now(),
+    retryAfterMs: Math.max(0, state.retryAt - Date.now()),
+    probeInFlight: state.probeInFlight,
+    failures: state.failures,
+    consecutiveFailures: state.consecutiveFailures,
+    successes: state.successes
+  });
   const boundedDispatch = async (
     upstream: URL,
     body: Buffer,
@@ -1467,34 +1487,13 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
             saleReplay: preferredSale
           },
           freeEndpoints: {
-            primary: primaryPool.map((state, index) => ({
-              index,
-              coolingDown: state.retryAt > Date.now(),
-              failures: state.failures,
-              consecutiveFailures: state.consecutiveFailures,
-              successes: state.successes
-            })),
-            logs: logPool.map((state, index) => ({
-              index,
-              coolingDown: state.retryAt > Date.now(),
-              failures: state.failures,
-              consecutiveFailures: state.consecutiveFailures,
-              successes: state.successes
-            })),
-            orderProjection: orderPool.map((state, index) => ({
-              index,
-              coolingDown: state.retryAt > Date.now(),
-              failures: state.failures,
-              consecutiveFailures: state.consecutiveFailures,
-              successes: state.successes
-            })),
-            saleReplay: salePool.map((state, index) => ({
-              index,
-              coolingDown: state.retryAt > Date.now(),
-              failures: state.failures,
-              consecutiveFailures: state.consecutiveFailures,
-              successes: state.successes
-            }))
+            primary: primaryPool.map(endpointMetrics),
+            logs: logPool.map(endpointMetrics),
+            orderProjection: orderPool.map(endpointMetrics),
+            saleReplay: salePool.map(endpointMetrics),
+            unifiedSource: unifiedPools.unified_source.map(endpointMetrics),
+            unifiedEvidence: unifiedPools.unified_evidence.map(endpointMetrics),
+            unifiedSourceLogs: sourceLogPool.map(endpointMetrics)
           },
           observedHead: observedHead?.toString() ?? null,
           traffic,
@@ -1873,6 +1872,16 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
             // The operator kill switch remains fail-closed, but public-provider
             // requests do not consume the monetary Alchemy CU allowance.
             for (const selected of available) {
+              // Reserve a single recovery attempt before yielding to pacing or
+              // the concurrency queue. Other requests use healthy providers.
+              if (
+                selected.state.retryAt > Date.now() ||
+                selected.state.probeInFlight
+              )
+                continue;
+              const probing = selected.state.retryAt > 0;
+              if (probing) selected.state.probeInFlight = true;
+              const failuresBefore = selected.state.failures;
               try {
                 await paceFreeDispatch(
                   selected.state,
@@ -1883,14 +1892,24 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 const free = await boundedDispatch(
                   selected.state.url,
                   body,
-                  orderRoute ? freeOrderTimeoutMs : freeTimeoutMs,
+                  Math.min(
+                    orderRoute ? freeOrderTimeoutMs : freeTimeoutMs,
+                    freePool.length > 1
+                      ? maximumFreeFailoverAttemptMs
+                      : Infinity
+                  ),
                   workload,
                   sourceRequest ? { signal: sourceRequest.signal } : undefined
                 );
                 if (usableFreeResponse(free, calls)) {
                   result = free;
-                  selected.state.retryAt = 0;
-                  selected.state.consecutiveFailures = 0;
+                  // A response from an older concurrent request must not clear
+                  // a circuit opened by a more recent failure.
+                  if (selected.state.failures === failuresBefore) {
+                    selected.state.retryAt = 0;
+                    selected.state.consecutiveFailures = 0;
+                    selected.state.cooldowns = 0;
+                  }
                   selected.state.successes++;
                   if (unifiedSourceLogs)
                     preferredSourceLogs =
@@ -1924,6 +1943,10 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                   result = adaptive;
                   selected.state.failures++;
                   selected.state.consecutiveFailures = 0;
+                  if (selected.state.failures === failuresBefore + 1) {
+                    selected.state.retryAt = 0;
+                    selected.state.cooldowns = 0;
+                  }
                   break;
                 }
                 rejectedFreeResponse ??= free;
@@ -1934,15 +1957,22 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 else selected.state.consecutiveFailures = 0;
                 // A bounded caller can adapt to an oversized log range. Other
                 // request-specific errors must not open the endpoint circuit.
-                if (disposition === "adaptive") break;
+                if (disposition === "adaptive" || disposition === "request") {
+                  if (selected.state.failures === failuresBefore + 1) {
+                    selected.state.retryAt = 0;
+                    selected.state.cooldowns = 0;
+                  }
+                  if (disposition === "adaptive") break;
+                }
                 if (disposition === "rate_limit") {
                   rateLimited = true;
-                  selected.state.retryAt = Date.now() + freeRateLimitCooldownMs;
+                  coolDown(selected.state, freeRateLimitCooldownMs);
                 } else if (
+                  (probing && disposition === "transient") ||
                   disposition === "cooldown" ||
                   selected.state.consecutiveFailures >= 3
                 )
-                  selected.state.retryAt = Date.now() + freeFailureCooldownMs;
+                  coolDown(selected.state, freeFailureCooldownMs);
               } catch (error) {
                 if (
                   error instanceof RpcProxyBusyError ||
@@ -1963,8 +1993,14 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                   break;
                 }
                 selected.state.consecutiveFailures++;
-                if (selected.state.consecutiveFailures >= 3)
-                  selected.state.retryAt = Date.now() + freeFailureCooldownMs;
+                if (
+                  probing ||
+                  (error instanceof Error && error.name === "TimeoutError") ||
+                  selected.state.consecutiveFailures >= 3
+                )
+                  coolDown(selected.state, freeFailureCooldownMs);
+              } finally {
+                if (probing) selected.state.probeInFlight = false;
               }
               if (unifiedSourceLogs)
                 preferredSourceLogs = (selected.index + 1) % freePool.length;
