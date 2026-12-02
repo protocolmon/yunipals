@@ -284,6 +284,53 @@ try {
     .waitFor();
   assert.equal(page.url(), `${origin}/grading/gifts/1#${secret}`);
   assert.equal(claims, 0);
+  // Pasting a link into an already-open gift page only changes the fragment.
+  // Exercise native browser navigation as well as React Router without reloads.
+  const openGift = page.getByRole("button", {
+    name: "Open your gift",
+    exact: true
+  });
+  const invalidLink = page.getByText(
+    "This link is missing its secret, expired, replaced or already claimed. Ask the sender for the current link.",
+    { exact: true }
+  );
+  await page.evaluate(() => {
+    window.__navigationMarker = true;
+    window.location.hash = "";
+  });
+  await invalidLink.waitFor();
+  assert.equal(await openGift.count(), 0);
+  await page.evaluate((key) => {
+    window.location.hash = key;
+  }, secret);
+  await openGift.waitFor();
+  await page.goBack();
+  await invalidLink.waitFor();
+  await page.goForward();
+  await openGift.waitFor();
+  // A well-formed but incorrect secret must replace the old valid secret too.
+  await page.evaluate(() => {
+    window.location.hash = `0x${"0".repeat(63)}2`;
+  });
+  await invalidLink.waitFor();
+  assert.equal(await openGift.count(), 0);
+  await page.evaluate(
+    (key) => window.__giftNavigate(`/grading/gifts/1#${key}`),
+    secret
+  );
+  await openGift.waitFor();
+  await page.evaluate(() => window.__giftNavigate("/grading/gifts/1#invalid"));
+  await invalidLink.waitFor();
+  assert.equal(await openGift.count(), 0);
+  await page.evaluate(
+    (key) => window.__giftNavigate(`/grading/gifts/1#${key}`),
+    secret
+  );
+  await openGift.waitFor();
+  assert.equal(await page.evaluate(() => window.__navigationMarker), true);
+  assert.equal(page.url(), `${origin}/grading/gifts/1#${secret}`);
+  assert.equal(claims, 0);
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
   assert.equal(
     await page.getByText("Transaction options", { exact: true }).count(),
     0
@@ -819,8 +866,7 @@ try {
   assert.equal(await page.evaluate(() => window.__sent.length), 0);
   assert.equal(gift.link.version, "1");
   // Without the secret, do not mislabel replacement as ordinary sharing.
-  await page.goto(`${origin}/grading/gifts/1`);
-  await page.reload();
+  await page.evaluate(() => window.__giftNavigate("/grading/gifts/1"));
   await options.locator("summary").waitFor();
   assert.equal(
     await page
@@ -832,8 +878,7 @@ try {
     await page.getByLabel("Current gift link", { exact: true }).count(),
     0
   );
-  assert.equal(await options.getAttribute("open"), null);
-  await options.locator("summary").click();
+  // In-app navigation retains the expanded details, but clears the old secret.
   await options
     .getByRole("button", { name: "Replace link", exact: true })
     .waitFor();
@@ -898,7 +943,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: full gift link survives reload without transmitting the secret in URLs, bodies or headers; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; fixed grading gift funding and calldata, collapsed creator costs and Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
+    "PASS: gift links update without reload on native fragment, router and back/forward navigation; full gift link survives reload without transmitting the secret in URLs, bodies or headers; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; fixed grading gift funding and calldata, collapsed creator costs and Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
   );
 } finally {
   await browser?.close();

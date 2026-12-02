@@ -41,7 +41,7 @@ Pause gift creation or grading admissions independently while investigating. Exi
 - Solidity: 300 passing tests, 9 pre-existing skips. This includes atomic gift rollback, recipient/action signature binding, link expiry and replacement, stale opening signatures, random admission without a natural match or active window, ownership changes, and the existing VRF callback gas-budget regression tests.
 - Backend: 158 portal tests plus 5 gift/ledger tests pass. The new ledger test uses an in-memory PostgreSQL implementation to verify confirmed receipts, idempotency and reorg replay.
 - Both application TypeScript checks and the frontend production build pass. The build retains its existing large-chunk warnings.
-- Browser fixtures verify sponsored claim/open, no claim on page view, full-link preservation across reload, no secret transmission in request URLs, bodies or headers, opened-state recovery, mobile layout, and existing grading/picker/history behavior.
+- Browser fixtures verify sponsored claim/open, no claim on page view, full-link preservation across reload, immediate link updates on fragment/router/back-forward navigation, no secret transmission in request URLs, bodies or headers, opened-state recovery, mobile layout, and existing grading/picker/history behavior.
 - Release ABI, storage-prefix/gap checks and EIP-170 checks pass. Runtime sizes: `PortalGrading` 24,345 bytes; `YunipalMonsters` 24,251 bytes.
 
 These are local tests and browser fixtures. Production transactions, live wallet-provider onboarding, and a production-state fork rehearsal have not been performed. The activation checkpoint above requires those environment-specific checks before launch.

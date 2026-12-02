@@ -7,7 +7,7 @@ import {
   useSwitchChain
 } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   encodeFunctionData,
@@ -77,6 +77,7 @@ export function GradingGiftPage() {
   const queryClient = useQueryClient();
   const { giftId } = useParams(),
     navigate = useNavigate();
+  const { pathname, hash } = useLocation();
   const { address, chainId } = useAccount(),
     wallet = useWalletClient(),
     switcher = useSwitchChain();
@@ -177,9 +178,7 @@ export function GradingGiftPage() {
   // Keep the bearer secret in the fragment so reloads retain access. Fragments
   // stay in the browser; claims send a recipient-bound signature, not the secret.
   const [secret, setSecret] = useState<Hex | null>(() =>
-    /^#0x[0-9a-fA-F]{64}$/.test(window.location.hash)
-      ? (window.location.hash.slice(1) as Hex)
-      : null
+    /^#0x[0-9a-fA-F]{64}$/.test(hash) ? (hash.slice(1) as Hex) : null
   );
   const [share, setShare] = useState(""),
     [message, setMessage] = useState(""),
@@ -200,6 +199,15 @@ export function GradingGiftPage() {
     open: boolean;
   } | null>(null);
   const [transferTo, setTransferTo] = useState("");
+  useEffect(() => {
+    // Fragment navigation does not remount this page. Re-read the current link
+    // for pasted URLs, router navigation and back/forward, including removal.
+    setSecret(
+      /^#0x[0-9a-fA-F]{64}$/.test(hash) ? (hash.slice(1) as Hex) : null
+    );
+    setShare("");
+    setSponsorshipFallback(null);
+  }, [pathname, hash]);
   const preview = useQuery({
     queryKey: ["gift-card-preview", tokenId],
     queryFn: () => fetchPortalCard(tokenId),
