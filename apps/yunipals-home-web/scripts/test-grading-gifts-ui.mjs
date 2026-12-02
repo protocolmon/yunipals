@@ -697,10 +697,73 @@ try {
   gift.link.depositor = addr(9);
   await page.goto(`${origin}/__gift#${secret}`);
   await page.reload();
-  await page.getByRole("button", { name: "Share gift", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .waitFor();
+  await page
+    .getByRole("heading", { name: "A little magic, just for you" })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Share gift", exact: true }).count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Replace link", exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("button", {
+        name: "Invalidate link & reclaim gift",
+        exact: true
+      })
+      .count(),
+    0
+  );
+  const options = page
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: "Gift link options" }) });
+  assert.equal(await options.getAttribute("open"), null);
+  assert(
+    await options.evaluate((element) => {
+      const history = document.querySelector('[aria-label="Gift history"]');
+      return Boolean(
+        history.compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    })
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const img = document.querySelector(
+      'img[alt="A sealed holographic Yunipals gift pack with a golden bow"]'
+    );
+    return img?.complete && img.naturalWidth > 0;
+  });
+  await page.screenshot({
+    path: "/tmp/yunipals-gift-recipient-sender-mobile.png",
+    fullPage: true
+  });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.screenshot({
+    path: "/tmp/yunipals-gift-recipient-sender-desktop.png",
+    fullPage: true
+  });
+  await options.locator("summary").click();
+  await options
+    .getByRole("button", { name: "Replace link", exact: true })
+    .waitFor();
+  await options
+    .getByRole("button", {
+      name: "Invalidate link & reclaim gift",
+      exact: true
+    })
+    .waitFor();
   const originalLink = `${origin}/grading/gifts/1#${secret}`;
   assert.equal(
-    await page.getByLabel("Gift link", { exact: true }).inputValue(),
+    await page.getByLabel("Current gift link", { exact: true }).inputValue(),
     originalLink
   );
   await page.evaluate(() => {
@@ -719,8 +782,11 @@ try {
   assert.equal(gift.link.version, "1");
   // Without the secret, do not mislabel replacement as ordinary sharing.
   await page.reload();
-  await page
-    .getByRole("button", { name: "Create replacement link", exact: true })
+  await options.locator("summary").waitFor();
+  assert.equal(await options.getAttribute("open"), null);
+  await options.locator("summary").click();
+  await options
+    .getByRole("button", { name: "Replace link", exact: true })
     .waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Share gift", exact: true }).count(),
@@ -776,7 +842,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
   );
 } finally {
   await browser?.close();
