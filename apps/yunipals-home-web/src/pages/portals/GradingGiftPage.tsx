@@ -44,6 +44,7 @@ import {
   TransactionLink,
   type TransactionTone
 } from "@/components/ui/transaction";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { DataTable } from "@/components/ui/table";
 import { PortalRequestError } from "@/lib/portalRetry";
 import { cn } from "@/lib/utils";
@@ -218,6 +219,12 @@ export function GradingGiftPage() {
     Number(gift.link.expiresAt) > Date.now() / 1000 &&
     secretMatches;
 
+  const shareUrl =
+    share ||
+    (manages && claimable && secret && gift
+      ? `${window.location.origin}/grading/gifts/${gift.id}#${secret}`
+      : "");
+
   const currentWallet = useRef({ address, chainId });
   currentWallet.current = { address, chainId };
   function checkWallet() {
@@ -316,12 +323,15 @@ export function GradingGiftPage() {
   }
 
   async function shareGift() {
-    if (!share) return;
+    if (!shareUrl) return;
     try {
       if (navigator.share)
-        await navigator.share({ title: "A Yunipals gift for you", url: share });
+        await navigator.share({
+          title: "A Yunipals gift for you",
+          url: shareUrl
+        });
       else {
-        await navigator.clipboard.writeText(share);
+        await navigator.clipboard.writeText(shareUrl);
         setMessage(
           "Gift link copied. Send it to the person you want to surprise."
         );
@@ -781,7 +791,7 @@ export function GradingGiftPage() {
               </button>
             </form>
           ) : !gift ? (
-            <p role="status">Loading gift contents…</p>
+            <YunipalsLoader label="Loading gift contents…" />
           ) : (
             <>
               <p className="text-xl font-bold">
@@ -917,7 +927,7 @@ export function GradingGiftPage() {
                       </button>
                     </details>
                   )}
-                  {(owns || manages) && !share && (
+                  {(owns || manages) && !shareUrl && (
                     <div className="space-y-2">
                       <button
                         className={boosterButtonClass}
@@ -925,13 +935,13 @@ export function GradingGiftPage() {
                         onClick={() => void run("Share gift", link)}
                       >
                         <Share2 size={18} aria-hidden="true" />
-                        Share gift
+                        {manages ? "Create replacement link" : "Share gift"}
                       </button>
                       <p className="text-sm text-muted">
                         Creates a link valid for one year. Anyone with the link
                         can claim the gift.
                         {manages
-                          ? " Your previous link will stop working."
+                          ? " To reuse your current link, open the original full link you saved or sent. Creating a replacement invalidates it."
                           : ""}
                       </p>
                     </div>
@@ -977,7 +987,7 @@ export function GradingGiftPage() {
               )}
             </>
           )}
-          {share && (
+          {shareUrl && (
             <div className="space-y-3">
               <button
                 className={boosterButtonClass}
@@ -990,7 +1000,7 @@ export function GradingGiftPage() {
                 Gift link
                 <input
                   readOnly
-                  value={share}
+                  value={shareUrl}
                   className={giftInputClass}
                   onFocus={(event) => event.target.select()}
                 />
@@ -998,7 +1008,7 @@ export function GradingGiftPage() {
               <button
                 className={dialogButtonVariants({ variant: "secondary" })}
                 onClick={() =>
-                  void navigator.clipboard.writeText(share).then(
+                  void navigator.clipboard.writeText(shareUrl).then(
                     () => setMessage("Secret link copied."),
                     () => setMessage("Select the link and copy it manually.")
                   )
@@ -1053,9 +1063,7 @@ export function GradingGiftPage() {
                 </button>
               </div>
               {historyQuery.isPending ? (
-                <p role="status" className="animate-pulse text-sm text-muted">
-                  Loading gift history…
-                </p>
+                <YunipalsLoader label="Loading gift history…" />
               ) : historyQuery.isError ? (
                 <p role="alert" className="text-sm text-muted">
                   Gift history is temporarily unavailable. Refresh to try again.

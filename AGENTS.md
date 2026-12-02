@@ -109,7 +109,7 @@ Routing
 
 Error/Loading UI
 - Provide lightweight skeletons or loading placeholders (Tailwind `animate-pulse`) for async sections.
-- Use the shared `YunipalsLoader` for branded loading states and `CardArtworkLoader` for card artwork. Keep the artwork loader visible until the image itself loads, including in the shared large card viewer; fetching metadata alone does not mean the image is ready. Reserve the image dimensions and replace the loader with a helpful fallback if the image fails.
+- Use the shared `YunipalsLoader` for page and section loading states, not standalone loading text or generic spinner icons. Use `CardArtworkLoader` for card artwork. Keep the artwork loader visible until the image itself loads, including in the shared large card viewer; fetching metadata alone does not mean the image is ready. Reserve the image dimensions and replace the loader with a helpful fallback if the image fails.
 - Render helpful error states close to the failing component; avoid throwing generic errors to the root.
 
 Performance

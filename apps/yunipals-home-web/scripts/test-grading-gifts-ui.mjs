@@ -147,6 +147,14 @@ try {
     errors = [],
     requests = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  let releaseGift;
+  const giftGate = new Promise((resolve) => {
+    releaseGift = resolve;
+  });
+  let releaseHistory;
+  const historyGate = new Promise((resolve) => {
+    releaseHistory = resolve;
+  });
   let claims = 0;
   let relayMode = "normal";
   let historyMode = "rows";
@@ -167,9 +175,12 @@ try {
       return route.fulfill({
         json: { indexedThroughBlock: "100", events: [] }
       });
-    if (url.pathname === "/fixture/v1/portals/gifts/1")
+    if (url.pathname === "/fixture/v1/portals/gifts/1") {
+      await giftGate;
       return route.fulfill({ json: gift });
-    if (url.pathname === "/fixture/v1/portals/gifts/1/history")
+    }
+    if (url.pathname === "/fixture/v1/portals/gifts/1/history") {
+      await historyGate;
       return route.fulfill(
         historyMode === "error"
           ? { status: 503, json: { error: "Unavailable" } }
@@ -180,6 +191,7 @@ try {
               }
             }
       );
+    }
     if (url.pathname === "/fixture/v1/portals/gifts/relay") {
       if (relayMode === "unavailable")
         return route.fulfill({
@@ -237,6 +249,23 @@ try {
   });
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.goto(`${origin}/__gift#${secret}`);
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Loading gift contents…" })
+    .locator(".yunipals-loader-mark")
+    .waitFor();
+  const loadingHistory = page.getByRole("region", {
+    name: "Gift history",
+    exact: true
+  });
+  await loadingHistory.locator("summary").click();
+  await loadingHistory
+    .getByRole("status")
+    .filter({ hasText: "Loading gift history…" })
+    .locator(".yunipals-loader-mark")
+    .waitFor();
+  releaseGift();
+  releaseHistory();
   await page
     .getByRole("button", { name: "Claim & open", exact: true })
     .waitFor();
@@ -587,9 +616,42 @@ try {
   assert.equal(await page.evaluate(() => window.__sent.length), 1);
   assert.equal(await page.evaluate(() => window.__sent[0].to), config.escrow);
   assert.equal(claims, 1, "Paid fallback must not call the relay again");
+  // The depositor can reopen the original bearer URL and share it unchanged.
+  gift.link.depositor = addr(9);
+  await page.goto(`${origin}/__gift#${secret}`);
+  await page.reload();
+  await page.getByRole("button", { name: "Share gift", exact: true }).waitFor();
+  const originalLink = `${origin}/grading/gifts/1#${secret}`;
+  assert.equal(
+    await page.getByLabel("Gift link", { exact: true }).inputValue(),
+    originalLink
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        }
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Copy link", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__copied), originalLink);
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  assert.equal(gift.link.version, "1");
+  // Without the secret, do not mislabel replacement as ordinary sharing.
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Create replacement link", exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Share gift", exact: true }).count(),
+    0
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction."
   );
 } finally {
   await browser?.close();
