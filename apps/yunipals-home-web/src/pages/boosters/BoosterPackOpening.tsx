@@ -38,6 +38,8 @@ type PackContent = {
   artwork?: MonsterArtwork;
   additionalCards?: readonly BoosterOpeningCard[];
   replayHash?: string;
+  completionAction?: { label: string; onClick: () => void };
+  contentsDescription?: string;
 };
 export type BoosterPackOpeningProps = PackContent &
   (
@@ -326,7 +328,8 @@ function OpeningRun(
         <p id={descriptionId} className="mt-2 text-sm text-white/75">
           {demo
             ? "Demo preview — no NFT is minted."
-            : "Your cards are ready. Let’s see who’s inside."}
+            : (props.contentsDescription ??
+              "Your cards are ready. Let’s see who’s inside.")}
         </p>
         {totalCards > 1 && (
           <p
@@ -428,12 +431,27 @@ function OpeningRun(
                 ref={resultAction}
                 type="button"
                 data-stage-action="results"
-                onClick={hasMoreCards ? nextCard : props.onReplay}
+                onClick={
+                  hasMoreCards
+                    ? nextCard
+                    : (props.completionAction?.onClick ?? props.onReplay)
+                }
                 className="olab-action is-primary"
               >
-                {hasMoreCards ? "Next card" : "Replay opening"}
+                {hasMoreCards
+                  ? "Next card"
+                  : (props.completionAction?.label ?? "Replay opening")}
               </button>
-              {!demo && (
+              {props.completionAction && !hasMoreCards && (
+                <button
+                  type="button"
+                  onClick={props.onReplay}
+                  className="olab-action"
+                >
+                  Replay opening
+                </button>
+              )}
+              {!demo && !props.completionAction && (
                 <Link
                   className="olab-action"
                   onClick={props.onClose}
@@ -442,7 +460,7 @@ function OpeningRun(
                   View Yunipal #{activeCard.tokenId}
                 </Link>
               )}
-              {!hasMoreCards && (
+              {!hasMoreCards && !props.completionAction && (
                 <Link
                   className="olab-action"
                   onClick={() => {
@@ -469,13 +487,15 @@ function OpeningRun(
                     : "View TCG collection"}
                 </Link>
               )}
-              <button
-                type="button"
-                onClick={props.onClose}
-                className="olab-action"
-              >
-                Done
-              </button>
+              {!props.completionAction && (
+                <button
+                  type="button"
+                  onClick={props.onClose}
+                  className="olab-action"
+                >
+                  Done
+                </button>
+              )}
             </div>
             {props.replayHash && (
               <div className="yunipals-opening-share">

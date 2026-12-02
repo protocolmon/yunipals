@@ -4,6 +4,7 @@ import type { PublicClient } from "viem";
 import type { BoosterMonster } from "@protopals/yunipals-market-core/boosters";
 import {
   assertGiftCardUngraded,
+  loadPreferredPortalCard,
   eligiblePortalCards
 } from "./portalCardPicker";
 
@@ -36,6 +37,56 @@ const card = (
   ...fields
 });
 const success = (result: unknown) => ({ status: "success", result });
+
+test("deep-linked gifts use current ownership and metadata without ownership indexing", async () => {
+  const selected = await loadPreferredPortalCard(
+    client([true, 0n, owner, 0n, "fixture:received"], (input) => {
+      assert.equal(input.blockNumber, 100n);
+      assert.deepEqual(
+        input.contracts.map((call) => call.functionName),
+        ["validCard", "pendingRequest", "ownerOf", "historyCount", "tokenURI"]
+      );
+      assert(input.contracts.every((call) => call.args[0] === 508n));
+    }),
+    context,
+    "508"
+  );
+  assert.deepEqual(selected, {
+    tokenId: "508",
+    name: "Yunipal",
+    metadataUri: "fixture:received"
+  });
+});
+
+test("deep links cannot select transferred, pending, graded or invalid cards", async () => {
+  for (const checks of [
+    [true, 0n, other, 0n],
+    [true, 1n, owner, 0n],
+    [true, 0n, owner, 1n],
+    [false, 0n, owner, 0n]
+  ]) {
+    await assert.rejects(
+      loadPreferredPortalCard(
+        client([...checks, "fixture:received"]),
+        context,
+        "508"
+      )
+    );
+  }
+  await assert.rejects(
+    loadPreferredPortalCard(
+      {
+        getBlockNumber: async () => {
+          throw new Error("RPC unavailable");
+        },
+        multicall: client([]).multicall
+      },
+      context,
+      "508"
+    ),
+    /RPC unavailable/
+  );
+});
 function client(
   results: unknown[],
   inspect?: (input: {
