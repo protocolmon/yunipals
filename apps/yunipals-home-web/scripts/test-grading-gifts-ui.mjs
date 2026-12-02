@@ -6,7 +6,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { createServer, transformWithEsbuild } from "vite";
 import { privateKeyToAccount } from "viem/accounts";
-import { verifyTypedData } from "viem";
+import {
+  verifyTypedData,
+  encodeEventTopics,
+  encodeAbiParameters,
+  parseAbi
+} from "viem";
 const { values } = parseArgs({
   options: {
     playwright: { type: "string" },
@@ -53,10 +58,31 @@ const gift = {
   now: String(Math.floor(Date.now() / 1000)),
   sponsored: true
 };
+const createdGift = {
+  ...gift,
+  id: "2",
+  owner: addr(9),
+  opened: false,
+  link: { ...gift.link, available: false }
+};
+const createdLog = {
+  address: config.gifts,
+  topics: encodeEventTopics({
+    abi: parseAbi([
+      "event GiftCreated(uint256 indexed giftId, uint256 indexed tokenId, address indexed creator, uint256 usdcAmount, uint256 ethAmount)"
+    ]),
+    eventName: "GiftCreated",
+    args: { giftId: 2n, tokenId: 506n, creator: addr(9) }
+  }),
+  data: encodeAbiParameters(
+    [{ type: "uint256" }, { type: "uint256" }],
+    [2500000n, 500000000000000n]
+  )
+};
 const modules = {
-  "virtual:gift-wallet.ts": `import {useState} from 'react';export const useAccount=()=>{const[address,setAddress]=useState('${addr(9)}');window.__setGiftAccount=setAddress;return{address,chainId:window.__walletChain ?? 8453};};export const useWalletClient=()=>({data:{}});export const useSwitchChain=()=>({switchChain:()=>{}});export const useConnectModal=()=>({openConnectModal:()=>{}});
- export const usePublicClient=({chainId})=>{window.__balanceChain=chainId;return({getBalance:async({address})=>window.__readGiftBalance('ETH',address),getBlock:async()=>({timestamp:BigInt(Math.floor(Date.now()/1000))}),waitForTransactionReceipt:async()=>({status:'success'}),readContract:async({address,functionName,args})=>functionName==='balanceOf'?window.__readGiftBalance('USDC',args[0]):({cards:'${config.cards}',usdc:'${config.usdc}',promoRegistry:'${config.promo}',issuer:'${config.gifts}',linkEscrow:'${config.escrow}',gifts:'${config.gifts}',grading:'${config.grading}'}[functionName])});};`,
-  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={['/grading/gifts/1']}><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
+  "virtual:gift-wallet.ts": `import {useState} from 'react';export const useAccount=()=>{const[address,setAddress]=useState('${addr(9)}');window.__setGiftAccount=setAddress;return{address,chainId:window.__walletChain ?? 8453};};export const useWalletClient=()=>({data:{sendTransaction:async(tx)=>{await window.__walletGate;if(window.__rejectWallet)throw new Error('Transaction cancelled in your wallet.');window.__sent.push({...tx,value:tx.value.toString()});return '0x'+window.__sent.length.toString(16).padStart(64,'0');}}});export const useSwitchChain=()=>({switchChain:()=>{}});export const useConnectModal=()=>({openConnectModal:()=>{}});
+ export const usePublicClient=({chainId})=>{window.__balanceChain=chainId;return({getBalance:async({address})=>window.__readGiftBalance('ETH',address),getBlock:async()=>({timestamp:BigInt(Math.floor(Date.now()/1000))}),call:async()=>({}),waitForTransactionReceipt:async({hash,onReplaced})=>{window.__waited.push(hash);await window.__receiptGate;if(window.__receiptFailure)throw new Error('RPC unavailable');if(window.__cancelReplacement){onReplaced({reason:'cancelled',transaction:{hash:'0x'+'b'.repeat(64)}});}return {status:window.__revert?'reverted':'success',transactionHash:hash,logs:[${JSON.stringify(createdLog)}]};},readContract:async({address,functionName,args})=>functionName==='ownerOf'?'${addr(9)}':['historyCount','allowance'].includes(functionName)?0n:functionName==='balanceOf'?window.__readGiftBalance('USDC',args[0]):({cards:'${config.cards}',usdc:'${config.usdc}',promoRegistry:'${config.promo}',issuer:'${config.gifts}',linkEscrow:'${config.escrow}',gifts:'${config.gifts}',grading:'${config.grading}'}[functionName])});};`,
+  "virtual:gift-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,Routes,Route,useNavigate}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{GradingGiftPage}from'/src/pages/portals/GradingGiftPage';import{environment}from'/src/environment';import'/src/globals.css';environment.portalApiUrl=location.origin+'/fixture';environment.portalGrading='${config.grading}';environment.portalChainId=8453;window.__readGiftBalance=async(symbol,account)=>{await window.__balanceGate;if(window.__balanceFailure===symbol)throw new Error('RPC unavailable');return account==='${addr(9)}'?(symbol==='USDC'?25500000n:12345000000000000n):0n;};window.__sent=[];window.__waited=[];function Navigation(){window.__giftNavigate=useNavigate();return null;}const query=new QueryClient({defaultOptions:{queries:{retry:false}}});createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={query}><MemoryRouter initialEntries={['/grading/gifts/1']}><Navigation/><Routes><Route path='/grading/gifts/:giftId' element={<GradingGiftPage/>}/><Route path='/grading/gifts' element={<GradingGiftPage/>}/></Routes></MemoryRouter></QueryClientProvider></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "gift-ui-"));
 const server = await createServer({
@@ -129,6 +155,12 @@ try {
     if (url.hostname !== "127.0.0.1") return route.abort();
     if (url.pathname === "/fixture/v1/portals/gifts/config")
       return route.fulfill({ json: config });
+    if (url.pathname === "/fixture/v1/portals/gifts/2")
+      return route.fulfill({ json: createdGift });
+    if (url.pathname === "/fixture/v1/portals/gifts/2/history")
+      return route.fulfill({
+        json: { indexedThroughBlock: "100", events: [] }
+      });
     if (url.pathname === "/fixture/v1/portals/gifts/1")
       return route.fulfill({ json: gift });
     if (url.pathname === "/fixture/v1/portals/gifts/1/history")
@@ -199,7 +231,24 @@ try {
   });
   if (values.screenshot)
     await page.screenshot({ path: values.screenshot, fullPage: true });
+  await page.evaluate(() => {
+    window.__receiptFailure = true;
+  });
   await page.getByRole("button", { name: "Claim & open", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Your gift transaction" });
+  await dialog.getByRole("button", { name: "Check status" }).waitFor();
+  assert.equal(claims, 1);
+  assert.equal(
+    await dialog
+      .getByRole("link", { name: "View transaction" })
+      .getAttribute("href"),
+    `https://basescan.org/tx/0x${"a".repeat(64)}`
+  );
+  await page.evaluate(() => {
+    window.__receiptFailure = false;
+  });
+  await dialog.getByRole("button", { name: "Check status" }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await page
     .getByText("Gift opened. Your card, USDC and ETH are in your wallet.")
     .waitFor();
@@ -218,7 +267,23 @@ try {
   await page.evaluate(() => {
     window.__walletChain = 1;
   });
-  await page.getByRole("link", { name: "Create a gift", exact: true }).click();
+  assert.equal(
+    await page
+      .getByRole("link", { name: "Grading portals", exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await page
+      .getByRole("link", { name: "Create a gift", exact: true })
+      .count(),
+    0
+  );
+  await page.evaluate(() => window.__giftNavigate("/grading/gifts"));
+  assert.equal(
+    await page.getByLabel("ETH included", { exact: true }).inputValue(),
+    "0.0005"
+  );
   await page.getByText("Balance: 25.5 USDC", { exact: true }).waitFor();
   await page.getByText("Balance: 0.012345 ETH", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__balanceChain), 8453);
@@ -297,9 +362,133 @@ try {
   });
   await refresh.click();
   await page.getByText("Balance: 0 ETH", { exact: true }).waitFor();
+  // Every creation step uses the shared dialog; rejection never broadcasts.
+  await page.evaluate((account) => {
+    window.__walletChain = 8453;
+    window.__setGiftAccount(account);
+    window.__rejectWallet = true;
+  }, addr(9));
+  await page.getByLabel("TCG card ID", { exact: true }).fill("506");
+  await page.getByRole("button", { name: "Create gift", exact: true }).click();
+  await dialog.getByText("Transaction cancelled in your wallet.").waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => {
+    window.__rejectWallet = false;
+    window.__walletGate = new Promise((resolve) => {
+      window.__releaseWallet = resolve;
+    });
+    window.__receiptGate = new Promise((resolve) => {
+      window.__releaseReceipt = resolve;
+    });
+  });
+  await page.getByRole("button", { name: "Create gift", exact: true }).click();
+  await dialog.getByText("Approve card", { exact: true }).waitFor();
+  await dialog.getByText("Confirm in your wallet.", { exact: true }).waitFor();
+  await page.evaluate(() => window.__releaseWallet());
+  await dialog
+    .getByText("Waiting for confirmation…", { exact: true })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 1);
+  // Hold the next wallet prompt to observe the USDC step separately.
+  await page.evaluate(() => {
+    window.__walletGate = new Promise((resolve) => {
+      window.__releaseWallet = resolve;
+    });
+    window.__releaseReceipt();
+  });
+  await dialog.getByText("Approve USDC", { exact: true }).waitFor();
+  await page.evaluate(() => window.__releaseWallet());
+  await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 3);
+  assert.deepEqual(
+    await page.evaluate(() => window.__sent.map((tx) => tx.to)),
+    [config.cards, config.usdc, config.gifts]
+  );
+  assert.equal(
+    await page.evaluate(() => window.__sent[2].value),
+    "500000000000000"
+  );
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Grading gift #2", exact: true })
+    .waitFor();
+  // Replacement cancellations must stop before depositing the gift.
+  await page.evaluate(() => {
+    window.__cancelReplacement = true;
+  });
+  await page.getByRole("button", { name: "Share gift", exact: true }).click();
+  await dialog
+    .getByText("The transaction was cancelled in your wallet.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 4);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => {
+    window.__cancelReplacement = false;
+    window.__revert = true;
+  });
+  await page.getByRole("button", { name: "Share gift", exact: true }).click();
+  await dialog
+    .getByText("The transaction reverted. Your gift was not changed.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 5);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => {
+    window.__revert = false;
+  });
+  await page.getByRole("button", { name: "Share gift", exact: true }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  const giftLink = await page
+    .getByLabel("Gift link", { exact: true })
+    .inputValue();
+  assert.match(giftLink, /\/grading\/gifts\/2#0x[0-9a-f]{64}$/);
+  assert.equal(await page.evaluate(() => window.__sent.length), 7);
+  assert(!requests.some((request) => request.includes(giftLink.split("#")[1])));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data) => {
+        window.__shared = data;
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Share gift", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__shared.url), giftLink);
+  assert.equal(
+    await page.evaluate(() => window.__sent.length),
+    7,
+    "Sharing an existing link must not create another transaction"
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: undefined
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        }
+      }
+    });
+  });
+  await page.getByRole("button", { name: "Share gift", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.__copied), giftLink);
+  assert.equal(await page.evaluate(() => window.__sent.length), 7);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  );
+  await page.screenshot({
+    path: "/tmp/yunipals-gift-sharing.png",
+    fullPage: true
+  });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions."
   );
 } finally {
   await browser?.close();
