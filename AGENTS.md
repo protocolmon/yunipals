@@ -66,6 +66,10 @@ Action Controls
 - Refresh and recheck actions should use compact icon-only buttons, placed beside the related primary action where possible. Include an accessible label and tooltip, preserve visible keyboard focus, and disable the button while refreshing.
 - Avoid link-style action buttons where possible; use the standard button styles for actions. Keep semantic links for navigation, including navigation CTAs styled as buttons.
 
+Transaction Submission UI
+- All pages must use the shared `TransactionStatus`, `TransactionRow`, `TransactionHistory` and `TransactionLink` components in `apps/yunipals-home-web/src/components/ui/transaction.tsx` for transaction feedback, as appropriate. Use `DialogSurface`, `DialogHeader` and `dialogButtonVariants` from `components/ui/dialog.tsx` for submission/review dialogs. Do not build page-specific transaction panels or render raw transaction hashes as status text.
+- Show preparation, wallet confirmation, pending, success and failure states for wallet-paid and sponsored actions, including each approval in a multi-step flow. Provide explorer links once a hash exists. A confirmation timeout must allow checking the submitted transaction without sending it again; handle wallet replacement/cancellation before advancing to the next step.
+
 Accessibility
 - Use semantic HTML (buttons for actions; links for navigation).
 - Provide `aria-*` attributes and labels for interactive elements (menus, dialogs, toggles).

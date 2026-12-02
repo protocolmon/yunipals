@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useAccount,
@@ -24,7 +24,7 @@ import {
   type Hex
 } from "viem";
 import { z } from "zod";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Share2 } from "lucide-react";
 import {
   gradingGiftsAbi,
   giftLinkEscrowAbi
@@ -33,6 +33,15 @@ import {
   giftClaimSigningData,
   giftOpenSigningData
 } from "@protopals/yunipals-market-core/gradingGifts";
+import {
+  DialogSurface,
+  DialogHeader,
+  dialogButtonVariants
+} from "@/components/ui/dialog";
+import {
+  TransactionStatus,
+  type TransactionTone
+} from "@/components/ui/transaction";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
 import {
@@ -148,7 +157,7 @@ export function GradingGiftPage() {
   });
   const [tokenId, setTokenId] = useState(""),
     [usdc, setUsdc] = useState("1"),
-    [eth, setEth] = useState("0.001");
+    [eth, setEth] = useState("0.0005");
   const [lookup, setLookup] = useState("");
   const [secret, setSecret] = useState<Hex | null>(() =>
     /^#0x[0-9a-fA-F]{64}$/.test(window.location.hash)
@@ -204,7 +213,110 @@ export function GradingGiftPage() {
       throw new Error("Your wallet changed. Review the gift again.");
   }
 
-  async function run(action: () => Promise<void>) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitle = useId();
+  const [transaction, setTransaction] = useState<{
+    title: string;
+    status: string;
+    tone: TransactionTone;
+    hash?: Hex;
+  } | null>(null);
+  const [transactionOpen, setTransactionOpen] = useState(false);
+  const [needsRecheck, setNeedsRecheck] = useState(false);
+  const recheck = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!transactionOpen) return;
+    const element = dialog.current;
+    const previous = document.activeElement;
+    element?.showModal();
+    return () => {
+      element?.close();
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus();
+    };
+  }, [transactionOpen]);
+
+  // A receipt timeout must not resubmit a gift or any approval. Keep the
+  // original action waiting and let the recipient recheck that same hash.
+  async function confirm(title: string, submittedHash: Hex) {
+    if (!client) throw new Error("Wallet connection is unavailable.");
+    let hash = submittedHash;
+    let replacementReason: "replaced" | "cancelled" | undefined;
+    while (true) {
+      setTransaction({
+        title,
+        hash,
+        tone: "pending",
+        status: "Waiting for confirmation…"
+      });
+      let receipt;
+      try {
+        receipt = await client.waitForTransactionReceipt({
+          hash,
+          onReplaced: ({ transaction: replacement, reason }) => {
+            hash = replacement.hash;
+            if (reason !== "repriced") replacementReason = reason;
+            setTransaction({
+              title,
+              hash,
+              tone: "pending",
+              status: "Checking replacement transaction…"
+            });
+          }
+        });
+      } catch {
+        setTransaction({
+          title,
+          hash,
+          tone: "neutral",
+          status:
+            "Confirmation is taking longer than expected. Check this transaction again before continuing."
+        });
+        setNeedsRecheck(true);
+        await new Promise<void>((resolve) => {
+          recheck.current = resolve;
+        });
+        recheck.current = null;
+        setNeedsRecheck(false);
+        continue;
+      }
+      if (replacementReason)
+        throw new Error(
+          replacementReason === "cancelled"
+            ? "The transaction was cancelled in your wallet."
+            : "The transaction was replaced by a different action. Review your gift before continuing."
+        );
+      if (receipt.status !== "success")
+        throw new Error("The transaction reverted. Your gift was not changed.");
+      setTransaction({
+        title,
+        hash,
+        tone: "success",
+        status: "Transaction confirmed."
+      });
+      void queryClient.invalidateQueries({ queryKey: ["gift-balances"] });
+      return receipt;
+    }
+  }
+
+  async function shareGift() {
+    if (!share) return;
+    try {
+      if (navigator.share)
+        await navigator.share({ title: "A Yunipals gift for you", url: share });
+      else {
+        await navigator.clipboard.writeText(share);
+        setMessage(
+          "Gift link copied. Send it to the person you want to surprise."
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        setMessage("Select the gift link below and copy it to share.");
+    }
+  }
+
+  async function run(title: string, action: () => Promise<void>) {
     if (busyRef.current) return;
     if (!address || !wallet.data) {
       openConnectModal?.();
@@ -217,6 +329,12 @@ export function GradingGiftPage() {
     busyRef.current = true;
     setBusy(true);
     setMessage("");
+    setTransaction({
+      title,
+      tone: "pending",
+      status: "Preparing transaction…"
+    });
+    setTransactionOpen(true);
     try {
       if (
         !config ||
@@ -230,36 +348,46 @@ export function GradingGiftPage() {
       await verifyGiftConfig(client, config);
       checkWallet();
       await action();
+      setTransaction(
+        (previous) =>
+          previous && { ...previous, tone: "success", status: "Completed." }
+      );
       if (giftId) await giftQuery.refetch();
     } catch (error) {
-      setMessage(
+      const status =
         error instanceof Error
           ? error.message.slice(0, 250)
-          : "The gift action failed. Please try again."
-      );
+          : "The gift action failed. Please try again.";
+      setTransaction((previous) => ({
+        title,
+        ...previous,
+        tone: "error",
+        status
+      }));
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }
-  async function send(to: Address, data: Hex, value = 0n) {
+  async function send(title: string, to: Address, data: Hex, value = 0n) {
     if (!client || !wallet.data || !address)
       throw new Error("Connect your wallet.");
+    setTransaction({ title, tone: "pending", status: "Checking transaction…" });
     checkWallet();
     await client.call({ account: address, to, data, value });
     checkWallet();
+    setTransaction({
+      title,
+      tone: "pending",
+      status: "Confirm in your wallet."
+    });
     const hash = await wallet.data.sendTransaction({
       account: address,
       to,
       data,
       value
     });
-    setMessage(`Transaction submitted: ${hash}. Waiting for confirmation…`);
-    const receipt = await client.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success")
-      throw new Error("The transaction reverted. Your gift was not changed.");
-    void queryClient.invalidateQueries({ queryKey: ["gift-balances"] });
-    return receipt;
+    return confirm(title, hash);
   }
   async function create() {
     if (!config || !client || !address || !/^[1-9][0-9]{0,77}$/.test(tokenId))
@@ -286,6 +414,7 @@ export function GradingGiftPage() {
       throw new Error("This wallet does not own the card.");
     await assertGiftCardUngraded(client, config.grading as Address, tokenId);
     await send(
+      "Approve card",
       config.cards as Address,
       encodeFunctionData({
         abi: erc721Abi,
@@ -301,6 +430,7 @@ export function GradingGiftPage() {
     });
     if (allowance < amount)
       await send(
+        "Approve USDC",
         config.usdc as Address,
         encodeFunctionData({
           abi: erc20Abi,
@@ -310,6 +440,7 @@ export function GradingGiftPage() {
       );
     await assertGiftCardUngraded(client, config.grading as Address, tokenId);
     const receipt = await send(
+      "Create gift",
       config.gifts as Address,
       encodeFunctionData({
         abi: gradingGiftsAbi,
@@ -327,7 +458,7 @@ export function GradingGiftPage() {
       throw new Error(
         "Gift created; its ID is still being indexed. Check the transaction."
       );
-    setMessage("Your gift is ready. Create a secret link to share it.");
+    setMessage("Your gift is ready. Use Share gift to send it to someone.");
     navigate(`/grading/gifts/${event.args.giftId}`);
   }
   async function link() {
@@ -337,6 +468,7 @@ export function GradingGiftPage() {
     // Keep the secret in memory only. Do not send it to the API, analytics or persistent browser storage.
     if (!manages)
       await send(
+        "Approve sharing",
         config.gifts as Address,
         encodeFunctionData({
           abi: erc721Abi,
@@ -345,6 +477,7 @@ export function GradingGiftPage() {
         })
       );
     await send(
+      "Prepare gift link",
       config.escrow as Address,
       encodeFunctionData({
         abi: giftLinkEscrowAbi,
@@ -362,6 +495,11 @@ export function GradingGiftPage() {
     if (!config || !gift || !address || !wallet.data || !client) return;
     const deadline = (await client.getBlock()).timestamp + 300n;
     const recipient = address;
+    setTransaction({
+      title: open ? "Open gift" : "Claim gift",
+      tone: "pending",
+      status: owns ? "Confirm in your wallet." : "Preparing your claim…"
+    });
     const signature = owns
       ? await wallet.data.signTypedData(
           giftOpenSigningData({
@@ -404,16 +542,10 @@ export function GradingGiftPage() {
             })
           })
         );
-      setMessage("Sponsored transaction submitted. Waiting for confirmation…");
-      if (
-        (await client.waitForTransactionReceipt({ hash: response.hash as Hex }))
-          .status !== "success"
-      )
-        throw new Error(
-          "The claim was not completed. Refresh the gift status."
-        );
+      await confirm(open ? "Open gift" : "Claim gift", response.hash as Hex);
     } else {
       await send(
+        open ? "Open gift" : "Claim gift",
         (owns ? config.gifts : config.escrow) as Address,
         owns
           ? encodeFunctionData({
@@ -440,9 +572,19 @@ export function GradingGiftPage() {
     setMessage(
       open || owns
         ? "Gift opened. Your card, USDC and ETH are in your wallet."
-        : "Gift claimed. Keep it unopened or create a new link to regift it."
+        : "Gift claimed. Keep it unopened or use Share gift to pass it on."
     );
   }
+  const explorer =
+    environment.portalChainId === 8453
+      ? "https://basescan.org"
+      : environment.portalChainId === 84532
+        ? "https://sepolia.basescan.org"
+        : undefined;
+  const transactionHref =
+    transaction?.hash && explorer
+      ? `${explorer}/tx/${transaction.hash}`
+      : undefined;
   const image =
     gift?.image ??
     preview.data?.publication[0]?.result.slab?.uri ??
@@ -452,11 +594,7 @@ export function GradingGiftPage() {
       <p className="font-bold uppercase tracking-widest text-grape">
         Yunipals Grading Gifts
       </p>
-      <div className="my-5 flex flex-wrap gap-5 font-semibold">
-        <Link to="/grading">Grading portals</Link>
-        <Link to="/grading/gifts">Create a gift</Link>
-      </div>
-      <h1 className="font-display text-3xl">
+      <h1 className="mt-5 font-display text-3xl">
         {giftId ? `Grading gift #${giftId}` : "Give a little Yunipals magic"}
       </h1>
       <p className="my-3 text-muted">
@@ -496,7 +634,7 @@ export function GradingGiftPage() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void run(create);
+                void run("Create gift", create);
               }}
               className="space-y-4"
             >
@@ -667,14 +805,18 @@ export function GradingGiftPage() {
                       <button
                         className={boosterButtonClass}
                         disabled={busy}
-                        onClick={() => void run(() => redeem(false))}
+                        onClick={() =>
+                          void run("Claim gift", () => redeem(false))
+                        }
                       >
                         Claim &amp; keep wrapped
                       </button>
                       <button
                         className={boosterButtonClass}
                         disabled={busy}
-                        onClick={() => void run(() => redeem(true))}
+                        onClick={() =>
+                          void run("Open gift", () => redeem(true))
+                        }
                       >
                         Claim &amp; open
                       </button>
@@ -684,7 +826,7 @@ export function GradingGiftPage() {
                     <button
                       className={boosterButtonClass}
                       disabled={busy}
-                      onClick={() => void run(() => redeem(true))}
+                      onClick={() => void run("Open gift", () => redeem(true))}
                     >
                       Open gift
                     </button>
@@ -713,7 +855,7 @@ export function GradingGiftPage() {
                           transferTo === zeroAddress
                         }
                         onClick={() =>
-                          void run(async () => {
+                          void run("Transfer gift", async () => {
                             if (
                               !isAddress(transferTo) ||
                               transferTo === zeroAddress
@@ -722,6 +864,7 @@ export function GradingGiftPage() {
                                 "Enter a valid recipient wallet."
                               );
                             await send(
+                              "Transfer gift",
                               config!.gifts as Address,
                               encodeFunctionData({
                                 abi: erc721Abi,
@@ -741,24 +884,33 @@ export function GradingGiftPage() {
                       </button>
                     </details>
                   )}
-                  {(owns || manages) && (
-                    <button
-                      className={boosterButtonClass}
-                      disabled={busy}
-                      onClick={() => void run(link)}
-                    >
-                      {manages
-                        ? "Replace link · invalidate old link"
-                        : "Create regifting link"}
-                    </button>
+                  {(owns || manages) && !share && (
+                    <div className="space-y-2">
+                      <button
+                        className={boosterButtonClass}
+                        disabled={busy}
+                        onClick={() => void run("Share gift", link)}
+                      >
+                        <Share2 size={18} aria-hidden="true" />
+                        Share gift
+                      </button>
+                      <p className="text-sm text-muted">
+                        Creates a link valid for one year. Anyone with the link
+                        can claim the gift.
+                        {manages
+                          ? " Your previous link will stop working."
+                          : ""}
+                      </p>
+                    </div>
                   )}
                   {manages && (
                     <button
                       className={boosterButtonClass}
                       disabled={busy}
                       onClick={() =>
-                        void run(async () => {
+                        void run("Reclaim gift", async () => {
                           await send(
+                            "Reclaim gift",
                             config!.escrow as Address,
                             encodeFunctionData({
                               abi: giftLinkEscrowAbi,
@@ -809,9 +961,16 @@ export function GradingGiftPage() {
             </>
           )}
           {share && (
-            <div>
+            <div className="space-y-3">
+              <button
+                className={boosterButtonClass}
+                disabled={busy}
+                onClick={() => void shareGift()}
+              >
+                <Share2 size={18} aria-hidden="true" /> Share gift
+              </button>
               <label className="block text-sm font-bold">
-                Secret gift link
+                Gift link
                 <input
                   readOnly
                   value={share}
@@ -820,7 +979,7 @@ export function GradingGiftPage() {
                 />
               </label>
               <button
-                className="mt-2 font-bold underline"
+                className={dialogButtonVariants({ variant: "secondary" })}
                 onClick={() =>
                   void navigator.clipboard.writeText(share).then(
                     () => setMessage("Secret link copied."),
@@ -828,8 +987,17 @@ export function GradingGiftPage() {
                   )
                 }
               >
-                Copy secret link
+                Copy link
               </button>
+              {manages && (
+                <button
+                  className={dialogButtonVariants({ variant: "secondary" })}
+                  disabled={busy}
+                  onClick={() => void run("Replace gift link", link)}
+                >
+                  Replace link
+                </button>
+              )}
             </div>
           )}
           {giftId && historyQuery.data && (
@@ -865,6 +1033,65 @@ export function GradingGiftPage() {
           )}
         </div>
       </div>
+      <DialogSurface
+        ref={dialog}
+        aria-labelledby={dialogTitle}
+        size="md"
+        onCancel={(event) => {
+          event.preventDefault();
+          setTransactionOpen(false);
+        }}
+      >
+        <DialogHeader
+          id={dialogTitle}
+          title="Your gift transaction"
+          eyebrow="Yunipals Grading Gifts"
+          onClose={() => setTransactionOpen(false)}
+        />
+        {transaction && (
+          <TransactionStatus
+            className="mt-5"
+            {...transaction}
+            href={transactionHref}
+          />
+        )}
+        {needsRecheck && (
+          <button
+            className="mt-4 rounded-full border border-line p-2 text-grape hover:bg-lavender/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape"
+            aria-label="Check status"
+            title="Check status"
+            onClick={() => {
+              setNeedsRecheck(false);
+              recheck.current?.();
+            }}
+          >
+            <RefreshCw size={18} aria-hidden="true" />
+          </button>
+        )}
+        {!busy && (
+          <button
+            className={cn(dialogButtonVariants(), "mt-4")}
+            onClick={() => setTransactionOpen(false)}
+          >
+            Done
+          </button>
+        )}
+      </DialogSurface>
+      {transaction && !transactionOpen && (
+        <TransactionStatus
+          className="mt-5"
+          {...transaction}
+          href={transactionHref}
+          actions={
+            <button
+              className={dialogButtonVariants({ variant: "secondary" })}
+              onClick={() => setTransactionOpen(true)}
+            >
+              View status
+            </button>
+          }
+        />
+      )}
       {picker && address && client && portalStatus.data?.enabled && (
         <PortalCardPicker
           purpose="gift"
