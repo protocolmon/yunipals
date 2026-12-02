@@ -9,7 +9,6 @@ import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { environment } from "@/environment";
 import { fetchPortalCard, portalImage, portalPrice } from "@/lib/portals";
 import { shortAddress } from "@/lib/format";
-import { cardArtworkCutoutStyle } from "@/lib/cardArtworkCutout";
 import { cn } from "@/lib/utils";
 
 type Leader = {
@@ -72,7 +71,7 @@ export function PortalCompetitionLeader({
         ? {
             tokenId,
             name: slab.cardName ?? `Card #${tokenId}`,
-            image: slab.namedArtwork?.uri ?? slab.uri
+            image: slab.uri
           }
         : null;
     },
@@ -125,7 +124,7 @@ export function PortalCompetitionLeader({
       </div>
       <div className="mt-4 flex items-center gap-3">
         {display ? (
-          <span className="relative aspect-[2/3] w-20 shrink-0">
+          <span className="relative aspect-[9/17] w-20 shrink-0">
             {loadedImage !== preview && failedImage !== preview && (
               <CardArtworkLoader
                 label={display.name}
@@ -140,12 +139,11 @@ export function PortalCompetitionLeader({
             <img
               key={preview}
               src={preview ?? undefined}
-              style={cardArtworkCutoutStyle(display.image)}
-              width={1024}
-              height={1536}
+              width={720}
+              height={1360}
               alt={display.name}
               className={cn(
-                "card-artwork-cutout aspect-[2/3] h-auto w-full object-contain drop-shadow-md",
+                "aspect-[9/17] h-auto w-full object-contain drop-shadow-md",
                 loadedImage !== preview && "opacity-0"
               )}
               loading="lazy"

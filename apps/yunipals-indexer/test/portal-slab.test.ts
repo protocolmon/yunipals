@@ -1,6 +1,12 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Resvg } from "@resvg/resvg-js";
+import {
+  renderPortalArtworkCutout,
+  renderPortalMatchArtwork,
+  renderPortalSlab
+} from "@protopals/yunipals-market-core/portalSlab";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PortalAssets, portalAssetHash } from "../lib/portals/assets.js";
 import { publishPortalSlab, portalSlabRenderer } from "../lib/portals/slab.js";
@@ -154,5 +160,86 @@ describe("standings thumbnails", () => {
     expect(() => assets.thumbnail("../invalid")).toThrow(
       "Invalid portal asset hash"
     );
+  });
+});
+
+describe("slab artwork silhouette and match label", () => {
+  const rawHash =
+    "0xf5be7229195e6afaf80e2518d9b958c0cffe5325a0b3f499ba213d395b931beb";
+  const raster = (svg: string) => new Resvg(svg).render();
+  const uri = (png: Uint8Array) =>
+    `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  const pixel = (rendered: ReturnType<typeof raster>, x: number, y: number) => [
+    ...rendered.pixels.slice(
+      (y * rendered.width + x) * 4,
+      (y * rendered.width + x) * 4 + 4
+    )
+  ];
+
+  it("cuts out the reviewed inner card before fusing foil and leaves the illustration unchanged", () => {
+    const source = raster(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect width="1024" height="1536" fill="#261330"/></svg>'
+    );
+    const cutout = raster(
+      renderPortalArtworkCutout(uri(source.asPng()), rawHash)!
+    );
+    const fused = raster(
+      renderPortalMatchArtwork(uri(cutout.asPng()), rawHash)
+    );
+    for (const [x, y] of [
+      [0, 0],
+      [512, 10],
+      [10, 768],
+      [30, 40],
+      [1010, 1500]
+    ]) {
+      expect(pixel(cutout, x, y)[3]).toBe(0);
+      expect(pixel(fused, x, y)[3]).toBe(0);
+    }
+    expect(pixel(fused, 512, 700)).toEqual(pixel(source, 512, 700));
+    expect(pixel(fused, 512, 48)).not.toEqual(pixel(cutout, 512, 48));
+    expect(
+      renderPortalArtworkCutout(uri(source.asPng()), `0x${"a".repeat(64)}`)
+    ).toBeNull();
+  });
+
+  it("does not paint outside native alpha on unreviewed artwork", () => {
+    const source = raster(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect x="90" y="100" width="840" height="1300" rx="60" fill="black"/></svg>'
+    );
+    const fused = raster(renderPortalMatchArtwork(uri(source.asPng())));
+    expect(pixel(fused, 18, 768)[3]).toBe(0);
+    expect(pixel(fused, 512, 700)).toEqual([0, 0, 0, 255]);
+  });
+
+  it("reserves the dark foil label for matches without changing scores or outer alpha", () => {
+    const source = raster(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect width="1024" height="1536" fill="white"/></svg>'
+    );
+    const input = {
+      kindId: "1",
+      imageURI: uri(source.asPng()),
+      title: "Emberglass Dreamweaver",
+      scores: { creativity: 91, harmony: 92, craft: 94, impact: 92 }
+    };
+    const plainSvg = renderPortalSlab(input);
+    const matchSvg = renderPortalSlab({ ...input, portalMatch: true });
+    expect(plainSvg).not.toContain("✦ PORTAL MATCH ✦");
+    expect(matchSvg).toContain("✦ PORTAL MATCH ✦");
+    for (const svg of [plainSvg, matchSvg])
+      expect(svg).toContain(">92.3</text>");
+    const plain = raster(plainSvg),
+      matched = raster(matchSvg);
+    expect(pixel(plain, 70, 200)[0]).toBeGreaterThan(220);
+    expect(pixel(matched, 70, 200)[0]).toBeLessThan(110);
+    expect(pixel(matched, 0, 0)[3]).toBe(0);
+    // The case differs independently of the label; the card itself is identical.
+    expect(pixel(plain, 29, 650)[0]).toBeGreaterThan(180);
+    expect(pixel(matched, 29, 650)[0]).toBeLessThan(140);
+    expect(pixel(matched, 360, 800)).toEqual(pixel(plain, 360, 800));
+    expect(matchSvg).toContain(
+      'data-slab-case="portal-match/prismatic-case-v1"'
+    );
+    expect(plainSvg).toContain('data-slab-case="standard"');
   });
 });

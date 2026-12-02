@@ -12,6 +12,7 @@ import {
   portalTypeNames,
   portalCountdown
 } from "@protopals/yunipals-market-core/portals";
+import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { DialogSurface, dialogButtonVariants } from "@/components/ui/dialog";
 import { Select, SelectItem } from "@/components/ui/select";
@@ -44,6 +45,43 @@ import { PortalGradingGuide } from "./PortalGradingGuide";
 const matchAbi = parseAbi([
   "function matches(uint256 portalId, uint256 tokenId) view returns (bool)"
 ]);
+
+// Decorative option thumbnail: selecting stays a single listbox action. The
+// selected portal and revealed-portal cards retain their separate enlarge controls.
+function PortalOptionThumbnail({ image }: { image: string }) {
+  const [loaded, setLoaded] = useState<string>();
+  const [failed, setFailed] = useState<string>();
+  return (
+    <span
+      aria-hidden="true"
+      className="relative block aspect-[2/3] w-12 shrink-0 self-start overflow-hidden rounded-lg bg-lavender/30 sm:w-14"
+    >
+      {loaded !== image && failed !== image && (
+        <CardArtworkLoader label="portal" className="absolute inset-0 p-1" />
+      )}
+      {failed === image ? (
+        <span className="absolute inset-0 flex items-center justify-center p-1 text-center text-xs text-muted">
+          No image
+        </span>
+      ) : (
+        <img
+          src={image}
+          alt=""
+          width={1024}
+          height={1536}
+          loading="lazy"
+          decoding="async"
+          className={cn(
+            "block aspect-[2/3] w-full object-contain",
+            loaded !== image && "opacity-0"
+          )}
+          onLoad={() => setLoaded(image)}
+          onError={() => setFailed(image)}
+        />
+      )}
+    </span>
+  );
+}
 
 export function PortalPage() {
   const [search, setSearch] = useSearchParams();
@@ -589,23 +627,28 @@ export function PortalPage() {
                         )}
                         className="min-w-0"
                       >
-                        <span className="block min-w-0">
-                          <span className="block">
-                            {item.portal.name} #{item.portal.id}
-                          </span>
-                          <span className="mt-1 flex flex-wrap gap-1">
-                            <PortalMatchBadge {...summary} />
-                            {selectedCard && (
-                              <PortalMatchBadge
-                                label={selectedLabel}
-                                positive={Boolean(selectedMatchesPortal)}
-                              />
-                            )}
-                          </span>
-                          <PortalRequirements
-                            gates={item.portal.gates}
-                            compact
+                        <span className="flex min-w-0 items-start gap-3">
+                          <PortalOptionThumbnail
+                            image={portalCardImage(item.portal)}
                           />
+                          <span className="block min-w-0 flex-1">
+                            <span className="block">
+                              {item.portal.name} #{item.portal.id}
+                            </span>
+                            <span className="mt-1 flex flex-wrap gap-1">
+                              <PortalMatchBadge {...summary} />
+                              {selectedCard && (
+                                <PortalMatchBadge
+                                  label={selectedLabel}
+                                  positive={Boolean(selectedMatchesPortal)}
+                                />
+                              )}
+                            </span>
+                            <PortalRequirements
+                              gates={item.portal.gates}
+                              compact
+                            />
+                          </span>
                         </span>
                       </SelectItem>
                     );

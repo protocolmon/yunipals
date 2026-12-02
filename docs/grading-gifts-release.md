@@ -10,7 +10,7 @@ A secret link contains a locally generated private signing key in its URL fragme
 
 Random grading uses the existing registry VRF with a dedicated card-bound coordinator. A draw lasts 24 hours, costs the quoted randomness fee, and can be replaced after revelation or expiry. It is invalidated by transfer, even if the card returns to the same owner. Excess funding is credited to the requester and withdrawable with `withdrawRefund(recipient)`. A retired selected portal requires a new draw. A draw never charges grading fees. Use round ID zero only for this route; all existing matching rounds retain their nonzero IDs and admission deadlines. The signed intake receipt, price, raw artwork, ownership, competition and single-grade checks remain mandatory.
 
-New successful matching admissions receive PORTAL MATCH and the deterministic `portal-match/fused-edge-v1` border. Random assignments do not earn it, including coincidental matches. Previously completed and already pending grades retain their original presentation. The border uses translucent edge layers to retain existing black/serum frame details. The named artwork and canonical slab both contain the static effect; the raw AI input and result hashes remain unchanged. PROMO is independent and can be added after grading through the card's canonical metadata/image endpoint.
+New successful matching admissions receive PORTAL MATCH and the deterministic `portal-match/fused-edge-v2` border. Random assignments do not earn it, including coincidental matches. Previously completed and already pending grades retain their original presentation. The border uses translucent edge layers to retain existing black/serum frame details. The named artwork and canonical slab both contain the static effect; the raw AI input and result hashes remain unchanged. PROMO is independent and can be added after grading through the card's canonical metadata/image endpoint.
 
 ## Contracts and compatibility
 
@@ -45,3 +45,13 @@ Pause gift creation or grading admissions independently while investigating. Exi
 - Release ABI, storage-prefix/gap checks and EIP-170 checks pass. Runtime sizes: `PortalGrading` 24,345 bytes; `YunipalMonsters` 24,251 bytes.
 
 These are local tests and browser fixtures. Production transactions, live wallet-provider onboarding, and a production-state fork rehearsal have not been performed. The activation checkpoint above requires those environment-specific checks before launch.
+
+
+### Graded presentation repair
+
+The slab publisher applies reviewed native SVG card outlines before adding the match foil, so the inner card has transparent rounded edges in the stored PNG as well as the browser. Each reviewed outline is bound to the immutable raw artwork hash, never a token ID or a newly generated derivative hash. Unknown artwork retains its native alpha; it must not inherit another card's outline. Match foil is masked by the resulting alpha and cannot paint a new exterior rectangle. The original source artwork and grading result remain immutable.
+
+Portal matches use a violet/teal foil grading label, bright scores, a rainbow rim and a framed PORTAL MATCH seal. Nonmatching grades retain the standard light label. The renderer and border recipe versions are recorded in the display manifest. Existing published display images need an explicit deterministic refresh; changing the renderer does not rewrite stored images automatically. Preserve names, scores, reports, timestamps and old artifacts when refreshing them.
+
+
+Matching grades also receive the `portal-match/prismatic-case-v1` case: smoked violet crystal, inset rainbow rails, faceted side accents and a portal emblem. This is a deterministic display treatment recorded in the manifest, not an extra grade or rarity. Standard grades retain the silver case. All card, label and transparent outer-corner dimensions remain unchanged.

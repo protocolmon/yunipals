@@ -30,6 +30,10 @@ export function BoosterCardViewer({
   const driverRef = useRef<Driver | null>(null);
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const [failedSource, setFailedSource] = useState<string | null>(null);
+  const [imageAspect, setImageAspect] = useState<{
+    source: string;
+    ratio: number;
+  }>();
   const imageFailed = Boolean(artwork.image && failedSource === artwork.image);
   const imageReady = Boolean(artwork.image && loadedSource === artwork.image);
   const holo = Boolean(artwork.holo);
@@ -297,6 +301,8 @@ export function BoosterCardViewer({
     );
   const url = (value: string) => `url(${JSON.stringify(value)})`;
   const style = {
+    "--card-aspect-ratio":
+      imageAspect?.source === artwork.image ? imageAspect.ratio : 2 / 3,
     ...cardArtworkCutoutStyle(artwork.image, artwork.holo?.cutout),
     "--art-mask": url(artwork.holo?.cutout ?? artwork.image),
     "--monster-mask": artwork.holo ? url(artwork.holo.foreground) : "none",
@@ -389,7 +395,14 @@ export function BoosterCardViewer({
             width={1024}
             height={1536}
             loading={interactive ? "eager" : "lazy"}
-            onLoad={() => setLoadedSource(artwork.image)}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              setImageAspect({
+                source: artwork.image!,
+                ratio: image.naturalWidth / image.naturalHeight
+              });
+              setLoadedSource(artwork.image);
+            }}
             onError={() => setFailedSource(artwork.image)}
           />
           {interactive && imageReady && (

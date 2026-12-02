@@ -60,13 +60,16 @@
   position: relative;
   width: min(
     100%,
-    calc((var(--viewer-height) - var(--viewer-padding) * 2) * 0.666667)
+    calc(
+      (var(--viewer-height) - var(--viewer-padding) * 2) *
+        var(--card-aspect-ratio, 0.666667)
+    )
   );
   height: auto;
   min-width: 0;
   min-height: 0;
   max-width: 100%;
-  aspect-ratio: 2/3;
+  aspect-ratio: var(--card-aspect-ratio, 2 / 3);
   isolation: isolate;
   transform: rotateY(var(--rotate-y)) rotateX(var(--rotate-x));
   transform-origin: center;
@@ -340,7 +343,7 @@
 }
 .booster-card-viewer.is-static .tilt-viewer {
   height: auto;
-  aspect-ratio: 2/3;
+  aspect-ratio: var(--card-aspect-ratio, 2 / 3);
   padding: 0;
   touch-action: pan-y;
   cursor: inherit;
