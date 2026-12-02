@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useAccount,
   usePublicClient,
@@ -24,6 +24,7 @@ import {
   type Hex
 } from "viem";
 import { z } from "zod";
+import { RefreshCw } from "lucide-react";
 import {
   gradingGiftsAbi,
   giftLinkEscrowAbi
@@ -32,6 +33,7 @@ import {
   giftClaimSigningData,
   giftOpenSigningData
 } from "@protopals/yunipals-market-core/gradingGifts";
+import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
 import {
   fetchGift,
@@ -49,7 +51,11 @@ import { assertGiftCardUngraded } from "@/lib/portalCardPicker";
 import { PortalCardPicker } from "./PortalCardPicker";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 
+const giftInputClass =
+  "mt-2 block w-full rounded-full border border-line bg-white px-4 py-2.5 text-sm font-bold text-ink placeholder:font-normal placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+
 export function GradingGiftPage() {
+  const queryClient = useQueryClient();
   const { giftId } = useParams(),
     navigate = useNavigate();
   const { address, chainId } = useAccount(),
@@ -69,6 +75,57 @@ export function GradingGiftPage() {
   });
   const gift = giftQuery.data,
     config = configQuery.data;
+  const balanceEnabled = !giftId && !!address && !!client;
+  const ethBalance = useQuery({
+    queryKey: [
+      "gift-balances",
+      environment.portalChainId,
+      address?.toLowerCase(),
+      "ETH"
+    ],
+    queryFn: () => client!.getBalance({ address: address! }),
+    enabled: balanceEnabled,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    retry: 1
+  });
+  const usdcBalance = useQuery({
+    queryKey: [
+      "gift-balances",
+      environment.portalChainId,
+      address?.toLowerCase(),
+      config?.usdc,
+      "USDC"
+    ],
+    queryFn: () =>
+      client!.readContract({
+        address: config!.usdc as Address,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [address!]
+      }),
+    enabled: balanceEnabled && config?.chainId === environment.portalChainId,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    retry: 1
+  });
+  function balanceText(
+    query: typeof ethBalance,
+    decimals: number,
+    symbol: string
+  ) {
+    if (!address) return "Connect wallet to see balance";
+    if (
+      !client ||
+      query.isError ||
+      (symbol === "USDC" &&
+        (configQuery.isError ||
+          (config && config.chainId !== environment.portalChainId)))
+    )
+      return "Balance unavailable";
+    if (query.data === undefined) return "Loading balance…";
+    return `Balance: ${formatUnits(query.data, decimals)} ${symbol}`;
+  }
   const portalStatus = useQuery({
     queryKey: ["portals", "gift-picker"],
     queryFn: () => fetchPortalStatus(),
@@ -201,6 +258,7 @@ export function GradingGiftPage() {
     const receipt = await client.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success")
       throw new Error("The transaction reverted. Your gift was not changed.");
+    void queryClient.invalidateQueries({ queryKey: ["gift-balances"] });
     return receipt;
   }
   async function create() {
@@ -452,36 +510,90 @@ export function GradingGiftPage() {
               >
                 Choose one of my cards
               </button>
-              <label className="block">
+              <label className="block text-sm font-bold">
                 TCG card ID
                 <input
-                  className="mt-1 block w-full rounded-xl border border-line p-3"
+                  className={giftInputClass}
                   inputMode="numeric"
                   value={tokenId}
                   onChange={(event) => setTokenId(event.target.value)}
                   required
                 />
               </label>
-              <label className="block">
-                USDC included
-                <input
-                  className="mt-1 block w-full rounded-xl border border-line p-3"
-                  inputMode="decimal"
-                  value={usdc}
-                  onChange={(event) => setUsdc(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="block">
-                ETH included
-                <input
-                  className="mt-1 block w-full rounded-xl border border-line p-3"
-                  inputMode="decimal"
-                  value={eth}
-                  onChange={(event) => setEth(event.target.value)}
-                  required
-                />
-              </label>
+              <div className="flex items-center justify-between gap-3 text-sm text-muted">
+                <span>Wallet balances on Base</span>
+                <button
+                  type="button"
+                  aria-label="Refresh wallet balances"
+                  title="Refresh wallet balances"
+                  disabled={
+                    !address ||
+                    !client ||
+                    config?.chainId !== environment.portalChainId ||
+                    usdcBalance.isFetching ||
+                    ethBalance.isFetching
+                  }
+                  onClick={() => {
+                    void usdcBalance.refetch();
+                    void ethBalance.refetch();
+                  }}
+                  className="rounded-full border border-line bg-white p-2 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={16}
+                    aria-hidden="true"
+                    className={cn(
+                      (usdcBalance.isFetching || ethBalance.isFetching) &&
+                        "animate-spin motion-reduce:animate-none"
+                    )}
+                  />
+                </button>
+              </div>
+              <div>
+                <label htmlFor="gift-usdc" className="block text-sm font-bold">
+                  USDC included
+                  <input
+                    className={giftInputClass}
+                    inputMode="decimal"
+                    id="gift-usdc"
+                    aria-describedby="gift-usdc-balance"
+                    value={usdc}
+                    onChange={(event) => setUsdc(event.target.value)}
+                    required
+                  />
+                </label>
+                <p
+                  id="gift-usdc-balance"
+                  className="mt-2 break-words text-sm text-muted"
+                  role="status"
+                >
+                  {balanceText(usdcBalance, 6, "USDC")}
+                </p>
+              </div>
+              <div>
+                <label htmlFor="gift-eth" className="block text-sm font-bold">
+                  ETH included
+                  <input
+                    className={giftInputClass}
+                    inputMode="decimal"
+                    id="gift-eth"
+                    aria-describedby="gift-eth-balance gift-eth-gas"
+                    value={eth}
+                    onChange={(event) => setEth(event.target.value)}
+                    required
+                  />
+                </label>
+                <p
+                  id="gift-eth-balance"
+                  className="mt-2 break-words text-sm text-muted"
+                  role="status"
+                >
+                  {balanceText(ethBalance, 18, "ETH")}
+                </p>
+                <p id="gift-eth-gas" className="mt-1 text-xs text-muted">
+                  Keep some ETH available for transaction fees.
+                </p>
+              </div>
               <p className="text-sm text-muted">
                 Funds are freely spendable after opening. Grading fees may
                 change. Only ungraded cards can be used to create grading gifts.
@@ -585,7 +697,7 @@ export function GradingGiftPage() {
                       <label className="mt-3 block">
                         Recipient wallet
                         <input
-                          className="mt-2 w-full rounded-xl border border-line p-3"
+                          className={giftInputClass}
                           value={transferTo}
                           onChange={(event) =>
                             setTransferTo(event.target.value)
@@ -703,7 +815,7 @@ export function GradingGiftPage() {
                 <input
                   readOnly
                   value={share}
-                  className="mt-2 w-full rounded-xl border border-line p-3"
+                  className={giftInputClass}
                   onFocus={(event) => event.target.select()}
                 />
               </label>
@@ -775,10 +887,10 @@ export function GradingGiftPage() {
               navigate(`/grading/gifts/${lookup}`);
           }}
         >
-          <label>
+          <label className="min-w-0 flex-1 text-sm font-bold">
             Manage an existing gift
             <input
-              className="ml-3 rounded-xl border border-line p-3"
+              className={giftInputClass}
               inputMode="numeric"
               value={lookup}
               onChange={(event) => setLookup(event.target.value)}
