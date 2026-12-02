@@ -132,9 +132,9 @@ window.__wallet=value=>{owner=value;listeners.forEach(fn=>fn());};
 const client={getBlockNumber:async()=>100n,multicall:async({contracts,allowFailure})=>{
  const response=await fetch('/__checks',{method:'POST',body:JSON.stringify(contracts,(_,v)=>typeof v==='bigint'?v.toString():v)});
  if(!response.ok)throw Error('RPC unavailable');
- const results=await response.json();
+ const results=(await response.json()).map((result,i)=>['pendingRequest','historyCount'].includes(contracts[i].functionName)?BigInt(result):result);
  if(allowFailure===false)return results;
- return results.map((result,i)=>({status:'success',result:['pendingRequest','historyCount'].includes(contracts[i].functionName)?BigInt(result):result}));
+ return results.map(result=>({status:'success',result}));
 }};
 export function usePortals(status,random){
  const address=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>owner);
@@ -158,7 +158,7 @@ window.__refresh=()=>query.invalidateQueries({queryKey:['portals','active']});
 window.__refreshCounts=()=>query.invalidateQueries({queryKey:['portals','matching-cards']});
 window.__refreshCard=()=>query.invalidateQueries({queryKey:['portals','card']});
 function GradingPage(){window.__navigate=useNavigate();return location.pathname==='/__portal-progress'?<PortalCompetitions/>:<PortalPage/>;}
-createRoot(document.getElementById('root')).render(<React.StrictMode><MemoryRouter initialEntries={[location.pathname==='/__portal-progress'?'/grading/cards/508':'/grading?card=4']}><QueryClientProvider client={query}><Routes><Route path="/grading/cards/:tokenId" element={<PortalCardHistory/>}/><Route path="*" element={<GradingPage/>}/></Routes></QueryClientProvider></MemoryRouter></React.StrictMode>);`
+createRoot(document.getElementById('root')).render(<React.StrictMode><MemoryRouter initialEntries={[location.pathname==='/__portal-progress'?'/grading/cards/508':'/grading']}><QueryClientProvider client={query}><Routes><Route path="/grading/cards/:tokenId" element={<PortalCardHistory/>}/><Route path="*" element={<GradingPage/>}/></Routes></QueryClientProvider></MemoryRouter></React.StrictMode>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "portal-picker-vite-"));
 const server = await createServer({
@@ -416,13 +416,18 @@ try {
       return route.fulfill({
         json: contracts.map((c) => {
           const id = c.args.at(-1);
+          if (c.functionName === "validCard") return true;
+          if (c.functionName === "tokenURI")
+            return new URL("/fixture/card.json", url).href;
           if (c.functionName === "matches")
             return mode !== "empty" && Number(id) >= 3;
           if (c.functionName === "pendingRequest")
             return id === "3" ? "9" : "0";
           if (c.functionName === "historyCount") return id === "7" ? "1" : "0";
           if (c.functionName === "ownerOf") return id === "5" ? other : owner;
-          throw Error("unexpected function");
+          throw Error(
+            `Unexpected fixture contract function: ${c.functionName}`
+          );
         })
       });
     }
@@ -887,6 +892,65 @@ try {
   await schedule
     .getByText("The next chapter is still a surprise.", { exact: false })
     .waitFor();
+  // A gift handoff selects from current chain state without ownership indexing
+  // or opening the picker. Keep this separate from the plain-page badge tests.
+  const listingsBeforeGift = requests.length;
+  await page.evaluate((value) => window.__wallet(value), owner);
+  await page.evaluate(() => window.__navigate("/grading?card=4#portal-cast"));
+  await page.getByText("Yunipal #4", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Change card", exact: true })
+    .waitFor();
+  assert.equal(await dialog.count(), 0);
+  assert.equal(requests.length, listingsBeforeGift);
+  assert.equal(
+    await page
+      .getByLabel("Portal (optional)")
+      .getAttribute("data-select-value"),
+    "random"
+  );
+  await page
+    .getByRole("button", { name: "Review your spell", exact: true })
+    .click();
+  assert.equal(await page.evaluate(() => window.__prepared.tokenId), "4");
+  assert.equal(await page.evaluate(() => window.__prepared.random), true);
+  await page.evaluate((value) => window.__wallet(value), other);
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Connect the wallet that received this card" })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Change card", exact: true })
+      .count(),
+    0
+  );
+  await page.evaluate((value) => window.__wallet(value), owner);
+  await page.getByText("Yunipal #4", { exact: true }).waitFor();
+  await page.evaluate(() => window.__navigate("/grading?card=7#portal-cast"));
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "This card is already graded, busy or unavailable" })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Change card", exact: true })
+      .count(),
+    0
+  );
+  mode = "error";
+  await page.evaluate(() => window.__navigate("/grading?card=6#portal-cast"));
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "RPC unavailable" })
+    .waitFor();
+  mode = "normal";
+  await page.getByRole("button", { name: "Recheck gift card" }).click();
+  await page.getByText("Yunipal #6", { exact: true }).waitFor();
+  assert.equal(requests.length, listingsBeforeGift);
+  console.log(
+    "PASS: gift handoff selects the received card without ownership indexing; wallet changes, graded cards and unavailable reads fail closed, and rechecking recovers"
+  );
   progressCard.processing.acceptedAt = String(Math.floor(Date.now() / 1000));
   await page.goto(`${origin}__portal-progress`);
   const progress = page.getByRole("region", {
