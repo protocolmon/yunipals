@@ -102,6 +102,7 @@ Visual Storytelling
 Assets
 - Store static assets in `public/images` and `public/videos`. Reference via absolute paths (`/images/...`) so Vite serves them correctly.
 - Optimize heavy assets (videos, large images) and prefer modern formats when available.
+- The packaged website build disables Vite's automatic public-directory copy. Register runtime assets in `apps/yunipals-home-web/scripts/boosters/build-collection-live.mjs` (or its imported asset lists), and verify they exist in the `build:www` output. A successful Vite development preview or ordinary build alone does not verify deployed assets.
 
 Routing
 - Use `react-router-dom`’s `<Link>` for internal navigation and `<a>` for external links.

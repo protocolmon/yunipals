@@ -233,6 +233,9 @@ export function GradingGiftPage() {
     Number(gift.link.expiresAt) > Date.now() / 1000 &&
     secretMatches;
 
+  // A bearer link is a recipient entry point, even when its sender opens it.
+  const recipientView = Boolean(secret && !share);
+
   const shareUrl =
     share ||
     (manages && claimable && secret && gift
@@ -674,7 +677,7 @@ export function GradingGiftPage() {
         Yunipals Grading Gifts
       </p>
       <h1 className="mt-5 font-display text-3xl">
-        {wrapped && !manages && !owns
+        {wrapped && (recipientView || (!manages && !owns))
           ? "A little magic, just for you"
           : giftId
             ? `Grading gift #${giftId}`
@@ -987,7 +990,7 @@ export function GradingGiftPage() {
                       </button>
                     </details>
                   )}
-                  {(owns || manages) && !shareUrl && (
+                  {owns && !recipientView && !shareUrl && (
                     <div className="space-y-2">
                       <p
                         id="gift-link-save-notice"
@@ -1004,42 +1007,13 @@ export function GradingGiftPage() {
                         onClick={() => void run("Share gift", link)}
                       >
                         <Share2 size={18} aria-hidden="true" />
-                        {manages ? "Create replacement link" : "Share gift"}
+                        Share gift
                       </button>
                       <p className="text-sm text-muted">
                         Creates a link valid for one year. Anyone with the link
                         can claim the gift.
-                        {manages
-                          ? " To reuse your current link, open the original full link you saved or sent. Creating a replacement invalidates it."
-                          : ""}
                       </p>
                     </div>
-                  )}
-                  {manages && (
-                    <button
-                      className={boosterButtonClass}
-                      disabled={busy}
-                      onClick={() =>
-                        void run("Reclaim gift", async () => {
-                          await send(
-                            "Reclaim gift",
-                            config!.escrow as Address,
-                            encodeFunctionData({
-                              abi: giftLinkEscrowAbi,
-                              functionName: "withdraw",
-                              args: [BigInt(gift.id)]
-                            })
-                          );
-                          setShare("");
-                          setSecret(null);
-                          setMessage(
-                            "Old link invalidated. The unopened gift is back in your wallet."
-                          );
-                        })
-                      }
-                    >
-                      Invalidate link &amp; reclaim gift
-                    </button>
                   )}
                   {!claimable && !owns && !manages && (
                     <p>
@@ -1056,7 +1030,7 @@ export function GradingGiftPage() {
               )}
             </>
           )}
-          {shareUrl && (
+          {shareUrl && !recipientView && (
             <div className="space-y-3">
               <button
                 className={boosterButtonClass}
@@ -1091,15 +1065,6 @@ export function GradingGiftPage() {
                 retrieve it later. If you lose it, creating a replacement will
                 disable this link.
               </p>
-              {manages && (
-                <button
-                  className={dialogButtonVariants({ variant: "secondary" })}
-                  disabled={busy}
-                  onClick={() => void run("Replace gift link", link)}
-                >
-                  Replace link
-                </button>
-              )}
             </div>
           )}
           {message && (
@@ -1299,6 +1264,93 @@ export function GradingGiftPage() {
           completionAction={{ label: "Grade my card", onClick: goToGrading }}
           onClose={goToGrading}
         />
+      )}
+      {gift && !gift.opened && manages && (
+        <details className="mt-8 border-t border-line pt-4 text-xs text-muted">
+          <summary className="w-fit cursor-pointer rounded-full px-3 py-2 font-semibold focus-visible:outline-grape">
+            Gift link options
+          </summary>
+          <div className="mt-3 max-w-xl space-y-4 px-3">
+            <p>
+              These controls are available because your wallet created this
+              link. You can open the gift above, or manage its link here.
+            </p>
+            {recipientView && shareUrl && (
+              <div className="space-y-2">
+                <label className="block font-semibold">
+                  Current gift link
+                  <input
+                    readOnly
+                    value={shareUrl}
+                    className={giftInputClass}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+                <button
+                  className={cn(
+                    dialogButtonVariants({ variant: "secondary" }),
+                    "px-3 py-1.5 text-xs"
+                  )}
+                  onClick={() =>
+                    void navigator.clipboard.writeText(shareUrl).then(
+                      () => setMessage("Secret link copied."),
+                      () => setMessage("Select the link and copy it manually.")
+                    )
+                  }
+                >
+                  Copy link
+                </button>
+              </div>
+            )}
+            <p>
+              Replacing this link disables the old one. Copy and save the new
+              link; we can’t retrieve it later.
+            </p>
+            <button
+              className={cn(
+                dialogButtonVariants({ variant: "secondary" }),
+                "px-3 py-1.5 text-xs"
+              )}
+              disabled={busy}
+              onClick={() => void run("Replace gift link", link)}
+            >
+              Replace link
+            </button>
+            <p>
+              Invalidating the link returns the wrapped gift to your wallet so
+              nobody can claim through it.
+            </p>
+            {manages && (
+              <button
+                className={cn(
+                  dialogButtonVariants({ variant: "secondary" }),
+                  "px-3 py-1.5 text-xs"
+                )}
+                disabled={busy}
+                onClick={() =>
+                  void run("Reclaim gift", async () => {
+                    await send(
+                      "Reclaim gift",
+                      config!.escrow as Address,
+                      encodeFunctionData({
+                        abi: giftLinkEscrowAbi,
+                        functionName: "withdraw",
+                        args: [BigInt(gift.id)]
+                      })
+                    );
+                    setShare("");
+                    setSecret(null);
+                    setMessage(
+                      "Old link invalidated. The unopened gift is back in your wallet."
+                    );
+                  })
+                }
+              >
+                Invalidate link &amp; reclaim gift
+              </button>
+            )}
+          </div>
+        </details>
       )}
       {!giftId && (
         <form
