@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/transaction";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { DataTable } from "@/components/ui/table";
-import { PortalRequestError } from "@/lib/portalRetry";
+import { PortalRequestError, retryGiftPreflight } from "@/lib/portalRetry";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
 import {
@@ -530,6 +530,7 @@ export function GradingGiftPage() {
   async function redeem(open: boolean, payGas = false) {
     if (!config || !gift || !address || !wallet.data || !client) return;
     setSponsorshipFallback(null);
+    const claimLocation = window.location.pathname + window.location.hash;
     const deadline = (await client.getBlock()).timestamp + 300n;
     const recipient = address;
     setTransaction({
@@ -566,18 +567,38 @@ export function GradingGiftPage() {
       const response = z
         .object({ hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) })
         .parse(
-          await portalRequest("/gifts/relay", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              giftId: gift.id,
-              recipient,
-              deadline: deadline.toString(),
-              signature,
-              action,
-              version: gift.link.version
-            })
-          }).catch((error: unknown) => {
+          await retryGiftPreflight(
+            () =>
+              portalRequest("/gifts/relay", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  giftId: gift.id,
+                  recipient,
+                  deadline: deadline.toString(),
+                  signature,
+                  action,
+                  version: gift.link.version
+                })
+              }),
+            () => {
+              checkWallet();
+              if (
+                window.location.pathname + window.location.hash !==
+                claimLocation
+              )
+                throw new Error(
+                  "The gift link changed. Open the current gift again."
+                );
+            },
+            () =>
+              setTransaction({
+                title: open ? "Open gift" : "Claim gift",
+                tone: "pending",
+                status:
+                  "Reconnecting to open your gift… No transaction has been submitted."
+              })
+          ).catch((error: unknown) => {
             // Offer paid fallback only for the relay's explicit pre-submission
             // refusal. A network error could hide an already submitted claim.
             if (

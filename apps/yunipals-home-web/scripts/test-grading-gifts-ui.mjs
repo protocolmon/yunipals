@@ -159,6 +159,8 @@ try {
     releaseHistory = resolve;
   });
   let claims = 0;
+  let preflightFailures = 0;
+  const relayBodies = [];
   let relayMode = "normal";
   let historyMode = "rows";
   const historyEvents = [
@@ -200,6 +202,19 @@ try {
       );
     }
     if (url.pathname === "/fixture/v1/portals/gifts/relay") {
+      relayBodies.push(request.postData());
+      if (preflightFailures > 0) {
+        preflightFailures--;
+        return route.fulfill({
+          status: 503,
+          headers: { "Retry-After": "1" },
+          json: {
+            error:
+              "Gift opening is temporarily unavailable. No transaction was submitted. Please try again shortly.",
+            code: "gift_preflight_unavailable"
+          }
+        });
+      }
       if (relayMode === "unavailable")
         return route.fulfill({
           status: 503,
@@ -397,6 +412,7 @@ try {
   });
   if (values.screenshot)
     await page.screenshot({ path: values.screenshot, fullPage: true });
+  preflightFailures = 1;
   await page.evaluate(() => {
     window.__receiptFailure = true;
   });
@@ -404,7 +420,18 @@ try {
     .getByRole("button", { name: "Open your gift", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Your gift transaction" });
+  await dialog
+    .getByText(
+      "Reconnecting to open your gift… No transaction has been submitted."
+    )
+    .waitFor();
   await dialog.getByRole("button", { name: "Check status" }).waitFor();
+  assert.equal(relayBodies.length, 2);
+  assert.equal(
+    relayBodies[0],
+    relayBodies[1],
+    "Recovery must reuse the exact signed authorization"
+  );
   assert.equal(claims, 1);
   assert.equal(
     await page.getByRole("dialog", { name: "Yunipals pack opening" }).count(),
@@ -750,12 +777,54 @@ try {
   historyMode = "empty";
   await history.getByRole("button", { name: "Refresh gift history" }).click();
   await history.getByText("Waiting for confirmed activity.").waitFor();
+  // Persistent preflight failures stop after three attempts without submitting.
+  const attemptsBefore = relayBodies.length;
+  preflightFailures = 3;
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
+  await dialog
+    .getByText(
+      "Gift opening is temporarily unavailable. No transaction was submitted. Please try again shortly."
+    )
+    .waitFor();
+  assert.equal(relayBodies.length, attemptsBefore + 3);
+  assert.equal(claims, 1);
+  assert.equal(
+    await dialog.getByRole("button", { name: "Open gift · pay gas" }).count(),
+    0
+  );
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  // Stop recovery if the recipient switches wallets during the wait.
+  const walletChangeBefore = relayBodies.length;
+  preflightFailures = 1;
+  await page
+    .getByRole("button", { name: "Open your gift", exact: true })
+    .click();
+  await dialog
+    .getByText(
+      "Reconnecting to open your gift… No transaction has been submitted."
+    )
+    .waitFor();
+  await page.evaluate((account) => window.__setGiftAccount(account), addr(10));
+  await dialog
+    .getByText("Your wallet changed. Review the gift again.")
+    .waitFor();
+  assert.equal(relayBodies.length, walletChangeBefore + 1);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate((account) => window.__setGiftAccount(account), addr(9));
   // Unknown relay errors cannot invite a second, paid transaction.
   relayMode = "network-error";
+  const unknownBefore = relayBodies.length;
   await page
     .getByRole("button", { name: "Open your gift", exact: true })
     .click();
   await dialog.getByText("Portals are temporarily unavailable.").waitFor();
+  assert.equal(
+    relayBodies.length,
+    unknownBefore + 1,
+    "Unknown submission outcomes must not retry"
+  );
   assert.equal(
     await dialog.getByRole("button", { name: "Open gift · pay gas" }).count(),
     0

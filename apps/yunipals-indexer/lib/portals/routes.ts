@@ -134,10 +134,15 @@ export function registerPortalRoutes(
     if (!enabled())
       return c.json({ error: "Portals are being prepared." }, 503);
     if (readMethod && c.req.path === "/v1/portals/health") return next();
-    // Private intake remains available while shared indexing catches up.
+    // Intake and sponsored gifts use live chain/private state; they must remain
+    // available while the shared grading indexer catches up.
     if (
       c.req.method === "POST" &&
-      ["/v1/portals/spells", "/v1/portals/authors/link"].includes(c.req.path)
+      [
+        "/v1/portals/spells",
+        "/v1/portals/authors/link",
+        "/v1/portals/gifts/relay"
+      ].includes(c.req.path)
     )
       return next();
     const value = await get();

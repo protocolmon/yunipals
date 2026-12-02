@@ -12,6 +12,10 @@ Random grading uses the existing registry VRF with a dedicated card-bound coordi
 
 New successful matching admissions receive PORTAL MATCH and the deterministic `portal-match/fused-edge-v2` border. Random assignments do not earn it, including coincidental matches. Previously completed and already pending grades retain their original presentation. The border uses translucent edge layers to retain existing black/serum frame details. The named artwork and canonical slab both contain the static effect; the raw AI input and result hashes remain unchanged. PROMO is independent and can be added after grading through the card's canonical metadata/image endpoint.
 
+Sponsored claim/open does not require the shared grading-indexer snapshot: it validates the gift bindings, relay permissions and authorization against the chain. If those checks fail before the transaction sender is entered, the API returns `gift_preflight_unavailable` with a 15-second `Retry-After`. The UI reuses the same signed request for at most three total attempts (15- and 30-second waits, allowing the initial RPC cooldown to expire), rechecking the wallet and link before each attempt. Contract rejections, unknown network outcomes and `gift_submission_unknown` are never retried automatically. Once a hash is returned, the existing confirmation/recheck flow applies. This recovery requires both the API and frontend release; no contract upgrade or database migration is needed.
+
+Diagnostics use fixed fields only: `gift_relay_unavailable` identifies the stage; `portal_rpc_unavailable` and `portal_rpc_recovered` identify the configured endpoint by its one-based index and cooldown. Never add keys, signatures, calldata, endpoint URLs or raw provider errors to these logs.
+
 ## Contracts and compatibility
 
 New immutable custody contracts: `GradingGifts`, `GiftLinkEscrow`, `CardPromoRegistry` and `PortalRandomAdmission`. Gift creation starts paused. Their one-time bindings must be checked before activation. They have no administrator asset-withdrawal function. Creation can be paused independently of redemption.

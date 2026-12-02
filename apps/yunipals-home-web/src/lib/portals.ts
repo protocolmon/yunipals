@@ -314,13 +314,19 @@ export async function portalRequest(path: string, init?: RequestInit) {
   });
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const parsed = z.object({ error: z.string().max(300) }).safeParse(value);
+    const parsed = z
+      .object({
+        error: z.string().max(300),
+        code: z.string().max(80).optional()
+      })
+      .safeParse(value);
     throw new PortalRequestError(
       parsed.success
         ? parsed.data.error
         : "Portals are temporarily unavailable.",
       response.status,
-      portalRetryAfter(response.headers.get("Retry-After"))
+      portalRetryAfter(response.headers.get("Retry-After")),
+      parsed.success ? parsed.data.code : undefined
     );
   }
   return value;
