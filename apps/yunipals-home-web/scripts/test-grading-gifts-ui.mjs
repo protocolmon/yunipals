@@ -8,6 +8,7 @@ import { createServer, transformWithEsbuild } from "vite";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   verifyTypedData,
+  decodeFunctionData,
   encodeEventTopics,
   encodeAbiParameters,
   parseAbi
@@ -61,6 +62,8 @@ const gift = {
 const createdGift = {
   ...gift,
   id: "2",
+  usdcAmount: "1000000",
+  ethAmount: "500000000000000",
   owner: addr(9),
   opened: false,
   link: { ...gift.link, available: false }
@@ -76,7 +79,7 @@ const createdLog = {
   }),
   data: encodeAbiParameters(
     [{ type: "uint256" }, { type: "uint256" }],
-    [2500000n, 500000000000000n]
+    [1000000n, 500000000000000n]
   )
 };
 const modules = {
@@ -328,6 +331,10 @@ try {
     0
   );
   assert.equal(await page.getByText("Card #508", { exact: false }).count(), 0);
+  await page
+    .getByText("A gift pack for your first grading", { exact: true })
+    .waitFor();
+  assert.equal(await page.getByText(/USDC|ETH/).count(), 0);
   await page.screenshot({
     path: "/tmp/yunipals-gift-pack-mobile.png",
     fullPage: true
@@ -370,6 +377,7 @@ try {
   await opening
     .getByRole("button", { name: "Grade my card", exact: true })
     .waitFor();
+  assert.equal(await page.getByText(/USDC|ETH/).count(), 0);
   await page.screenshot({ path: "/tmp/yunipals-gift-reveal-mobile.png" });
   assert.equal(
     await opening
@@ -410,23 +418,30 @@ try {
     0
   );
   await page.evaluate(() => window.__giftNavigate("/grading/gifts"));
+  await page
+    .getByRole("heading", { name: "One card. Its first grading." })
+    .waitFor();
+  for (const label of ["USDC included", "ETH included"]) {
+    assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
+  }
+  const costDetails = page
+    .locator("details")
+    .filter({
+      has: page.locator("summary", { hasText: "Cost and wallet details" })
+    });
+  assert.equal(await costDetails.getAttribute("open"), null);
   assert.equal(
-    await page.getByLabel("ETH included", { exact: true }).inputValue(),
-    "0.0005"
+    await page.getByText("Balance: 25.5 USDC", { exact: true }).isVisible(),
+    false
   );
+  await costDetails.locator("summary").click();
   await page.getByText("Balance: 25.5 USDC", { exact: true }).waitFor();
   await page.getByText("Balance: 0.012345 ETH", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.__balanceChain), 8453);
-  for (const label of [
-    "TCG card ID",
-    "USDC included",
-    "ETH included",
-    "Manage an existing gift"
-  ]) {
+  for (const label of ["TCG card ID", "Manage an existing gift"]) {
     const input = page.getByLabel(label, { exact: true });
     assert(await input.evaluate((el) => el.classList.contains("rounded-full")));
   }
-  await page.getByLabel("USDC included", { exact: true }).fill("2.5");
   const refresh = page.getByRole("button", { name: "Refresh wallet balances" });
   await page.evaluate(() => {
     window.__balanceGate = new Promise((resolve) => {
@@ -446,8 +461,8 @@ try {
       !document.querySelector('[aria-label="Refresh wallet balances"]').disabled
   );
   assert.equal(
-    await page.getByLabel("USDC included", { exact: true }).inputValue(),
-    "2.5"
+    await page.getByLabel("USDC included", { exact: true }).count(),
+    0
   );
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -539,6 +554,21 @@ try {
     await page.evaluate(() => window.__sent[2].value),
     "500000000000000"
   );
+  const createCall = decodeFunctionData({
+    abi: parseAbi([
+      "function create(uint256 tokenId, uint256 usdcAmount) payable returns (uint256)"
+    ]),
+    data: await page.evaluate(() => window.__sent[2].data)
+  });
+  assert.equal(createCall.functionName, "create");
+  assert.deepEqual(createCall.args, [506n, 1000000n]);
+  const approval = decodeFunctionData({
+    abi: parseAbi([
+      "function approve(address spender, uint256 amount) returns (bool)"
+    ]),
+    data: await page.evaluate(() => window.__sent[1].data)
+  });
+  assert.deepEqual(approval.args, [config.gifts, 1000000n]);
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await page
     .getByRole("heading", { name: "Grading gift #2", exact: true })
@@ -842,7 +872,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; creation input styles, Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
+    "PASS: secret removed from address bar and never transmitted; page view does not claim; recipient-bound sponsored claim/open; opened-state recovery; mobile layout; fixed grading gift funding and calldata, collapsed creator costs and Base balances, refresh, wallet changes and RPC error recovery; standard submission dialog, approvals, sponsored receipt retry without resubmitting, rejection/revert/cancellation, default ETH, removed navigation and native/copy sharing without new transactions; shared history table, empty/error states, and explicit sponsorship fallback; branded gift/history loaders and sender reuse of an original link without a transaction; recipient-mode sender links hide sharing and collapse replacement/invalidation below history; sealed gift artwork without card spoilers; confirmed animated and reduced-motion reveal with grading handoff; keep-wrapped preserves surprise."
   );
 } finally {
   await browser?.close();

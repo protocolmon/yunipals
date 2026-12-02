@@ -17,8 +17,6 @@ import {
   isAddress,
   zeroAddress,
   formatUnits,
-  parseEther,
-  parseUnits,
   parseEventLogs,
   type Address,
   type Hex
@@ -66,6 +64,9 @@ import { PortalCardPicker } from "./PortalCardPicker";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { BoosterPackOpening } from "@/pages/boosters/BoosterPackOpening";
 import { ExpandablePackArtwork } from "@/pages/boosters/ExpandablePackArtwork";
+
+// Standard funding for gifts created through this page; recipients use the existing grading flow.
+const giftFunding = { usdc: 1_000_000n, eth: 500_000_000_000_000n } as const;
 
 const giftPackImage = "/images/boosters/yunipals-gift-pack-v1.webp";
 
@@ -171,9 +172,7 @@ export function GradingGiftPage() {
         .parse(await portalRequest(`/gifts/${giftId}/history`)),
     refetchInterval: 5000
   });
-  const [tokenId, setTokenId] = useState(""),
-    [usdc, setUsdc] = useState("1"),
-    [eth, setEth] = useState("0.0005");
+  const [tokenId, setTokenId] = useState("");
   const [lookup, setLookup] = useState("");
   const [secret, setSecret] = useState<Hex | null>(() =>
     /^#0x[0-9a-fA-F]{64}$/.test(window.location.hash)
@@ -192,8 +191,6 @@ export function GradingGiftPage() {
     collection: string;
     recipient: string;
     image: string;
-    usdc: string;
-    eth: string;
   } | null>(null);
   const [sponsorshipFallback, setSponsorshipFallback] = useState<{
     giftId: string;
@@ -435,15 +432,8 @@ export function GradingGiftPage() {
   async function create() {
     if (!config || !client || !address || !/^[1-9][0-9]{0,77}$/.test(tokenId))
       throw new Error("Choose a valid card ID.");
-    if (
-      !/^[0-9]+(?:\.[0-9]{1,6})?$/.test(usdc) ||
-      !/^[0-9]+(?:\.[0-9]{1,18})?$/.test(eth)
-    )
-      throw new Error("Use up to 6 decimal places for USDC and 18 for ETH.");
-    const amount = parseUnits(usdc, 6),
-      value = parseEther(eth);
-    if (amount <= 0n || value <= 0n)
-      throw new Error("Include a positive amount of USDC and ETH.");
+    const amount = giftFunding.usdc,
+      value = giftFunding.eth;
     if (
       (
         await client.readContract({
@@ -635,15 +625,13 @@ export function GradingGiftPage() {
         tokenId: gift.tokenId,
         collection: config.cards,
         recipient,
-        image: portalImage(gift.image),
-        usdc: formatUnits(BigInt(gift.usdcAmount), 6),
-        eth: formatEther(BigInt(gift.ethAmount))
+        image: portalImage(gift.image)
       });
       setTransactionOpen(false);
     }
     setMessage(
       open || owns
-        ? "Gift opened. Your card, USDC and ETH are in your wallet."
+        ? "Gift opened. Your card is ready for its first grading."
         : "Gift claimed. Keep it unopened or use Share gift to pass it on."
     );
   }
@@ -681,12 +669,12 @@ export function GradingGiftPage() {
           ? "A little magic, just for you"
           : giftId
             ? `Grading gift #${giftId}`
-            : "Give a little Yunipals magic"}
+            : "Gift a card grading"}
       </h1>
       <p className="my-3 text-muted">
         {wrapped
           ? "Someone wrapped a Yunipal for you. Open your gift, meet your card, then bring it to life with a spell."
-          : "One TCG card, USDC and ETH in a transferable gift. Keep it wrapped, regift it, or open it. Opening permanently labels the card PROMO."}
+          : "A gift pack with one Yunipals card and funding for its first grading. Open the pack, meet your card, then bring it to life with a spell."}
       </p>
       {(configQuery.error || giftQuery.error) && (
         <p role="alert" className="my-4">
@@ -754,84 +742,69 @@ export function GradingGiftPage() {
                   required
                 />
               </label>
-              <div className="flex items-center justify-between gap-3 text-sm text-muted">
-                <span>Wallet balances on Base</span>
-                <button
-                  type="button"
-                  aria-label="Refresh wallet balances"
-                  title="Refresh wallet balances"
-                  disabled={
-                    !address ||
-                    !client ||
-                    config?.chainId !== environment.portalChainId ||
-                    usdcBalance.isFetching ||
-                    ethBalance.isFetching
-                  }
-                  onClick={() => {
-                    void usdcBalance.refetch();
-                    void ethBalance.refetch();
-                  }}
-                  className="rounded-full border border-line bg-white p-2 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum disabled:opacity-50"
-                >
-                  <RefreshCw
-                    size={16}
-                    aria-hidden="true"
-                    className={cn(
-                      (usdcBalance.isFetching || ethBalance.isFetching) &&
-                        "animate-spin motion-reduce:animate-none"
-                    )}
-                  />
-                </button>
-              </div>
-              <div>
-                <label htmlFor="gift-usdc" className="block text-sm font-bold">
-                  USDC included
-                  <input
-                    className={giftInputClass}
-                    inputMode="decimal"
-                    id="gift-usdc"
-                    aria-describedby="gift-usdc-balance"
-                    value={usdc}
-                    onChange={(event) => setUsdc(event.target.value)}
-                    required
-                  />
-                </label>
-                <p
-                  id="gift-usdc-balance"
-                  className="mt-2 break-words text-sm text-muted"
-                  role="status"
-                >
-                  {balanceText(usdcBalance, 6, "USDC")}
+              <div className="space-y-2">
+                <h2 className="text-xl font-bold">
+                  One card. Its first grading.
+                </h2>
+                <p className="text-sm text-muted">
+                  Your recipient opens a surprise gift pack, reveals the card
+                  you chose, then writes a spell to transform and grade it.
+                  Grading funding is included automatically.
+                </p>
+                <p className="text-xs text-muted">
+                  Choose an ungraded card. Opening the gift permanently marks it
+                  PROMO.
                 </p>
               </div>
-              <div>
-                <label htmlFor="gift-eth" className="block text-sm font-bold">
-                  ETH included
-                  <input
-                    className={giftInputClass}
-                    inputMode="decimal"
-                    id="gift-eth"
-                    aria-describedby="gift-eth-balance gift-eth-gas"
-                    value={eth}
-                    onChange={(event) => setEth(event.target.value)}
-                    required
-                  />
-                </label>
-                <p
-                  id="gift-eth-balance"
-                  className="mt-2 break-words text-sm text-muted"
-                  role="status"
-                >
-                  {balanceText(ethBalance, 18, "ETH")}
-                </p>
-                <p id="gift-eth-gas" className="mt-1 text-xs text-muted">
-                  Keep some ETH available for transaction fees.
-                </p>
-              </div>
-              <p className="text-sm text-muted">
-                Funds are freely spendable after opening. Grading fees may
-                change. Only ungraded cards can be used to create grading gifts.
-              </p>
+              <details className="rounded-2xl border border-line p-4 text-sm text-muted">
+                <summary className="w-fit cursor-pointer rounded-full font-semibold focus-visible:outline-grape">
+                  Cost and wallet details
+                </summary>
+                <div className="mt-4 space-y-3">
+                  <p>
+                    Creating this gift transfers your selected card plus a fixed{" "}
+                    {formatUnits(giftFunding.usdc, 6)} USDC and{" "}
+                    {formatEther(giftFunding.eth)} ETH for grading and network
+                    fees. You also pay the creation transaction fees.
+                  </p>
+                  <div className="flex items-center justify-between gap-3 text-sm text-muted">
+                    <span>Wallet balances on Base</span>
+                    <button
+                      type="button"
+                      aria-label="Refresh wallet balances"
+                      title="Refresh wallet balances"
+                      disabled={
+                        !address ||
+                        !client ||
+                        config?.chainId !== environment.portalChainId ||
+                        usdcBalance.isFetching ||
+                        ethBalance.isFetching
+                      }
+                      onClick={() => {
+                        void usdcBalance.refetch();
+                        void ethBalance.refetch();
+                      }}
+                      className="rounded-full border border-line bg-white p-2 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        size={16}
+                        aria-hidden="true"
+                        className={cn(
+                          (usdcBalance.isFetching || ethBalance.isFetching) &&
+                            "animate-spin motion-reduce:animate-none"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  <p role="status">{balanceText(usdcBalance, 6, "USDC")}</p>
+                  <p role="status">{balanceText(ethBalance, 18, "ETH")}</p>
+                  <p className="text-xs">
+                    Keep some ETH for transaction fees. Funding goes to the
+                    recipient’s wallet when opened. Fees can change; spending
+                    the funding elsewhere may require a top-up before grading.
+                  </p>
+                </div>
+              </details>
               <button
                 className={boosterButtonClass}
                 disabled={busy || config?.paused}
@@ -848,15 +821,15 @@ export function GradingGiftPage() {
           ) : (
             <>
               <p className="text-xl font-bold">
-                {wrapped ? "One surprise TCG card" : `Card #${gift.tokenId}`} +{" "}
-                {formatUnits(BigInt(gift.usdcAmount), 6)} USDC +{" "}
-                {formatEther(BigInt(gift.ethAmount))} ETH
+                {wrapped
+                  ? "A gift pack for your first grading"
+                  : `Your gift card #${gift.tokenId}`}
               </p>
               {wrapped && (
                 <p className="text-sm text-muted">
-                  Yours to keep, gift or grade. Opening adds a permanent PROMO
-                  label to your card. The USDC and ETH go to your wallet for
-                  grading and gas; fees may vary.
+                  Reveal one surprise Yunipals card, then write a spell to
+                  transform and grade it. Your gift includes grading funding.
+                  You can also keep it wrapped for later.
                 </p>
               )}
               {gift.previewPending && (
@@ -1260,7 +1233,7 @@ export function GradingGiftPage() {
             status: "ready",
             holo: null
           }}
-          contentsDescription={`Your gift includes ${opening.usdc} USDC and ${opening.eth} ETH, now in your wallet.`}
+          contentsDescription="Your card is ready for its first grading. Write a spell and bring it to life."
           completionAction={{ label: "Grade my card", onClick: goToGrading }}
           onClose={goToGrading}
         />
