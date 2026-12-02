@@ -13,7 +13,12 @@ import {
   vi
 } from "vitest";
 import {
+  decodeFunctionData,
   encodeAbiParameters,
+  encodeFunctionData,
+  encodePacked,
+  parseAbi,
+  zeroHash,
   encodeEventTopics,
   parseAbiParameters,
   TransactionReceiptNotFoundError,
@@ -359,6 +364,136 @@ describe("saved frontend portal transaction lifecycle", () => {
     tracker.add(txHash, intent);
     return { tracker, deps, scope, request, changed, intent };
   }
+  function wrappedTransaction(
+    intent: { to: string; data: string; value: string },
+    executor = alice,
+    mode: `0x${string}` = zeroHash
+  ) {
+    const context = encodeAbiParameters(
+      parseAbiParameters(
+        "(address delegate,address delegator,bytes32 authority,(address enforcer,bytes terms,bytes args)[] caveats,uint256 salt,bytes signature)[]"
+      ),
+      [
+        [
+          {
+            delegate: alice,
+            delegator: executor,
+            authority: `0x${"ff".repeat(32)}`,
+            caveats: [],
+            salt: 0n,
+            signature: "0x1234"
+          }
+        ]
+      ]
+    );
+    return {
+      from: alice,
+      to: "0xdb9b1e94b5b69df7e401ddbede43491141047db3" as `0x${string}`,
+      value: 0n,
+      input: encodeFunctionData({
+        abi: parseAbi([
+          "function redeemDelegations(bytes[],bytes32[],bytes[])"
+        ]),
+        functionName: "redeemDelegations",
+        args: [
+          [context],
+          [mode],
+          [
+            encodePacked(
+              ["address", "uint256", "bytes"],
+              [
+                intent.to as `0x${string}`,
+                BigInt(intent.value),
+                intent.data as `0x${string}`
+              ]
+            )
+          ]
+        ]
+      })
+    };
+  }
+  it("verifies a MetaMask wrapped call and still waits for canonical indexing", async () => {
+    const { tracker, intent } = trackerFixture();
+    client.getTransaction.mockResolvedValue(wrappedTransaction(intent));
+    await ledger.apply([], "20", blockHash, null);
+    expect(await tracker.check(txHash)).toBeUndefined();
+    expect(tracker.getSnapshot()[0].state).toBe("indexing");
+    await ledger.apply([event], "20", blockHash, await ledger.cursor());
+    expect(await tracker.check(txHash)).toBe(receipt);
+    expect(tracker.getSnapshot()[0].state).toBe("indexed");
+  });
+  it.each([
+    "target",
+    "value",
+    "data",
+    "executor",
+    "mode",
+    "manager",
+    "sender",
+    "reverted"
+  ])("rejects a wrapped call with different %s", async (difference) => {
+    const { tracker, intent } = trackerFixture();
+    const tx = wrappedTransaction(
+      {
+        ...intent,
+        ...(difference === "target" ? { to: addr(9) } : {}),
+        ...(difference === "value" ? { value: "1" } : {}),
+        ...(difference === "data" ? { data: "0x87654321" } : {})
+      },
+      difference === "executor" ? addr(9) : alice,
+      difference === "mode" ? hash(1) : zeroHash
+    );
+    if (difference === "manager") tx.to = addr(9);
+    if (difference === "sender") tx.from = addr(9);
+    if (difference === "reverted") receipt = { ...receipt, status: "reverted" };
+    client.getTransaction.mockResolvedValue(tx);
+    await tracker.check(txHash);
+    expect(tracker.getSnapshot()[0].state).toBe("failed");
+  });
+  it.each(["malformed", "batch", "outer-value"])(
+    "does not accept an unsupported %s wrapper",
+    async (kind) => {
+      const { tracker, intent } = trackerFixture();
+      const tx = wrappedTransaction(intent);
+      if (kind === "malformed") tx.input = "0xcef6d209";
+      if (kind === "outer-value") tx.value = 1n;
+      if (kind === "batch") {
+        const abi = parseAbi([
+          "function redeemDelegations(bytes[],bytes32[],bytes[])"
+        ]);
+        const { args } = decodeFunctionData({ abi, data: tx.input });
+        tx.input = encodeFunctionData({
+          abi,
+          functionName: "redeemDelegations",
+          args: [
+            [...args[0], ...args[0]],
+            [...args[1], ...args[1]],
+            [...args[2], ...args[2]]
+          ]
+        });
+      }
+      client.getTransaction.mockResolvedValue(tx);
+      await tracker.check(txHash);
+      expect(tracker.getSnapshot()[0].state).toBe("failed");
+    }
+  );
+  it("rechecks an old false failure on explicit Check status without sending again", async () => {
+    await ledger.apply([event], "20", blockHash, null);
+    const { tracker, intent, scope, deps } = trackerFixture();
+    const saved = tracker.getSnapshot()[0];
+    deps.storage.setItem(
+      tracker.key,
+      JSON.stringify([
+        { ...saved, state: "failed", blockNumber: "10", blockHash }
+      ])
+    );
+    const restored = new PortalTransactionTracker(scope, deps);
+    client.getTransaction.mockResolvedValue(wrappedTransaction(intent));
+    expect(await restored.check(txHash, { background: true })).toBeUndefined();
+    expect(client.waitForTransactionReceipt).not.toHaveBeenCalled();
+    expect(await restored.check(txHash)).toBe(receipt);
+    expect(restored.getSnapshot()[0].state).toBe("indexed");
+  });
   it("honors rate-limit cooldown without rechecking receipts or losing the saved intent", async () => {
     await ledger.apply([event], "20", blockHash, null);
     const { tracker, request } = trackerFixture();
