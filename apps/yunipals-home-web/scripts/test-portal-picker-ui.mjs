@@ -1091,9 +1091,19 @@ try {
       await image.getAttribute("src"),
       progressCard.publication[0].result.slab.uri
     );
+    // Image.complete can become true before React commits the onLoad state.
+    // Wait for the viewer to apply the intrinsic ratio before measuring layout.
     await page.waitForFunction(() => {
-      const img = document.querySelector("dialog .tilt-card img");
-      return img?.complete && img.naturalWidth > 0;
+      const card = document.querySelector("dialog .tilt-card");
+      const img = card?.querySelector("img");
+      return (
+        img?.complete &&
+        img.naturalWidth > 0 &&
+        img.naturalHeight > 0 &&
+        Number(card.style.getPropertyValue("--card-aspect-ratio")) ===
+          img.naturalWidth / img.naturalHeight &&
+        getComputedStyle(card).opacity === "1"
+      );
     });
     assert(
       await image.evaluate((img) => {
@@ -1113,7 +1123,7 @@ try {
     });
     assert(
       Math.abs(slabRatio - 720 / 1360) < 0.01,
-      "Tilt effects must follow slab proportions"
+      `Tilt effects must follow slab proportions (viewport ${width}, ratio ${slabRatio})`
     );
     // Reduced motion stays still; enabling motion restores the shared tilt controls.
     await viewer.focus();
