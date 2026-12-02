@@ -514,7 +514,7 @@ export function GradingGiftPage() {
     setSecret(key);
     setShare(`${window.location.origin}/grading/gifts/${gift.id}#${key}`);
     setMessage(
-      "Link created for one year. Copy it now; the secret is not saved. Any previous link is invalid."
+      "Link created for one year. Copy and save it before leaving this page—we can’t retrieve it later. Any previous link is now invalid."
     );
   }
   async function redeem(open: boolean, payGas = false) {
@@ -929,8 +929,17 @@ export function GradingGiftPage() {
                   )}
                   {(owns || manages) && !shareUrl && (
                     <div className="space-y-2">
+                      <p
+                        id="gift-link-save-notice"
+                        className="text-sm font-semibold"
+                      >
+                        Save your link after creating it. We don’t save it and
+                        can’t retrieve it for you later. If you lose it, you’ll
+                        need to create a replacement that disables the old link.
+                      </p>
                       <button
                         className={boosterButtonClass}
+                        aria-describedby="gift-link-save-notice"
                         disabled={busy}
                         onClick={() => void run("Share gift", link)}
                       >
@@ -1001,6 +1010,7 @@ export function GradingGiftPage() {
                 <input
                   readOnly
                   value={shareUrl}
+                  aria-describedby="gift-link-copy-notice"
                   className={giftInputClass}
                   onFocus={(event) => event.target.select()}
                 />
@@ -1016,6 +1026,11 @@ export function GradingGiftPage() {
               >
                 Copy link
               </button>
+              <p id="gift-link-copy-notice" className="text-sm font-semibold">
+                Copy and save this link before leaving this page. We can’t
+                retrieve it later. If you lose it, creating a replacement will
+                disable this link.
+              </p>
               {manages && (
                 <button
                   className={dialogButtonVariants({ variant: "secondary" })}
