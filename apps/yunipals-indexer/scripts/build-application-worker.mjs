@@ -18,6 +18,7 @@ const profiles = {
   "islands-api": "lib/api/islands-server.ts",
   "portal-api": "scripts/portal-api.ts",
   "portal-worker": "scripts/portal-worker.ts",
+  "portal-thumbnails": "scripts/portal-thumbnails.ts",
   "portal-competition-index": "scripts/portal-competition-index.ts",
   "gift-worker": "scripts/gift-worker.ts",
   "evolution-worker": "scripts/evolution-worker.ts",

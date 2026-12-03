@@ -1,7 +1,7 @@
 import pg from "pg";
 import { configuredGiftRelay } from "./gifts.js";
 import { connectPortalChain } from "./chain.js";
-import { PortalAssets } from "./assets.js";
+import { portalAssetsFromEnv } from "./artifact-runtime.js";
 import { PortalLedgerStore } from "./ledger-store.js";
 import { PortalStore } from "./store.js";
 import { portalDatabaseOptions } from "./database.js";
@@ -57,21 +57,7 @@ export async function createPortalRuntime(
         db,
         `${chain.deployment.chainId}:${chain.deployment.collection.toLowerCase()}:${chain.deployment.grading.toLowerCase()}`
       );
-  const origin = env.PORTALS_PUBLIC_ORIGIN;
-  const hosts = [
-    new URL(origin).hostname,
-    ...(env.PORTALS_ARTWORK_HOSTS ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-  ];
-  const assets = new PortalAssets(
-    env.PORTALS_ASSET_DIRECTORY,
-    origin,
-    hosts,
-    env.PORTALS_IPFS_GATEWAY,
-    env.PORTALS_ASSET_SHARED_READ === "true"
-  );
+  const assets = portalAssetsFromEnv(env);
   const intake = configuredPortalIntake(env);
   return {
     chain,

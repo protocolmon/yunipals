@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { Resvg } from "@resvg/resvg-js";
 import {
   renderPortalArtworkCutout,
@@ -129,6 +130,37 @@ describe("confirmed graded slab artifacts", () => {
 });
 
 describe("standings thumbnails", () => {
+  it("persists a small transparent WebP that survives a new asset reader", async () => {
+    const png = await sharp({
+      create: {
+        width: 720,
+        height: 1360,
+        channels: 4,
+        background: { r: 100, g: 40, b: 200, alpha: 0.5 }
+      }
+    })
+      .png()
+      .toBuffer();
+    const source = await assets.put(png, "png");
+    const preview = await assets.putThumbnail(source.hash.slice(2));
+    expect(preview.uri).toMatch(/\.webp$/);
+    const fresh = new PortalAssets(
+      directory,
+      "https://portal.example.test",
+      []
+    );
+    const bytes = await fresh.readPublished(preview.hash.slice(2), "webp");
+    const metadata = await sharp(bytes).metadata();
+    expect(metadata).toMatchObject({
+      format: "webp",
+      width: 240,
+      height: 453,
+      hasAlpha: true
+    });
+    expect(bytes.length).toBeLessThan(png.length);
+    expect(portalAssetHash(bytes)).toBe(preview.hash);
+    expect(await assets.read(source.hash.slice(2), "png")).toEqual(png);
+  });
   it("shrinks the download, preserves aspect ratio and original bytes, and shares concurrent renders", async () => {
     const source = await assets.put(image, "png");
     const hash = source.hash.slice(2);
