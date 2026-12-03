@@ -1,4 +1,5 @@
 import { registerOgLeaderboardRoutes } from "./og-leaderboard.js";
+import { verifiedEnsJoin } from "../ens/leaderboard.js";
 import { registerEvolutionRoutes } from "../evolution/routes.js";
 import { registerPortalCardCountRoutes } from "./portal-card-counts.js";
 import { registerPortalRoutes } from "../portals/routes.js";
@@ -268,21 +269,6 @@ const canonicalOwnerAddress = (
   resolved: ResolvedOwner,
   chains: readonly CollectionSlug[]
 ) => chains.map((slug) => resolved.addresses[slug]).find(Boolean);
-const ensChainIds = collectionSlugs.map((slug) => collections[slug].chainId);
-const ensScopeChainCase = collectionSlugs
-  .map((slug) => `WHEN '${slug}' THEN ${collections[slug].chainId}`)
-  .join(" ");
-const verifiedEnsJoin = (
-  ownerSql: string,
-  scopeSql: string
-) => `LEFT JOIN LATERAL (
-  SELECT identity.name FROM metadata.ens_identity identity
-  WHERE identity.address=${ownerSql} AND identity.verified
-    AND identity.chain_id = ANY(CASE WHEN ${scopeSql}='all' THEN ARRAY[${ensChainIds.join(",")}]
-      ELSE ARRAY(SELECT CASE selected.slug ${ensScopeChainCase} END
-        FROM unnest(string_to_array(${scopeSql}, '+')) selected(slug)) END)
-  ORDER BY array_position(ARRAY[${ensChainIds.join(",")}], identity.chain_id) LIMIT 1
-) selected_ens ON true`;
 const visibilityModes = ["visible", "hidden", "all"] as const;
 type VisibilityMode = (typeof visibilityModes)[number];
 type OwnerCursor = {
