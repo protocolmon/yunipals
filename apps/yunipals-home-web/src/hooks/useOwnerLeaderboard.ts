@@ -3,22 +3,30 @@ import { useQuery } from "@tanstack/react-query";
 import {
   fetchOwnerLeaderboard,
   indexedCollectionCacheVersion,
-  IndexerError,
-  type IndexedChain
+  IndexerError
 } from "@/lib/yunipalsIndexer";
 
-export function useOwnerLeaderboard(owner?: string, chain?: IndexedChain) {
+import { leaderboardQuery, type LeaderboardCategory } from "@/lib/leaderboard";
+
+export function useOwnerLeaderboard(
+  owner: string | undefined,
+  category: LeaderboardCategory
+) {
   return useQuery({
     queryKey: [
       "collector",
       indexedCollectionCacheVersion,
       owner,
       "leaderboard",
-      chain ?? "all"
+      category
     ],
     queryFn: async ({ signal }) => {
       try {
-        return await fetchOwnerLeaderboard(owner!, { chain }, signal);
+        return await fetchOwnerLeaderboard(
+          owner!,
+          leaderboardQuery(category),
+          signal
+        );
       } catch (error) {
         // A wallet without active holdings is unranked, not a failed request.
         if (error instanceof IndexerError && error.status === 404) return null;

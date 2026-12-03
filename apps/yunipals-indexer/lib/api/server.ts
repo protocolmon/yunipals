@@ -1,3 +1,4 @@
+import { registerOgLeaderboardRoutes } from "./og-leaderboard.js";
 import { registerEvolutionRoutes } from "../evolution/routes.js";
 import { registerPortalCardCountRoutes } from "./portal-card-counts.js";
 import { registerPortalRoutes } from "../portals/routes.js";
@@ -1623,6 +1624,21 @@ app.get("/v1/owners/:address/tokens", async (c) => {
           })
         : null
   });
+});
+
+registerOgLeaderboardRoutes(app, {
+  pool,
+  relation: leaderboardReadRelation,
+  solanaEnabled: () => process.env.SOLANA_API_ENABLED === "true",
+  ensJoin: (owner) => verifiedEnsJoin(owner, "'ethereum+polygon+bnb'"),
+  resolveOwner: async (input) => {
+    const chains = ["ethereum", "polygon", "bnb"] as const;
+    const resolved = await requireResolvedOwner(input, chains);
+    return {
+      owner: canonicalOwnerAddress(resolved, chains)!.toLowerCase(),
+      ...ownerResolutionJson(resolved)
+    };
+  }
 });
 
 app.get("/v1/leaderboards", async (c) => {

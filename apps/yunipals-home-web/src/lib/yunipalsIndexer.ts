@@ -157,19 +157,22 @@ export type LeaderboardDefinition = {
 };
 
 export type LeaderboardDefinitions = {
+  category?: "og";
   items: LeaderboardDefinition[];
   collectorScore: {
     version: string;
     formula: string;
   };
   chain: IndexedChain | null;
+  chains?: Array<IndexedChain | "solana">;
   wallets: number;
   updatedAt: string | null;
 };
 
 export type LeaderboardEntry = {
   rank: number;
-  owner: EvmAddress;
+  owner: string;
+  walletNetwork?: "evm" | "solana";
   ensName: string | null;
   score: string;
   monsterCount: number;
@@ -182,6 +185,7 @@ export type LeaderboardEntry = {
 };
 
 export type LeaderboardPage = {
+  category?: "og";
   metric: LeaderboardMetric;
   label: string;
   chain: IndexedChain | null;
@@ -192,7 +196,9 @@ export type LeaderboardPage = {
 };
 
 export type OwnerLeaderboard = {
-  owner: EvmAddress;
+  category?: "og";
+  owner: string;
+  walletNetwork?: "evm" | "solana";
   ensName: string | null;
   ownerInput: string;
   ownerName: string | null;
@@ -562,34 +568,55 @@ export async function fetchToken(
   } satisfies TokenDetailResponse;
 }
 
+export type LeaderboardScope = { chain?: IndexedChain; category?: "og" };
+
+async function getLeaderboardJson<T extends { category?: "og" }>(
+  path: string,
+  scope: LeaderboardScope,
+  signal?: AbortSignal
+): Promise<T> {
+  const result = await getJson<T>(path, signal);
+  if (scope.category === "og" && result.category !== "og") {
+    throw new IndexerError(
+      503,
+      "og_leaderboard_unavailable",
+      "The indexer does not support combined OG rankings yet."
+    );
+  }
+  return result;
+}
+
 export function fetchLeaderboardDefinitions(
-  chain?: IndexedChain,
+  scope: LeaderboardScope,
   signal?: AbortSignal
 ) {
-  return getJson<LeaderboardDefinitions>(
-    `/v1/leaderboards${queryString({ chain })}`,
+  return getLeaderboardJson<LeaderboardDefinitions>(
+    `/v1/leaderboards${queryString(scope)}`,
+    scope,
     signal
   );
 }
 
 export function fetchLeaderboard(
   metric: LeaderboardMetric,
-  query: { chain?: IndexedChain; limit?: number; cursor?: string } = {},
+  query: LeaderboardScope & { limit?: number; cursor?: string } = {},
   signal?: AbortSignal
 ) {
-  return getJson<LeaderboardPage>(
+  return getLeaderboardJson<LeaderboardPage>(
     `/v1/leaderboards/${metric}${queryString(query)}`,
+    query,
     signal
   );
 }
 
 export function fetchOwnerLeaderboard(
   owner: string,
-  query: { chain?: IndexedChain } = {},
+  query: LeaderboardScope = {},
   signal?: AbortSignal
 ) {
-  return getJson<OwnerLeaderboard>(
+  return getLeaderboardJson<OwnerLeaderboard>(
     `/v1/owners/${encodeURIComponent(owner)}/leaderboard${queryString(query)}`,
+    query,
     signal
   );
 }

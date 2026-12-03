@@ -26,10 +26,9 @@ import {
 } from "../metadata/projection-snapshot.js";
 import { generationOwnershipProof } from "../ownership/projection-proof.js";
 
-export const scoreVersion = "collector-score-v1";
+import { scoreVersion } from "./score.js";
+export { scoreVersion, scoreFormula } from "./score.js";
 const archiveMode = metadataSourceMode() === "archive";
-export const scoreFormula =
-  "1000*ln(1+totalRarity) + 50*monsterCount + 500*uniqueTypes + 750*specialCount + 250*glitterCount";
 export const collectionScopes = Array.from(
   { length: (1 << collectionSlugs.length) - 1 },
   (_, index) => {
