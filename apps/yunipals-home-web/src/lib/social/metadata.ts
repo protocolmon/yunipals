@@ -217,11 +217,13 @@ export function resolvePageMetadata(
     card = "grading";
   else if (path.startsWith("/arena")) card = "arena";
   else if (path === "/leaderboard") {
-    card =
-      config.exomonEnabled && query.get("chain") === "solana"
-        ? "exomon"
-        : "leaderboard";
-    if (card === "exomon") canonicalPath += "?chain=solana";
+    card = "leaderboard";
+    if (
+      query.get("category") === "base" ||
+      query.get("chain") === "base" ||
+      query.get("metric") === "base-score"
+    )
+      canonicalPath += "?category=base";
   } else if (path.startsWith("/collector/")) card = "collector";
   else if (path.startsWith("/proposals")) card = "proposals";
   else if (path === "/brandkit") card = "brandkit";

@@ -178,11 +178,6 @@ const ExomonDetailPage = lazy(() =>
     default: module.ExomonDetailPage
   }))
 );
-const ExomonLeaderboardPage = lazy(() =>
-  import("@/pages/exomon/ExomonLeaderboardPage").then((module) => ({
-    default: module.ExomonLeaderboardPage
-  }))
-);
 
 function ScrollManager() {
   const { hash, pathname } = useLocation();
@@ -224,16 +219,6 @@ function CollectionRedirect() {
 function ExomonCollectionRedirect() {
   const { search, hash } = useLocation();
   return <Navigate to={`${exomonCollectionRedirect(search)}${hash}`} replace />;
-}
-
-function LeaderboardRoute() {
-  const { search } = useLocation();
-  return environment.exomonEnabled &&
-    new URLSearchParams(search).get("chain") === "solana" ? (
-    <ExomonLeaderboardPage />
-  ) : (
-    <LeaderboardPage />
-  );
 }
 
 function AppContent() {
@@ -518,7 +503,7 @@ function AppContent() {
             element={<CollectionPage />}
           />
           <Route path="/collection/:tokenId" element={<CollectionPage />} />
-          <Route path="/leaderboard" element={<LeaderboardRoute />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
           <Route path="/proposals" element={<ProposalsPage />} />
           <Route path="/proposals/:slug" element={<ProposalPage />} />
           <Route path="/brandkit" element={<BrandkitPage />} />

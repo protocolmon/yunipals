@@ -104,7 +104,11 @@ await page.route("**/*", async (route) => {
           }
         });
       }
-      assert.ok(url.pathname.endsWith("/leaderboards/collector-score"));
+      assert.ok(
+        metrics.some(([metric]) =>
+          url.pathname.endsWith(`/leaderboards/${metric}`)
+        )
+      );
       const cursor = url.searchParams.get("cursor");
       assert.ok(cursor === null || cursor === "base-next");
       const baseEntry = (suffix, rank) => ({
@@ -133,13 +137,22 @@ await page.route("**/*", async (route) => {
         status: personalStatus,
         json:
           personalStatus === 200
-            ? profile
+            ? { ...profile, category: "og" }
             : { error: "unavailable", message: "Sample rank unavailable" }
       });
+    }
+    if (url.pathname.includes("leaderboard")) {
+      assert.equal(
+        url.searchParams.get("category"),
+        "og",
+        "OG reads use the combined server category"
+      );
+      assert.equal(url.searchParams.has("chain"), false);
     }
     if (listed && url.pathname.endsWith("/leaderboards/collector-score")) {
       return route.fulfill({
         json: {
+          category: "og",
           metric: "collector-score",
           label: "Collector score",
           chain: null,
@@ -204,6 +217,25 @@ try {
     .getByRole("link", { name: "Leaderboard", exact: true })
     .first()
     .click();
+  const categories = page.getByRole("navigation", {
+    name: "Leaderboard category"
+  });
+  assert.equal(await categories.getByRole("link").count(), 2);
+  assert.equal(
+    await categories
+      .getByRole("link", { name: "Yunipals OG" })
+      .getAttribute("aria-current"),
+    "page"
+  );
+  await page.locator('a[href^="/collector/solana/"]').first().waitFor();
+  assert.equal(
+    await page.getByText("Exomon · Solana", { exact: true }).count(),
+    0
+  );
+  assert.equal(
+    await page.getByRole("button", { name: "Base Score", exact: true }).count(),
+    0
+  );
   for (const [, label, rank, score] of metrics) {
     await page.getByRole("button", { name: label, exact: true }).click();
     await position.getByLabel(`Rank ${rank}`, { exact: true }).waitFor();
@@ -262,7 +294,7 @@ try {
   await position.getByText("You", { exact: true }).waitFor();
   assert.equal(
     await position.getByRole("link").getAttribute("href"),
-    `/collector/${otherWallet}`
+    `/collector/${otherWallet}?edition=og`
   );
   await connect(null);
   await position.waitFor({ state: "detached" });
@@ -284,7 +316,7 @@ try {
   // definitions, pagination, refreshes and collector links.
   await page.goto(`${app.origin}/leaderboard`);
   await connect(wallet);
-  await page.getByRole("button", { name: "Base Score", exact: true }).click();
+  await page.getByRole("link", { name: "Yunipals Base", exact: true }).click();
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByText("987", { exact: true }).waitFor();
   await position
@@ -308,9 +340,7 @@ try {
     .waitFor({ state: "detached" });
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   assert.ok(baseRequests.length > requestCount);
-  await page
-    .getByRole("button", { name: "Collector score", exact: true })
-    .click();
+  await page.getByRole("link", { name: "Yunipals OG", exact: true }).click();
   await position.getByLabel("Rank 1234", { exact: true }).waitFor();
   await position.getByText("12,345", { exact: true }).waitFor();
   await page.goBack();
@@ -318,9 +348,10 @@ try {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
   await page
-    .getByRole("option", { name: "Collector score", exact: true })
+    .getByRole("option", { name: "Monster count", exact: true })
     .click();
-  await position.getByLabel("Rank 1234", { exact: true }).waitFor();
+  await position.getByText("7", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("category"), "base");
   await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
   await page.getByRole("option", { name: "Base Score", exact: true }).click();
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
@@ -330,6 +361,15 @@ try {
     ),
     false
   );
+  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
+  await page.getByRole("option", { name: "Total rarity", exact: true }).click();
+  await page.getByRole("link", { name: "Yunipals OG", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
+  await page.getByRole("link", { name: "Yunipals Base", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
+  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
+  await page.getByRole("option", { name: "Base Score", exact: true }).click();
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByRole("link").click();
   const summary = page.getByRole("region", { name: "Base Score summary" });
   await summary.getByText("Base Rank #37", { exact: true }).waitFor();
@@ -381,6 +421,28 @@ try {
   console.log(
     "Base score, ties, scoped pagination/refresh, cache isolation, browser history, mobile selection, collector links and 404/error/recovery pass."
   );
+  await page.goto(`${app.origin}/leaderboard?metric=base-score`);
+  await page
+    .getByRole("heading", { name: "Base Score", exact: true })
+    .waitFor();
+  await page.goto(`${app.origin}/leaderboard?chain=solana`);
+  await page.locator('a[href^="/collector/solana/"]').first().waitFor();
+  assert.equal(
+    await page
+      .getByRole("link", { name: "Yunipals OG", exact: true })
+      .getAttribute("aria-current"),
+    "page"
+  );
+  const solanaLink = page.locator('a[href^="/collector/solana/"]').first();
+  const solanaHref = await solanaLink.getAttribute("href");
+  await solanaLink.click();
+  assert.equal(new URL(page.url()).pathname, solanaHref);
+  await page
+    .getByRole("link", { name: "Yunipals OG leaderboard →", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Collector score", exact: true })
+    .waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Wallet change, unranked, transient failure/retry, disconnect and TCG without fusion gallery pass."

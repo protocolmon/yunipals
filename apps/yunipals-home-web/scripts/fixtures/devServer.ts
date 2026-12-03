@@ -16,7 +16,7 @@ import {
   collectorFixturePage,
   largeCollectorFixture
 } from "./collector";
-import { solanaFixtureResponse } from "./solana";
+import { fixtureSolanaTokens, solanaFixtureResponse } from "./solana";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
 export const fixtureOwners = [
@@ -58,8 +58,18 @@ const metrics = {
 } as const;
 type Metric = keyof typeof metrics;
 
-function ranks(tokens: YunipalToken[], metric: Metric = "collector-score") {
-  return [...new Set(tokens.map((token) => token.owner))]
+type RankingToken = Pick<YunipalToken, "attributes" | "rarityPoints"> & {
+  owner: string | null;
+  chain: string;
+};
+function ranks(tokens: RankingToken[], metric: Metric = "collector-score") {
+  return [
+    ...new Set(
+      tokens
+        .map((token) => token.owner)
+        .filter((owner): owner is string => !!owner)
+    )
+  ]
     .map((owner) => {
       const owned = tokens.filter((token) => token.owner === owner);
       const totalRarity = owned.reduce(
@@ -77,6 +87,7 @@ function ranks(tokens: YunipalToken[], metric: Metric = "collector-score") {
       };
       return {
         ...values,
+        walletNetwork: owned[0]?.chain === "solana" ? "solana" : "evm",
         owner,
         ensName: null,
         updatedAt,
@@ -106,16 +117,25 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
   if (/^\/__fixtures\/indexer\/v2\/owners\/[^/]+\/tokens$/.test(url.pathname))
     return collectorFixturePage(url, fixtureTokens);
   const params = url.searchParams;
-  const selected = indexedChains.filter(
-    (chain) => !params.has("chain") || params.getAll("chain").includes(chain)
+  const ogLeaderboard =
+    params.get("category") === "og" && url.pathname.includes("leaderboard");
+  const selected = indexedChains.filter((chain) =>
+    ogLeaderboard
+      ? chain !== "base"
+      : !params.has("chain") || params.getAll("chain").includes(chain)
   );
   const selection = {
-    chains: selected,
+    ...(ogLeaderboard ? { category: "og" } : {}),
+    chains: ogLeaderboard ? [...selected, "solana"] : selected,
     chain: selected.length === 1 ? selected[0] : null
   };
   const tokens = fixtureTokens.filter((token) =>
     selected.includes(token.chain)
   );
+  const rankingTokens = [
+    ...tokens,
+    ...(ogLeaderboard ? fixtureSolanaTokens : [])
+  ];
   const offset = Number(params.get("cursor") ?? 0);
   const limit = Math.min(100, Number(params.get("limit") ?? 24));
   if (
@@ -327,7 +347,8 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
     /^\/__fixtures\/indexer\/v1\/owners\/([^/]+)\/(tokens|leaderboard)$/
   );
   if (ownerMatch) {
-    const owner = decodeURIComponent(ownerMatch[1]!).toLowerCase();
+    const rawOwner = decodeURIComponent(ownerMatch[1]!);
+    const owner = rawOwner.startsWith("0x") ? rawOwner.toLowerCase() : rawOwner;
     const resolution = {
       owner,
       ownerInput: owner,
@@ -346,12 +367,15 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
     }
     const profileTokens =
       owner === collectorFixtureOwner
-        ? largeCollectorFixture(fixtureTokens)
-        : tokens;
+        ? largeCollectorFixture(fixtureTokens).filter((token) =>
+            selected.includes(token.chain)
+          )
+        : rankingTokens;
     const row = ranks(profileTokens).find((row) => row.owner === owner);
     return row
       ? ok({
           ...row,
+          ...selection,
           ...resolution,
           scoreVersion: "fixture-v1",
           ...Object.fromEntries(
@@ -368,7 +392,7 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
   if (path === "/__fixtures/indexer/v1/leaderboards")
     return ok({
       ...selection,
-      wallets: fixtureOwners.length,
+      wallets: ranks(rankingTokens).length,
       updatedAt,
       collectorScore: {
         version: "fixture-v1",
@@ -387,7 +411,7 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
       ...selection,
       scoreVersion: "fixture-v1",
       updatedAt,
-      ...page(ranks(tokens, metric as Metric))
+      ...page(ranks(rankingTokens, metric as Metric))
     });
   return error(404, "Unknown fixture route.");
 }

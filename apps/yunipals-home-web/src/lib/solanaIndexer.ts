@@ -238,12 +238,18 @@ export function fetchExomonToken(mint: string, signal?: AbortSignal) {
     signal
   );
 }
-export function fetchExomonOwnerStats(owner: string, signal?: AbortSignal) {
-  return request<ExomonOwnerStats>(
+export async function fetchExomonOwnerStats(
+  owner: string,
+  signal?: AbortSignal
+) {
+  const result = await request<ExomonOwnerStats & { category?: "og" }>(
     `/v1/owners/${encodeURIComponent(owner)}/leaderboard`,
-    chainParams(),
+    new URLSearchParams({ category: "og" }),
     signal
   );
+  if (result.category !== "og")
+    throw new SolanaApiError(503, "og_leaderboard_unavailable");
+  return result;
 }
 export function fetchExomonLeaderboard(
   metric: SolanaMetric,

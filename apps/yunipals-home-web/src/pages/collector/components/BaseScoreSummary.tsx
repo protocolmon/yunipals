@@ -32,7 +32,7 @@ export function BaseScoreSummary({ owner }: { owner: string }) {
         </div>
         <div className="flex items-center gap-3">
           <Link
-            to="/leaderboard?metric=base-score"
+            to="/leaderboard?category=base"
             className="rounded-full bg-ink px-4 py-2 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-basechain focus-visible:ring-offset-2"
           >
             Base leaderboard

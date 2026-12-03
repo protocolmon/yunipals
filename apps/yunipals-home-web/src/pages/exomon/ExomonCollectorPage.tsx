@@ -23,7 +23,7 @@ import { useExomonPagination } from "@/pages/exomon/useExomonPagination";
 
 function CollectorContent({ address }: { address: string }) {
   const stats = useQuery({
-    queryKey: [solanaCacheVersion, "owner-stats", address],
+    queryKey: [solanaCacheVersion, "owner-stats", "og", address],
     queryFn: ({ signal }) => fetchExomonOwnerStats(address, signal),
     staleTime: 60_000,
     retry: retrySolanaQuery
@@ -44,7 +44,7 @@ function CollectorContent({ address }: { address: string }) {
               {formatInteger(stats.data.monsterCount)}
             </p>
             <p className="text-xs text-muted">
-              Rank #{formatInteger(stats.data.monsterCountRank)}
+              OG Rank #{formatInteger(stats.data.monsterCountRank)}
             </p>
           </div>
           <div className="rounded-card border border-line bg-white p-5">
@@ -55,7 +55,7 @@ function CollectorContent({ address }: { address: string }) {
               {formatDecimal(stats.data.totalRarity, 0)}
             </p>
             <p className="text-xs text-muted">
-              Rank #{formatInteger(stats.data.totalRarityRank)}
+              OG Rank #{formatInteger(stats.data.totalRarityRank)}
             </p>
           </div>
           <div className="rounded-card border border-line bg-white p-5">
@@ -66,7 +66,7 @@ function CollectorContent({ address }: { address: string }) {
               {formatInteger(stats.data.uniqueTypes)}
             </p>
             <p className="text-xs text-muted">
-              Rank #{formatInteger(stats.data.uniqueTypesRank)}
+              OG Rank #{formatInteger(stats.data.uniqueTypesRank)}
             </p>
           </div>
           <div className="rounded-card border border-line bg-white p-5">
@@ -77,7 +77,7 @@ function CollectorContent({ address }: { address: string }) {
               {formatDecimal(stats.data.collectorScore, 0)}
             </p>
             <p className="text-xs text-muted">
-              Rank #{formatInteger(stats.data.collectorScoreRank)}
+              OG Rank #{formatInteger(stats.data.collectorScoreRank)}
             </p>
           </div>
         </div>
@@ -175,10 +175,10 @@ export function ExomonCollectorPage() {
               View wallet on Solscan <ExternalLink size={14} />
             </a>
             <Link
-              to="/leaderboard?chain=solana"
+              to="/leaderboard?category=og"
               className="font-bold text-badge hover:underline"
             >
-              Exomon leaderboard →
+              Yunipals OG leaderboard →
             </Link>
           </div>
         )}

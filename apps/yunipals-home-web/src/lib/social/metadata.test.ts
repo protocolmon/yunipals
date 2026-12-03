@@ -36,7 +36,7 @@ test("collection variants have distinct images and stable canonical URLs", () =>
   );
   assert.equal(
     resolve("/leaderboard?chain=solana&other=x").canonical,
-    "https://example.test/leaderboard?chain=solana"
+    "https://example.test/leaderboard"
   );
 });
 

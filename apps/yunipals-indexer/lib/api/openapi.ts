@@ -176,24 +176,24 @@ export const openApiDocument = {
         responses: { "200": { description: "Owner token page" } }
       }
     },
-    "/v1/leaderboards": { get: { tags: ["Leaderboards"], summary: "List leaderboard definitions and snapshot status", parameters: [{ name: "chain", in: "query", description: "Use chain=solana alone for Exomon; omit for EVM chains.", schema: { type: "array", items: { type: "string", enum: ["ethereum", "base", "polygon", "bnb", "solana"] } }, style: "form", explode: true }], responses: { "200": { description: "Available rankings and collector-score formula" } } } },
+    "/v1/leaderboards": { get: { tags: ["Leaderboards"], summary: "List leaderboard definitions and snapshot status", parameters: [{ name: "category", in: "query", description: "Use category=og without chain to rank Ethereum, Polygon, BNB and enabled Solana Exomon wallets together. Use chain=base for Yunipals Base. Wallet identities remain separate.", schema: { type: "string", enum: ["og"] } }, { name: "chain", in: "query", description: "Use chain=solana alone for Exomon; omit for EVM chains.", schema: { type: "array", items: { type: "string", enum: ["ethereum", "base", "polygon", "bnb", "solana"] } }, style: "form", explode: true }], responses: { "200": { description: "Available rankings and collector-score formula" } } } },
     "/v1/leaderboards/{metric}": {
       get: {
         tags: ["Leaderboards"], summary: "Get a wallet leaderboard",
         description: "Ranks current holders only. Equal metric values share a dense rank. Use nextCursor unchanged for the next page.",
-        parameters: [
+        parameters: [{ name: "category", in: "query", description: "Use category=og without chain to rank Ethereum, Polygon, BNB and enabled Solana Exomon wallets together. Use chain=base for Yunipals Base. Wallet identities remain separate.", schema: { type: "string", enum: ["og"] } },
           { name: "metric", in: "path", required: true, schema: { type: "string", enum: ["total-rarity", "monster-count", "unique-types", "special-count", "glitter-count", "collector-score"] } },
           { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 50 } },
           { name: "chain", in: "query", description: "Use chain=solana alone for Exomon; omit for EVM chains.", schema: { type: "array", items: { type: "string", enum: ["ethereum", "base", "polygon", "bnb", "solana"] } }, style: "form", explode: true },
           { name: "cursor", in: "query", schema: { type: "string" } }
         ],
-        responses: { "200": { description: "Ranked wallet page", content: { "application/json": { schema: { $ref: "#/components/schemas/LeaderboardPage" } } } }, "400": { description: "Invalid cursor" }, "404": { description: "Unknown leaderboard" } }
+        responses: { "200": { description: "Ranked wallet page", content: { "application/json": { schema: { $ref: "#/components/schemas/LeaderboardPage" } } } }, "400": { description: "Invalid cursor or scope" }, "409": { description: "OG snapshot changed; restart pagination" }, "503": { description: "A required ownership snapshot is unavailable" }, "404": { description: "Unknown leaderboard" } }
       }
     },
     "/v1/owners/{address}/leaderboard": {
       get: {
         tags: ["Leaderboards", "Owners"], summary: "Get one wallet's metrics and ranks",
-        parameters: [{ name: "address", in: "path", required: true, description: "Wallet address or ENS name", schema: { type: "string" } }, { name: "chain", in: "query", description: "Use chain=solana alone for a Solana wallet; omit for EVM chains.", schema: { type: "array", items: { type: "string", enum: ["ethereum", "base", "polygon", "bnb", "solana"] } }, style: "form", explode: true }],
+        parameters: [{ name: "category", in: "query", description: "Use category=og without chain to rank Ethereum, Polygon, BNB and enabled Solana Exomon wallets together. Use chain=base for Yunipals Base. Wallet identities remain separate.", schema: { type: "string", enum: ["og"] } }, { name: "address", in: "path", required: true, description: "Wallet address or ENS name", schema: { type: "string" } }, { name: "chain", in: "query", description: "Use chain=solana alone for a Solana wallet; omit for EVM chains.", schema: { type: "array", items: { type: "string", enum: ["ethereum", "base", "polygon", "bnb", "solana"] } }, style: "form", explode: true }],
         responses: { "200": { description: "Wallet metrics and ranks" }, "404": { description: "Wallet owns no active Yunipals" } }
       }
     },
@@ -235,7 +235,7 @@ export const openApiDocument = {
       },
       VisibilityRequest: { type: "object", required: ["message", "signature"], properties: { message: { $ref: "#/components/schemas/VisibilityMessage" }, signature: { type: "string" } } },
       VisibilityResult: { type: "object", required: ["chain", "tokenId", "owner", "hidden"], properties: { chain: { type: "string", enum: ["ethereum", "base", "polygon", "bnb"] }, tokenId: { type: "string" }, owner: { type: "string" }, hidden: { type: "boolean" } } },
-      LeaderboardEntry: { type: "object", properties: { rank: { type: "integer" }, owner: { type: "string" }, ensName: { type: ["string", "null"], description: "Verified primary ENS name when available from daily enrichment." }, score: { type: "string" }, monsterCount: { type: "integer" }, totalRarity: { type: "string" }, uniqueTypes: { type: "integer" }, specialCount: { type: "integer" }, glitterCount: { type: "integer" }, collectorScore: { type: "string" }, updatedAt: { type: "string", format: "date-time" } } },
+      LeaderboardEntry: { type: "object", properties: { walletNetwork: { type: "string", enum: ["evm", "solana"], description: "Present on combined OG rankings; preserves Solana wallet identity and routing." }, rank: { type: "integer" }, owner: { type: "string" }, ensName: { type: ["string", "null"], description: "Verified primary ENS name when available from daily enrichment." }, score: { type: "string" }, monsterCount: { type: "integer" }, totalRarity: { type: "string" }, uniqueTypes: { type: "integer" }, specialCount: { type: "integer" }, glitterCount: { type: "integer" }, collectorScore: { type: "string" }, updatedAt: { type: "string", format: "date-time" } } },
       LeaderboardPage: { type: "object", properties: { metric: { type: "string" }, label: { type: "string" }, scoreVersion: { type: ["string", "null"] }, items: { type: "array", items: { $ref: "#/components/schemas/LeaderboardEntry" } }, nextCursor: { type: ["string", "null"] }, updatedAt: { type: ["string", "null"], format: "date-time" } } },
       Transfer: { type: "object", properties: { id: { type: "string" }, token_id: { type: "string" }, lifecycle: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, block_number: { type: "string" }, block_timestamp: { type: "string" }, transaction_hash: { type: "string" }, transaction_index: { type: "integer" }, log_index: { type: "integer" } } }
     }
