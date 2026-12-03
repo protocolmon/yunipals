@@ -570,3 +570,23 @@ describe("portal RPC compatibility", () => {
     expect(methods.every((method) => !/send|sign/.test(method))).toBe(true);
   });
 });
+
+it("allows only explicitly configured loopback gateways for production HTTP RPC", () => {
+  const env = {
+    PORTALS_CHAIN_ID: "8453",
+    PORTALS_RPC_URL: "http://127.0.0.1:19000/foreground",
+    PORTALS_RPC_GATEWAY: "true"
+  };
+  expect(portalRpcUrls(env)).toEqual([env.PORTALS_RPC_URL]);
+  expect(() =>
+    portalRpcUrls({ ...env, PORTALS_RPC_GATEWAY: undefined })
+  ).toThrow();
+  for (const url of [
+    "http://example.com",
+    "http://127.0.0.1:19000/unified",
+    "http://127.0.0.1:19000/?key=secret",
+    "http://user:pass@127.0.0.1:19000"
+  ]) {
+    expect(() => portalRpcUrls({ ...env, PORTALS_RPC_URL: url })).toThrow();
+  }
+});

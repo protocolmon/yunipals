@@ -55,12 +55,18 @@ export function portalRpcUrls(env: NodeJS.ProcessEnv) {
     } catch {
       throw new Error("Invalid portal RPC configuration.");
     }
+    const gateway =
+      env.PORTALS_RPC_GATEWAY === "true" &&
+      ["127.0.0.1", "[::1]"].includes(url.hostname) &&
+      ["/", "/foreground"].includes(url.pathname) &&
+      !url.search;
     const local =
       env.PORTALS_ALLOW_LOCAL_CHAIN === "true" &&
       Number(env.PORTALS_CHAIN_ID) === 31337 &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     if (
-      (url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
+      (url.protocol !== "https:" &&
+        !((local || gateway) && url.protocol === "http:")) ||
       url.username ||
       url.password ||
       url.hash
@@ -143,7 +149,10 @@ export function portalRpcTransport(
   const pool = fallback(
     urls.map((url, index) => {
       const endpoint = http(url, {
-        timeout: portalRpcTimeoutMs,
+        timeout:
+          new URL(url).protocol === "http:" && chainId !== 31337
+            ? 30_000
+            : portalRpcTimeoutMs,
         retryCount: 0
       })({});
       let verified = false;
@@ -288,7 +297,13 @@ export async function verifyPortalRpcChains(
     urls.map(async (url, index) => {
       try {
         const client = createPublicClient({
-          transport: http(url, { retryCount: 0, timeout: portalRpcTimeoutMs })
+          transport: http(url, {
+            retryCount: 0,
+            timeout:
+              new URL(url).protocol === "http:" && chainId !== 31337
+                ? 30_000
+                : portalRpcTimeoutMs
+          })
         });
         return { index, chainId: await client.getChainId() };
       } catch {

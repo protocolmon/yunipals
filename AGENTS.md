@@ -124,3 +124,9 @@ Testing (if/when added)
 PR/Change Hygiene
 - Keep changes scoped and incremental. Follow these rules when touching files.
 - Do not change unrelated code styling beyond Prettier formatting.
+
+Backend RPC Policy
+- Route backend RPC through the shared budget gateway. Configure `MARKET_RPC_PROXY_FREE_FIRST_PAID_FALLBACK=true`: try the configured free pool first, temporarily use the paid provider on infrastructure failure, and probe free providers after cooldown so traffic returns automatically. Apply this policy to API reads, background workers and indexing; do not create feature-specific paid-first or free-only clients.
+- Preserve global and workload spending caps, foreground reserves, profile/address/range validation, and explicitly supplied replay permits. Budget exhaustion must fail clearly; it is not permission to bypass the gateway or increase limits. Paid-primary catch-up modes are separate and incompatible with the normal free-first policy.
+- Keep provider credentials and operator routing configuration out of the public repository and browser bundle. Portal services can opt into a loopback gateway with `PORTALS_RPC_GATEWAY=true`; use its `/foreground` route for interactive API requests and `/` for background work. Signed transaction broadcasts may pass through the gateway in this mode; signing/unlocked-account methods remain blocked.
+- Test free-provider failure, paid fallback, budget denial and free recovery. Verify effective process configuration and request routing after deployment, including EnvironmentFile precedence; checking only a drop-in file is insufficient.
