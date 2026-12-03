@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPublicClient, type Hex } from "viem";
+import {
+  createPublicClient,
+  decodeFunctionData,
+  encodeFunctionResult,
+  encodeFunctionData,
+  multicall3Abi,
+  parseAbi,
+  type Hex
+} from "viem";
 import {
   portalRpcTransport,
+  portalRpcClient,
   portalLogBlockRange,
   portalRpcUrls,
   preflightPortalRpc,
@@ -365,6 +374,72 @@ describe("portal RPC compatibility", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("batches read-only contract calls while preserving blocks and simulation senders", async () => {
+    const abi = parseAbi(["function value() view returns (uint256)"]);
+    const data = encodeFunctionData({ abi, functionName: "value" });
+    const seen: { to: string; from?: string; block: string; count: number }[] =
+      [];
+    rpc((_host, method, params) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method !== "eth_call") throw new Error("unexpected method");
+      const tx = params[0] as { to: string; from?: string; data: Hex };
+      const block = params[1] as string;
+      if (tx.data === data) {
+        seen.push({ to: tx.to, from: tx.from, block, count: 1 });
+        return encodeFunctionResult({ abi, functionName: "value", result: 3n });
+      }
+      const call = decodeFunctionData({ abi: multicall3Abi, data: tx.data });
+      if (call.functionName !== "aggregate3")
+        throw new Error("unexpected aggregate");
+      seen.push({ to: tx.to, block, count: call.args[0].length });
+      return encodeFunctionResult({
+        abi: multicall3Abi,
+        functionName: "aggregate3",
+        result: call.args[0].map(() => ({
+          success: true,
+          returnData: encodeFunctionResult({
+            abi,
+            functionName: "value",
+            result: 2n
+          })
+        }))
+      });
+    });
+    const client = portalRpcClient(["https://one.test"], 8453);
+    const other = "0x2222222222222222222222222222222222222222";
+    const read = (
+      address: typeof grading | typeof other,
+      blockNumber: bigint
+    ) =>
+      client.readContract({ address, abi, functionName: "value", blockNumber });
+    expect(
+      await Promise.all([
+        read(grading, 100000n),
+        read(other, 100000n),
+        read(grading, 100001n)
+      ])
+    ).toEqual([2n, 2n, 2n]);
+    expect(seen).toHaveLength(2);
+    expect(seen.map((x) => [x.block, x.count])).toEqual([
+      ["0x186a0", 2],
+      ["0x186a1", 1]
+    ]);
+    expect(
+      seen.every(
+        (x) =>
+          x.to.toLowerCase() === "0xca11bde05977b3631167028862be2a173976ca11"
+      )
+    ).toBe(true);
+    await client.call({ account: other, to: grading, data });
+    expect(seen.at(-1)).toEqual({
+      to: grading,
+      from: other,
+      block: "latest",
+      count: 1
+    });
+    const local = portalRpcClient(["https://one.test"], 31337);
+    expect(local.batch?.multicall).toBeUndefined();
   });
   it("reports rate limiting without URLs and clears failed shared reads", async () => {
     let healthy = false;

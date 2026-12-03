@@ -7,8 +7,27 @@ import {
   fallback,
   http,
   type Address,
+  type Chain,
   type Hex
 } from "viem";
+import { base, baseSepolia } from "viem/chains";
+
+export function portalRpcClient(urls: readonly string[], chainId: number) {
+  const chain: Chain | undefined =
+    chainId === base.id
+      ? base
+      : chainId === baseSepolia.id
+        ? baseSepolia
+        : undefined;
+  return createPublicClient({
+    chain,
+    // Viem groups only calls with the same block and no sender/value overrides.
+    // Account-specific simulations remain direct calls. Local chains need no
+    // extra deployment; retain direct reads there.
+    batch: chain ? { multicall: { wait: 10 } } : undefined,
+    transport: portalRpcTransport(urls, chainId)
+  });
+}
 
 export function portalLogBlockRange(env: NodeJS.ProcessEnv) {
   const value = env.PORTALS_LOG_BLOCK_RANGE ?? "2000";
