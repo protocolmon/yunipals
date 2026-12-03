@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -30,6 +30,7 @@ function readDismissedActivity(): string[] {
 
 export function PortalTransactionStatus() {
   const { tracker, transactions } = usePortalTransactions();
+  const [checking, setChecking] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dismissed, setDismissed] = useState(readDismissedActivity);
   const dismissalKey = (id: string, state: string) =>
@@ -141,17 +142,28 @@ export function PortalTransactionStatus() {
                         Card history
                       </Link>
                     )}
-                    {pending ? (
+                    {(pending || value.state === "failed") && (
                       <button
                         type="button"
                         className={transactionActionVariants({
                           variant: "secondary"
                         })}
-                        onClick={() => void tracker?.check(value.id)}
+                        aria-label="Check status"
+                        title="Check status"
+                        disabled={checking}
+                        onClick={async () => {
+                          setChecking(true);
+                          try {
+                            await tracker?.check(value.id);
+                          } finally {
+                            setChecking(false);
+                          }
+                        }}
                       >
-                        Check status
+                        <RefreshCw className="h-4 w-4" aria-hidden="true" />
                       </button>
-                    ) : (
+                    )}
+                    {!pending && (
                       <button
                         type="button"
                         className={transactionActionVariants({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PortalRequestError } from "./portalRetry";
+import { portalTransactionMatches } from "./portalTransactionIntent";
 import {
   type Address,
   type Hex,
@@ -262,16 +263,22 @@ export class PortalTransactionTracker {
       Date.now() < this.unavailableUntil
     )
       return Promise.resolve(undefined);
-    const promise = this.checkOnce(id).finally(() => this.checks.delete(id));
+    const promise = this.checkOnce(
+      id,
+      !options.background && !options.automatic
+    ).finally(() => this.checks.delete(id));
     this.checks.set(id, promise);
     return promise;
   }
-  private async checkOnce(id: string): Promise<TransactionReceipt | undefined> {
+  private async checkOnce(
+    id: string,
+    recheckFailed: boolean
+  ): Promise<TransactionReceipt | undefined> {
     let saved = this.values.find((v) => v.id === id);
     if (!saved) return;
     const { client, request } = this.deps;
     try {
-      if (saved.state === "failed") {
+      if (saved.state === "failed" && !recheckFailed) {
         if (
           !saved.blockNumber ||
           !saved.blockHash ||
@@ -307,10 +314,7 @@ export class PortalTransactionTracker {
       });
       if (
         receipt.status !== "success" ||
-        transaction.from.toLowerCase() !== saved.wallet.toLowerCase() ||
-        transaction.to?.toLowerCase() !== saved.to.toLowerCase() ||
-        transaction.input.toLowerCase() !== saved.data.toLowerCase() ||
-        transaction.value.toString() !== saved.value
+        !portalTransactionMatches(saved, transaction)
       ) {
         this.update(id, {
           state: "failed",

@@ -198,6 +198,8 @@ try {
     message: "Transaction reverted."
   });
   await portal.getByText("Transaction reverted.").waitFor({ state: "visible" });
+  await portal.getByRole("button", { name: "Check status" }).click();
+  assert.equal(await page.evaluate(() => window.checks.at(-1)), pending.id);
   await portal.getByRole("button", { name: "Dismiss" }).click();
   await portal.waitFor({ state: "hidden" });
   await page.evaluate((row) => window.update({ portals: [row] }), {
