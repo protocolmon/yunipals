@@ -38,7 +38,8 @@ export const portalDatabaseTables = {
     "portal_v1_cursor",
     "portal_v4_theme_job",
     "portal_v6_consumer",
-    "portal_v6_job_revision"
+    "portal_v6_job_revision",
+    "portal_v7_competition_read"
   ],
   signing: ["portal_v5_transaction"],
   ledger: [

@@ -1,3 +1,4 @@
+import { indexCompetitions } from "../lib/portals/competition-index.js";
 /** Full fixed-size accounting fixture; no external AI calls or public-network transactions. */
 import assert from "node:assert/strict";
 import { PortalThemeWorker } from "../lib/portals/theme-worker.js";
@@ -144,6 +145,13 @@ export async function verifyCompetitionBrowser({
   assert.equal((await chain.active()).competition.accepting, false);
   await assert.rejects(chain.quote(112n, bob), /challenge is full/);
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   await page.goto(`${origin}/grading`);
   await page
     .getByText("The final grades are coming in", {
@@ -152,6 +160,13 @@ export async function verifyCompetitionBrowser({
     .waitFor();
   await complete(111n, 100);
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   await page.reload();
   await page
     .getByText("A new challenge is on its way", {
@@ -236,6 +251,13 @@ export async function verifyCompetitionBrowser({
   assert.equal(await themeWorker.tick(), false);
   await rpcCall("anvil_mine", ["0xc"]);
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   assert.equal((await app.request(new URL(artifact.uri).pathname)).status, 200);
   await page.reload();
   await page
@@ -256,6 +278,13 @@ export async function verifyCompetitionBrowser({
   assert.deepEqual(first.leaders, [111n, 1n, 2n]);
   assert.equal(first.completed, 111);
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   const response = await app.request("/v1/portals/competitions");
   assert.equal(response.status, 200);
   const listing = await response.json();
@@ -304,6 +333,13 @@ export async function verifyCompetitionBrowser({
     0
   );
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   await page
     .getByRole("status")
     .filter({ hasText: "Settlement confirmed" })
@@ -357,6 +393,13 @@ export async function verifyCompetitionBrowser({
     fullPage: true
   });
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   const health = await app.request("/v1/portals/health");
   assert.equal(health.status, 200);
   const readiness = await health.json();
