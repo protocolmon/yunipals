@@ -590,3 +590,23 @@ it("allows only explicitly configured loopback gateways for production HTTP RPC"
     expect(() => portalRpcUrls({ ...env, PORTALS_RPC_URL: url })).toThrow();
   }
 });
+
+it("lets the gateway recover without a second feature-level quarantine", async () => {
+  let calls = 0;
+  const report = vi.fn();
+  rpc((_host, method) => {
+    if (method === "eth_chainId") return "0x2105";
+    return ++calls === 1 ? new Error("Gateway unavailable") : "0x10";
+  });
+  const client = createPublicClient({
+    transport: portalRpcTransport(
+      ["http://127.0.0.1:19000/foreground"],
+      8453,
+      report
+    )
+  });
+  await expect(client.getBlockNumber({ cacheTime: 0 })).rejects.toThrow();
+  expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(16n);
+  expect(calls).toBe(2);
+  expect(report).not.toHaveBeenCalled();
+});

@@ -148,11 +148,9 @@ export function portalRpcTransport(
   if (!urls.length) throw new Error("A portal RPC endpoint is required.");
   const pool = fallback(
     urls.map((url, index) => {
+      const gateway = new URL(url).protocol === "http:" && chainId !== 31337;
       const endpoint = http(url, {
-        timeout:
-          new URL(url).protocol === "http:" && chainId !== 31337
-            ? 30_000
-            : portalRpcTimeoutMs,
+        timeout: gateway ? 30_000 : portalRpcTimeoutMs,
         retryCount: 0
       })({});
       let verified = false;
@@ -181,6 +179,15 @@ export function portalRpcTransport(
       return custom(
         {
           async request(args) {
+            // The gateway owns provider pacing, cooldowns and budgets. Do not
+            // quarantine the whole gateway after one failed/denied request:
+            // other methods and recovered free providers can still succeed.
+            if (gateway) {
+              if (wrongChain)
+                throw new PortalRpcStartupError("Portal RPC chain mismatch.");
+              if (!verified) await verifyChain();
+              return endpoint.request(args);
+            }
             if (wrongChain || retryAt > Date.now() || probing)
               throw new Error(
                 `Portal RPC ${index + 1} is temporarily unavailable.`
