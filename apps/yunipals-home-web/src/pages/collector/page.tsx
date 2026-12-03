@@ -32,6 +32,7 @@ import {
   matchesOriginalEdition,
   type CollectionEdition
 } from "@/lib/collectionEdition";
+import { BaseScoreSummary } from "@/pages/collector/components/BaseScoreSummary";
 import { TcgCollector } from "./components/TcgCollector";
 import { CollectorIslands } from "./components/CollectorIslands";
 
@@ -398,6 +399,7 @@ function YunipalsCollectorPage({
           <h1 className="sr-only">
             {isOwnCollection ? `Your ${definition.label}` : definition.label}
           </h1>
+          {edition === "airdrop" && <BaseScoreSummary owner={ownerInput} />}
           {!isOwnCollection && (
             <details className="group">
               <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-muted transition hover:bg-line/30 hover:text-ink [&::-webkit-details-marker]:hidden">
