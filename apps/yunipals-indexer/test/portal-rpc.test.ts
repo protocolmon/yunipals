@@ -189,8 +189,18 @@ describe("portal RPC compatibility", () => {
     expect(await read()).toBe("0x1");
     expect(seen).toEqual(["one.test:eth_chainId", "one.test:eth_blockNumber"]);
     expect(report.mock.calls.map(([event]) => event)).toEqual([
-      { event: "portal_rpc_unavailable", endpoint: 1, retryAfterMs: 30_000 },
-      { event: "portal_rpc_unavailable", endpoint: 1, retryAfterMs: 60_000 },
+      {
+        event: "portal_rpc_unavailable",
+        endpoint: 1,
+        retryAfterMs: 30_000,
+        rpcCode: -32603
+      },
+      {
+        event: "portal_rpc_unavailable",
+        endpoint: 1,
+        retryAfterMs: 60_000,
+        rpcCode: -32603
+      },
       { event: "portal_rpc_recovered", endpoint: 1 }
     ]);
   });
@@ -226,7 +236,12 @@ describe("portal RPC compatibility", () => {
     recovering = true;
     const first = read();
     await vi.waitFor(() => expect(probes).toBe(1));
-    expect(await read()).toBe("0x2");
+    expect(
+      await client.request({
+        method: "eth_getBalance",
+        params: [grading, "latest"]
+      })
+    ).toBe("0x2");
     release();
     expect(await first).toBe("0x2");
     now += 600_000;
@@ -259,6 +274,138 @@ describe("portal RPC compatibility", () => {
     release();
     expect(await requests).toEqual(Array(5).fill("0x1"));
     expect(checks).toBe(1);
+  });
+  it("coalesces identical pending reads but refreshes completed state", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    rpc(async (_host, method) => {
+      if (method === "eth_chainId") return "0x2105";
+      calls++;
+      await gate;
+      return calls === 1 ? "0x1" : "0x2";
+    });
+    const client = createPublicClient({
+      transport: portalRpcTransport(["https://one.test"], 8453)
+    });
+    const read = () =>
+      client.request({
+        method: "eth_call",
+        params: [{ to: grading, data: "0x1234" }, "latest"]
+      });
+    const pending = Promise.all(Array.from({ length: 20 }, read));
+    await vi.waitFor(() => expect(calls).toBe(1));
+    release();
+    expect(await pending).toEqual(Array(20).fill("0x1"));
+    expect(await read()).toBe("0x2");
+    expect(calls).toBe(2);
+  });
+  it("paces distinct read bursts and keeps block-specific results separate", async () => {
+    vi.useFakeTimers();
+    try {
+      const starts: number[] = [];
+      rpc((_host, method, params) => {
+        if (method === "eth_chainId") return "0x2105";
+        starts.push(Date.now());
+        return params[1];
+      });
+      const client = createPublicClient({
+        transport: portalRpcTransport(["https://one.test"], 8453)
+      });
+      const pending = Promise.all(
+        Array.from({ length: 10 }, (_, i) =>
+          client.request({
+            method: "eth_call",
+            params: [{ to: grading }, `0x${(i + 1).toString(16)}`]
+          })
+        )
+      );
+      await vi.runAllTimersAsync();
+      expect(await pending).toEqual(
+        Array.from({ length: 10 }, (_, i) => `0x${(i + 1).toString(16)}`)
+      );
+      expect(starts).toHaveLength(10);
+      expect(starts.at(-1)! - starts[0]).toBeGreaterThanOrEqual(900);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("fails queued reads over without hammering a newly ejected endpoint", async () => {
+    vi.useFakeTimers();
+    try {
+      let failedCalls = 0;
+      rpc((host, method) => {
+        if (method === "eth_chainId") return "0x2105";
+        if (host === "one.test") {
+          failedCalls++;
+          return new Error("rate limited");
+        }
+        return "0x2";
+      });
+      const client = createPublicClient({
+        transport: portalRpcTransport(
+          ["https://one.test", "https://two.test"],
+          8453,
+          () => {}
+        )
+      });
+      const pending = Promise.all(
+        Array.from({ length: 10 }, (_, i) =>
+          client.request({
+            method: "eth_call",
+            params: [{ to: grading }, `0x${(i + 1).toString(16)}`]
+          })
+        )
+      );
+      await vi.runAllTimersAsync();
+      expect(await pending).toEqual(Array(10).fill("0x2"));
+      expect(failedCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("reports rate limiting without URLs and clears failed shared reads", async () => {
+    let healthy = false;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const body = await new Request(input, init).json();
+        if (!healthy)
+          return new Response("limited: secret-key", { status: 429 });
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: body.method === "eth_chainId" ? "0x2105" : "0x2"
+          }),
+          { headers: { "content-type": "application/json" } }
+        );
+      }
+    );
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const report = vi.fn();
+    const client = createPublicClient({
+      transport: portalRpcTransport(
+        ["https://one.test/secret-key"],
+        8453,
+        report
+      )
+    });
+    const read = () => client.request({ method: "eth_blockNumber" });
+    await expect(Promise.all([read(), read()])).rejects.toThrow();
+    expect(report).toHaveBeenCalledWith({
+      event: "portal_rpc_unavailable",
+      endpoint: 1,
+      retryAfterMs: 30000,
+      httpStatus: 429
+    });
+    expect(JSON.stringify(report.mock.calls)).not.toContain("secret-key");
+    healthy = true;
+    now += 30001;
+    expect(await read()).toBe("0x2");
   });
   it.each([3, -32602])(
     "does not eject a provider for a request error %s",

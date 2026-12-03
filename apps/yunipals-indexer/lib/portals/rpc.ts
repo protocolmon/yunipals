@@ -56,6 +56,39 @@ export function portalRpcUrls(env: NodeJS.ProcessEnv) {
 const portalRpcTimeoutMs = 3_000;
 const portalRpcCooldownMs = 30_000;
 
+// Spread bursts from parallel quote/standings reads. Keep the queue bounded so
+// overload can fall through to another endpoint instead of growing indefinitely.
+function readPacer() {
+  let nextStart = 0;
+  let waiting = 0;
+  return async () => {
+    if (waiting >= 128) throw new Error("Portal RPC read queue is full.");
+    const now = Date.now();
+    const start = Math.max(now, nextStart);
+    nextStart = start + 100;
+    waiting++;
+    try {
+      if (start > now)
+        await new Promise((resolve) => setTimeout(resolve, start - now));
+    } finally {
+      waiting--;
+    }
+  };
+}
+
+const sharedReadMethods = new Set([
+  "eth_chainId",
+  "eth_blockNumber",
+  "eth_call",
+  "eth_getCode",
+  "eth_getBalance",
+  "eth_getBlockByNumber",
+  "eth_getBlockByHash",
+  "eth_getLogs",
+  "eth_getTransactionByHash",
+  "eth_getTransactionReceipt"
+]);
+
 /** A startup failure caused by an RPC endpoint. Never includes endpoint URLs. */
 export class PortalRpcStartupError extends Error {}
 
@@ -83,10 +116,12 @@ export function portalRpcTransport(
     event: "portal_rpc_unavailable" | "portal_rpc_recovered";
     endpoint: number;
     retryAfterMs?: number;
+    httpStatus?: number;
+    rpcCode?: number;
   }) => void = (event) => console.warn(JSON.stringify(event))
 ) {
   if (!urls.length) throw new Error("A portal RPC endpoint is required.");
-  return fallback(
+  const pool = fallback(
     urls.map((url, index) => {
       const endpoint = http(url, {
         timeout: portalRpcTimeoutMs,
@@ -99,6 +134,7 @@ export function portalRpcTransport(
       let generation = 0;
       let wrongChain = false;
       let verification: Promise<void> | undefined;
+      const pace = readPacer();
       const verifyChain = () => {
         verification ??= (async () => {
           const found = await endpoint.request({ method: "eth_chainId" });
@@ -117,6 +153,13 @@ export function portalRpcTransport(
       return custom(
         {
           async request(args) {
+            if (wrongChain || retryAt > Date.now() || probing)
+              throw new Error(
+                `Portal RPC ${index + 1} is temporarily unavailable.`
+              );
+            // Recheck after waiting: another in-flight call may have ejected
+            // this provider. Queued work should fail over without hitting it.
+            await pace();
             if (wrongChain || retryAt > Date.now() || probing)
               throw new Error(
                 `Portal RPC ${index + 1} is temporarily unavailable.`
@@ -150,10 +193,23 @@ export function portalRpcTransport(
                     300_000,
                     portalRpcCooldownMs * 2 ** Math.min(failures++, 4)
                   );
+                const transportError =
+                  error instanceof BaseError
+                    ? error.walk((cause) => cause instanceof HttpRequestError)
+                    : undefined;
+                const rpcCode =
+                  error instanceof BaseError
+                    ? (error.walk() as { code?: unknown }).code
+                    : undefined;
                 report({
                   event: "portal_rpc_unavailable",
                   endpoint: index + 1,
-                  retryAfterMs: retryAt - Date.now()
+                  retryAfterMs: retryAt - Date.now(),
+                  httpStatus:
+                    transportError instanceof HttpRequestError
+                      ? transportError.status
+                      : undefined,
+                  rpcCode: typeof rpcCode === "number" ? rpcCode : undefined
                 });
               } else if (!wrongChain && attemptGeneration === generation) {
                 // A legitimate RPC error still proves the provider responded.
@@ -181,6 +237,23 @@ export function portalRpcTransport(
       // next verified endpoint; never convert an error into a missing receipt.
       shouldThrow: () => false
     }
+  )({});
+  // Share only concurrent identical reads. Never cache completed responses:
+  // latest-state validation, reorg checks and missing receipts must stay fresh.
+  const reads = new Map<string, Promise<unknown>>();
+  return custom(
+    {
+      request(args) {
+        if (!sharedReadMethods.has(args.method)) return pool.request(args);
+        const key = JSON.stringify(args);
+        const pending = reads.get(key);
+        if (pending) return pending;
+        const request = pool.request(args).finally(() => reads.delete(key));
+        reads.set(key, request);
+        return request;
+      }
+    },
+    { key: "portal-rpc-pool", retryCount: 0 }
   );
 }
 
