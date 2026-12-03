@@ -11,6 +11,7 @@ export interface PortalLedgerCursor {
   hash: string;
   generation: string;
   competition?: string | null;
+  witness?: { block: string; hash: string };
 }
 export interface PortalLedgerEvent {
   type: string;
@@ -74,6 +75,16 @@ export class PortalLedgerStore {
   }
   async snapshot<T>(read: () => Promise<T>): Promise<T> {
     return read();
+  }
+  /** Legacy ingestion changes generation whenever it rewinds/replays history. */
+  async canonicalBoundary(expected: PortalLedgerCursor): Promise<boolean> {
+    const current = await this.cursor();
+    return Boolean(
+      current &&
+        current.generation === expected.generation &&
+        BigInt(current.block) >= BigInt(expected.block) &&
+        (current.block !== expected.block || current.hash === expected.hash)
+    );
   }
   sourceIdentity(): {
     releaseId: string;

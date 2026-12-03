@@ -399,6 +399,20 @@ try {
   );
   await reader.snapshot(async () => {
     assert.equal((await reader.cursor()).block, "10");
+    const boundary = await reader.cursor();
+    assert.equal(await reader.canonicalBoundary(boundary), true);
+    assert.equal(
+      await reader.canonicalBoundary({
+        ...boundary,
+        hash: `0x${"f".repeat(64)}`
+      }),
+      false
+    );
+    assert.equal(
+      await reader.canonicalBoundary({ ...boundary, block: "11" }),
+      false
+    );
+
     assert.equal(
       (await reader.db.query("SELECT owner FROM portal_v2_token")).rows[0]
         .owner,

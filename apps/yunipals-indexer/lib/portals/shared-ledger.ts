@@ -234,7 +234,10 @@ export class SharedPortalLedger extends PortalLedgerStore {
       block: anchor.number,
       hash: anchor.hash,
       generation,
-      competition: this.binding.competition
+      competition: this.binding.competition,
+      witness: status.witness
+        ? { block: status.witness.number, hash: status.witness.hash }
+        : undefined
     };
     const witness = status.witness;
     if (!witness)
@@ -320,6 +323,34 @@ export class SharedPortalLedger extends PortalLedgerStore {
   }
   override async cursor(): Promise<PortalLedgerCursor> {
     return this.frames.getStore()?.cursor ?? this.snapshot(() => this.cursor());
+  }
+  override async canonicalBoundary(
+    expected: PortalLedgerCursor
+  ): Promise<boolean> {
+    const frame = this.frames.getStore();
+    if (!frame) return this.snapshot(() => this.canonicalBoundary(expected));
+    if (
+      frame.cursor.generation !== expected.generation ||
+      BigInt(expected.block) > BigInt(frame.cursor.block) ||
+      !expected.witness ||
+      BigInt(expected.witness.block) < BigInt(expected.block) ||
+      (expected.block === frame.cursor.block &&
+        expected.hash !== frame.cursor.hash)
+    )
+      return false;
+    return this.sourceTransaction(async (db) => {
+      await this.prepareQuery(db, frame);
+      const result = await db.query(
+        `SELECT 1 FROM ${sqlIdentifier(frame.release.schema)}.chain_block
+         WHERE chain_id=$1 AND block_number=$2::bigint AND block_hash=$3`,
+        [
+          this.chain.deployment.chainId,
+          expected.witness!.block,
+          expected.witness!.hash
+        ]
+      );
+      return result.rowCount === 1;
+    });
   }
   override async requiresReplay() {
     return false;

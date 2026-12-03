@@ -1,3 +1,4 @@
+import { indexCompetitions } from "../lib/portals/competition-index.js";
 /** Real local contracts + private API + durable worker + browser wallet. AI is deterministic here. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -342,6 +343,13 @@ try {
   await ledgerStore.migrate();
   const ledger = new PortalLedger(chain, ledgerStore, deploymentStart, 0n);
   await ledger.tick();
+  await indexCompetitions({
+    chain,
+    store,
+    assets,
+    ledger: ledger.store,
+    close: async () => {}
+  });
   const app = new Hono();
   app.use("*", cors({ origin }));
   registerPortalRoutes(app, {

@@ -8,11 +8,7 @@ import { parseAbi, zeroAddress, ContractFunctionZeroDataError } from "viem";
 import { registerPortalMintRoutes } from "./mint-routes.js";
 import { portalReadiness } from "./readiness.js";
 import { portalHealth } from "./health.js";
-import {
-  competitionArtwork,
-  publicPortalCard,
-  publishedPortalArtifact
-} from "./publication.js";
+import { publicPortalCard, publishedPortalArtifact } from "./publication.js";
 import { portalProcessing } from "./processing.js";
 import { registerPortalEvidenceRoutes } from "./action-evidence.js";
 import { Hono } from "hono";
@@ -36,7 +32,7 @@ import { portalJson, portalCardAbi } from "./chain.js";
 import { PortalSourceError, PortalUserError } from "./errors.js";
 import { createPortalRuntime, type PortalRuntime } from "./runtime.js";
 import { registerPortalOwnerRoutes } from "./owner-routes.js";
-import { readCompetition, readCompetitionBatch } from "./competition.js";
+import { indexedCompetitions } from "./competition-index.js";
 import {
   portalCompetitionAbi,
   portalGradingAbi
@@ -240,130 +236,32 @@ export function registerPortalRoutes(
     const health = await portalHealth(await get());
     return json(health, health.ready ? 200 : 503);
   });
-  async function competitionSnapshot() {
-    const runtime = await get();
-    const cursor = await runtime.ledger.cursor();
-    if (!cursor || (await runtime.ledger.requiresReplay()))
-      throw new PortalUserError(
-        "Competition data is being indexed. You can still resolve prizes using the competition number.",
-        503
-      );
-    const block = await runtime.chain.client.getBlock({
-      blockNumber: BigInt(cursor.block)
-    });
-    if (block.hash !== cursor.hash)
-      throw new PortalUserError(
-        "Competition history is being refreshed after a chain change.",
-        503
-      );
-    const unchanged = async () => {
-      const current = await runtime.ledger.cursor();
-      if (
-        current?.generation !== cursor.generation ||
-        (await runtime.chain.client.getBlock({ blockNumber: block.number }))
-          .hash !== cursor.hash
-      )
-        throw new PortalUserError(
-          "Competition history changed. Please refresh.",
-          503
-        );
-    };
-    return { ...runtime, cursor, block, unchanged };
-  }
-  async function withCompetitionArtwork(
-    snapshot: Awaited<ReturnType<typeof competitionSnapshot>>,
-    batches: Awaited<ReturnType<typeof readCompetitionBatch>>[]
-  ) {
-    const requests = batches.flatMap((batch) =>
-      batch.leaders.flatMap((leader) =>
-        leader ? [leader.requestId.toString()] : []
-      )
-    );
-    const artwork = await competitionArtwork(
-      snapshot,
-      requests,
-      snapshot.cursor
-    ).catch(() => null);
-    return batches.map((batch) => ({
-      ...batch,
-      leaders: batch.leaders.map((leader) =>
-        leader
-          ? {
-              ...leader,
-              artwork: artwork?.get(leader.requestId.toString()) ?? null
-            }
-          : null
-      )
-    }));
-  }
   router.get("/v1/portals/competitions", async (c) => {
-    const snapshot = await competitionSnapshot();
-    const { chain, block, unchanged } = snapshot;
-    const competition = await readCompetition(
-      chain.client,
-      chain.deployment.grading,
-      block.number
-    );
-    if (!competition)
-      return json({
-        competition: null,
-        batches: [],
-        asOfBlock: block.number,
-        asOfBlockHash: block.hash
-      });
     const before = c.req.query("before")
       ? BigInt(uint.parse(c.req.query("before")))
-      : competition.batchCount + 1n;
+      : undefined;
     if (before === 0n)
       throw new PortalUserError("Invalid competition page.", 400);
-    const end =
-      before <= competition.batchCount ? before - 1n : competition.batchCount;
-    const count = Math.min(6, Number(end > 6n ? 6n : end));
-    const batches = await Promise.all(
-      Array.from({ length: count }, (_, i) =>
-        readCompetitionBatch(
-          chain.client,
-          competition.address,
-          end - BigInt(i),
-          block.number
-        )
-      )
+    const { batches: all, ...snapshot } = await indexedCompetitions(
+      await get()
     );
-    const enriched = await withCompetitionArtwork(snapshot, batches);
-    await unchanged();
+    const eligible =
+      before === undefined
+        ? all
+        : all.filter((batch) => BigInt(batch.id) < before);
+    const batches = eligible.slice(0, 6);
     return json({
-      competition,
-      batches: enriched,
-      nextBefore: end > BigInt(count) ? end - BigInt(count) + 1n : null,
-      asOfBlock: block.number,
-      asOfBlockHash: block.hash
+      ...snapshot,
+      batches,
+      nextBefore: eligible.length > batches.length ? batches.at(-1)!.id : null
     });
   });
   router.get("/v1/portals/competitions/:id", async (c) => {
-    const snapshot = await competitionSnapshot();
-    const { chain, block, unchanged } = snapshot;
-    const competition = await readCompetition(
-      chain.client,
-      chain.deployment.grading,
-      block.number
-    );
-    const id = BigInt(uint.parse(c.req.param("id")));
-    if (!competition || id === 0n || id > competition.batchCount)
-      throw new PortalUserError("Competition not found.", 404);
-    const batch = await readCompetitionBatch(
-      chain.client,
-      competition.address,
-      id,
-      block.number
-    );
-    const [enriched] = await withCompetitionArtwork(snapshot, [batch]);
-    await unchanged();
-    return json({
-      competition,
-      batch: enriched,
-      asOfBlock: block.number,
-      asOfBlockHash: block.hash
-    });
+    const id = uint.parse(c.req.param("id"));
+    const { batches, ...snapshot } = await indexedCompetitions(await get());
+    const batch = batches.find((batch) => batch.id === id);
+    if (!batch) throw new PortalUserError("Competition not found.", 404);
+    return json({ ...snapshot, batch });
   });
   router.get("/v1/portals", async (c) => {
     const roundId = uint64.optional().parse(c.req.query("roundId"));

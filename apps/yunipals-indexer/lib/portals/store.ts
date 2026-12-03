@@ -1,3 +1,4 @@
+import { competitionIndexSchema } from "./competition-index.js";
 import { portalConsumerSchema } from "./consumer-schema.js";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
@@ -112,6 +113,7 @@ export class PortalStore {
       .filter((sql) => sql.trim()))
       await this.db.query(statement);
     await this.db.query(portalThemeSchema);
+    await this.db.query(competitionIndexSchema);
     for (const statement of portalSchema
       .split(";")
       .map((s) => s.trim())

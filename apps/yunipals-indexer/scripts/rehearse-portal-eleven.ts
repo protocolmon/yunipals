@@ -1,3 +1,4 @@
+import { indexCompetitions } from "../lib/portals/competition-index.js";
 import { configuredPortalIntake } from "../lib/portals/intake.js";
 import { portalAdmissionHash } from "@protopals/yunipals-market-core/portals";
 /** Fresh Base Sepolia challenge: 11 actual AI edits/grades and winner-driven settlement. */
@@ -719,6 +720,13 @@ async function main() {
     for (let pass = 0; pass < 500; pass++) {
       await worker.ingest();
       await ledger.tick();
+      await indexCompetitions({
+        chain,
+        store,
+        assets,
+        ledger: ledger.store,
+        close: async () => {}
+      });
       const jobCursor = await store.cursor();
       const ledgerCursor = await ledgerStore.cursor();
       if (
