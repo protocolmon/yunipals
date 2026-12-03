@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, open, link, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import sharp from "sharp";
 import { renderAsync } from "@resvg/resvg-js";
 import { stablePortalJson } from "@protopals/yunipals-market-core/portals";
 import type { Hex } from "viem";
@@ -34,7 +35,7 @@ export class PortalAssets {
     this.origin = url.href.replace(/\/$/, "");
   }
 
-  async put(bytes: Uint8Array, extension: "png" | "json") {
+  async put(bytes: Uint8Array, extension: "png" | "json" | "webp") {
     const hash = portalAssetHash(bytes);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(this.directory, `${hash.slice(2)}.${extension}`);
@@ -79,7 +80,7 @@ export class PortalAssets {
     return this.put(Buffer.from(stablePortalJson(value)), "json");
   }
 
-  async read(hash: string, extension: "png" | "json") {
+  async read(hash: string, extension: "png" | "json" | "webp") {
     if (!/^[0-9a-f]{64}$/.test(hash))
       throw new Error("Invalid portal asset hash.");
     const bytes = await readFile(join(this.directory, `${hash}.${extension}`));
@@ -88,9 +89,28 @@ export class PortalAssets {
     return bytes;
   }
 
+  /** Only call after checking the publication catalog. Originals were hashed
+   * when stored; immutable downloads do not repeat chain or integrity checks. */
+  async readPublished(hash: string, extension: "png" | "webp") {
+    if (!/^[0-9a-f]{64}$/.test(hash))
+      throw new Error("Invalid portal asset hash.");
+    return readFile(join(this.directory, `${hash}.${extension}`));
+  }
+
+  /** Durable, content-addressed preview; generated before publishing its URL. */
+  async putThumbnail(hash: string) {
+    const source = await this.read(hash, "png");
+    const bytes = await sharp(source, { limitInputPixels: 16_777_216 })
+      .resize({ width: 240, withoutEnlargement: true })
+      .webp({ quality: 82, alphaQuality: 100, effort: 5 })
+      .toBuffer();
+    return this.put(bytes, "webp");
+  }
+
   // Version the derived URL independently of the immutable original. Keep a
   // bounded cache and share concurrent renders; publication is checked by the
-  // route before every request, including cache hits.
+  // route before every request, including cache hits. Legacy URLs remain valid;
+  // newly published slabs use durable WebP previews instead.
   thumbnailUri(hash: string) {
     if (!/^[0-9a-f]{64}$/.test(hash))
       throw new Error("Invalid portal asset hash.");

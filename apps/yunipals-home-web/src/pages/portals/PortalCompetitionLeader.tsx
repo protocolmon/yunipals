@@ -146,7 +146,7 @@ export function PortalCompetitionLeader({
                 "aspect-[9/17] h-auto w-full object-contain drop-shadow-md",
                 loadedImage !== preview && "opacity-0"
               )}
-              loading="lazy"
+              loading="eager"
               decoding="async"
               onLoad={() => setLoadedImage(preview ?? undefined)}
               onError={() => {

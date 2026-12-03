@@ -1,4 +1,5 @@
 import type { PortalIntakeSigner } from "../lib/portals/intake.js";
+import { backfillPortalThumbnails } from "../lib/portals/thumbnails.js";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import {
@@ -171,6 +172,90 @@ describe("durable portal queue and public archive", () => {
     expect(await store.isPublishedArtifact(artifact.hash.slice(2))).toBe(true);
     expect(await store.claim()).toBeNull();
     expect((await store.publicHistory("1"))[0].requestId).toBe("1");
+  });
+  it("backfills an existing slab once, retaining its original and grade", async () => {
+    await privateSpell();
+    const job = (await store.claim())!;
+    const original = await assets.put(image, "png");
+    const result = {
+      slab: {
+        ...original,
+        manifest: original,
+        rawArtworkHash: original.hash,
+        renderer: "test",
+        version: "1"
+      },
+      scores: [90, 91, 92, 93]
+    };
+    await store.publish(job, {
+      tokenId: "1",
+      submitter: alice.address,
+      spell: "spell",
+      embedding: [],
+      block: "30",
+      timestamp: now,
+      result,
+      artifacts: [original.hash.slice(2)]
+    });
+    expect(await backfillPortalThumbnails({ store, assets })).toEqual({
+      updated: 1
+    });
+    const publication = (await store.publicHistory("1"))[0]
+      .result as typeof result & {
+      slab: { thumbnail: { hash: string; uri: string } };
+    };
+    expect(publication.slab.hash).toBe(original.hash);
+    expect(publication.scores).toEqual(result.scores);
+    expect(
+      await store.isPublishedArtifact(publication.slab.thumbnail.hash.slice(2))
+    ).toBe(true);
+    expect(publication.slab.thumbnail.uri).toMatch(/\.webp$/);
+    const render = vi.spyOn(assets, "putThumbnail");
+    expect(await backfillPortalThumbnails({ store, assets })).toEqual({
+      updated: 0
+    });
+    expect(render).not.toHaveBeenCalled();
+    render.mockRestore();
+  });
+  it("does not publish a backfilled preview if its publication disappeared meanwhile", async () => {
+    await privateSpell();
+    const job = (await store.claim())!;
+    const original = await assets.put(image, "png");
+    await store.publish(job, {
+      tokenId: "1",
+      submitter: alice.address,
+      spell: "spell",
+      embedding: [],
+      block: "30",
+      timestamp: now,
+      result: {
+        slab: {
+          ...original,
+          manifest: original,
+          rawArtworkHash: original.hash,
+          renderer: "test",
+          version: "1"
+        }
+      },
+      artifacts: [original.hash.slice(2)]
+    });
+    const preview = await assets.putThumbnail(original.hash.slice(2));
+    const render = vi
+      .spyOn(assets, "putThumbnail")
+      .mockImplementation(async () => {
+        await db.exec("DELETE FROM portal_v1_publication");
+        return preview;
+      });
+    try {
+      expect(await backfillPortalThumbnails({ store, assets })).toEqual({
+        updated: 0
+      });
+      expect(await store.isPublishedArtifact(preview.hash.slice(2))).toBe(
+        false
+      );
+    } finally {
+      render.mockRestore();
+    }
   });
   it("retains old model-policy jobs for their matching worker", async () => {
     await privateSpell();

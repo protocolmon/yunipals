@@ -30,6 +30,7 @@ import {
 } from "@protopals/yunipals-market-core/portals";
 import { portalJson, portalCardAbi } from "./chain.js";
 import { PortalSourceError, PortalUserError } from "./errors.js";
+import { createPortalArtifactRuntime } from "./artifact-runtime.js";
 import { createPortalRuntime, type PortalRuntime } from "./runtime.js";
 import { registerPortalOwnerRoutes } from "./owner-routes.js";
 import { indexedCompetitions } from "./competition-index.js";
@@ -117,6 +118,9 @@ export function registerPortalRoutes(
       runtime = undefined;
       throw error;
     }));
+  let artifacts: ReturnType<typeof createPortalArtifactRuntime> | undefined;
+  const getArtifacts = () =>
+    options.runtime ? get() : (artifacts ??= createPortalArtifactRuntime());
   router.use(
     "/v1/portals/*",
     bodyLimit({
@@ -127,6 +131,15 @@ export function registerPortalRoutes(
   router.use("/v1/portals/*", async (c, next) => {
     const readMethod = c.req.method === "GET" || c.req.method === "HEAD";
     if (readMethod && c.req.path === "/v1/portals") return next();
+    // Published images are immutable files, independent of current chain/indexer
+    // availability or whether new portal admissions are enabled.
+    if (
+      readMethod &&
+      /^\/v1\/portals\/assets\/[0-9a-f]{64}\.(png|webp|thumb-v1\.png)$/.test(
+        c.req.path
+      )
+    )
+      return next();
     if (!enabled())
       return c.json({ error: "Portals are being prepared." }, 503);
     if (readMethod && c.req.path === "/v1/portals/health") return next();
@@ -638,10 +651,39 @@ export function registerPortalRoutes(
     });
   });
   router.get("/v1/portals/assets/:file", async (c) => {
-    const match = /^([0-9a-f]{64})\.(png|json|thumb-v1\.png)$/.exec(
+    const match = /^([0-9a-f]{64})\.(png|json|webp|thumb-v1\.png)$/.exec(
       c.req.param("file")
     );
     if (!match) throw new PortalUserError("Invalid asset reference.", 404);
+    if (match[2] !== "json") {
+      const { store, assets } = await getArtifacts();
+      // Publication is the release boundary. Never serve a guessed draft hash.
+      if (!(await store.isPublishedArtifact(match[1])))
+        throw new PortalUserError("Asset not found.", 404);
+      let bytes: Buffer;
+      try {
+        bytes =
+          match[2] === "thumb-v1.png"
+            ? await assets.thumbnail(match[1])
+            : await assets.readPublished(match[1], match[2] as "png" | "webp");
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT"
+        )
+          throw new PortalUserError("Asset not found.", 404);
+        throw error;
+      }
+      return new Response(Uint8Array.from(bytes), {
+        headers: {
+          "Content-Type": match[2] === "webp" ? "image/webp" : "image/png",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          ETag: `"${c.req.param("file")}"`,
+          "X-Content-Type-Options": "nosniff"
+        }
+      });
+    }
     const runtime = await get();
     const { store, assets, chain } = runtime;
     let published = await publishedPortalArtifact(runtime, match[1]);
@@ -692,13 +734,10 @@ export function registerPortalRoutes(
       }
     }
     if (!published) throw new PortalUserError("Asset not found.", 404);
-    const bytes =
-      match[2] === "thumb-v1.png"
-        ? await assets.thumbnail(match[1])
-        : await assets.read(match[1], match[2] as "png" | "json");
+    const bytes = await assets.read(match[1], "json");
     return new Response(Uint8Array.from(bytes), {
       headers: {
-        "Content-Type": match[2] === "json" ? "application/json" : "image/png",
+        "Content-Type": "application/json",
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff"
       }

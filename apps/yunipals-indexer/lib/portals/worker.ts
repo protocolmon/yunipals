@@ -427,8 +427,10 @@ export class PortalWorker {
       portalMatch: (await this.chain.matched?.(BigInt(job.requestId))) ?? false,
       result
     });
+    const thumbnail = await this.assets.putThumbnail(slab.hash.slice(2));
     const completion = job.progress.completion;
     const artifacts = [
+      thumbnail.hash,
       slab.hash,
       slab.manifest.hash,
       ...(slab.namedArtwork ? [slab.namedArtwork.hash] : []),
@@ -450,7 +452,7 @@ export class PortalWorker {
       block: head.number.toString(),
       timestamp: Number(head.timestamp),
       result: portalJson({
-        slab,
+        slab: { ...slab, thumbnail },
         request,
         result,
         gradingReason: job.progress.grading?.reason ?? null,

@@ -44,7 +44,11 @@ function fixture() {
   const getBlock = vi.fn().mockResolvedValue({ hash: cursor.hash });
   const thumbnail = vi.fn().mockResolvedValue(Buffer.from("thumbnail"));
   const runtime = {
-    store: { deployment: "fixture", db: { query: storeQuery } },
+    store: {
+      deployment: "fixture",
+      db: { query: storeQuery },
+      isPublishedArtifact: vi.fn().mockResolvedValue(true)
+    },
     ledger: {
       deployment: "fixture",
       db: { query: ledgerQuery },
@@ -54,6 +58,7 @@ function fixture() {
     chain: { result: onchain, client: { getBlock } },
     assets: {
       thumbnail,
+      readPublished: vi.fn().mockResolvedValue(Buffer.from("image")),
       thumbnailUri: (value: string) =>
         `https://art.example.test/${value}.thumb-v1.png`
     }
@@ -118,24 +123,75 @@ describe("competition artwork publication", () => {
       (await competitionArtwork(runtime, ["2"], cursor)).get("2")?.image
     ).toBe(asset.uri);
   });
-  it("authorizes thumbnail requests before rendering, including repeat requests", async () => {
-    const { runtime, thumbnail, onchain } = fixture();
+  it("prefers a published WebP preview without changing the full slab", async () => {
+    const { runtime, publication } = fixture();
+    const thumbnail = {
+      hash: hash("f"),
+      uri: "https://art.example.test/preview.webp"
+    };
+    Object.assign(publication.slab, { thumbnail });
+    const summary = (await competitionArtwork(runtime, ["2"], cursor)).get("2");
+    expect(summary).toMatchObject({
+      image: asset.uri,
+      thumbnail: thumbnail.uri
+    });
+  });
+  it("serves published images during RPC/indexer outages, even with admissions disabled", async () => {
+    const { runtime, thumbnail, onchain, getBlock } = fixture();
+    const snapshot = vi.fn().mockRejectedValue(new Error("Indexer offline"));
+    runtime.ledger.snapshot = snapshot;
+    onchain.mockRejectedValue(new Error("RPC offline"));
+    getBlock.mockRejectedValue(new Error("RPC offline"));
+    const app = new Hono();
+    registerPortalRoutes(app, {
+      runtime: async () => runtime,
+      enabled: () => false
+    });
+    for (const [extension, type] of [
+      ["thumb-v1.png", "image/png"],
+      ["png", "image/png"],
+      ["webp", "image/webp"]
+    ]) {
+      const path = `/v1/portals/assets/${named.hash.slice(2)}.${extension}`;
+      for (let i = 0; i < 2; i++) {
+        const response = await app.request(path);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe(type);
+        expect(response.headers.get("cache-control")).toBe(
+          "public, max-age=31536000, immutable"
+        );
+      }
+    }
+    expect(thumbnail).toHaveBeenCalledTimes(2);
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(onchain).not.toHaveBeenCalled();
+    expect(getBlock).not.toHaveBeenCalled();
+  });
+  it("keeps drafts and missing files private and never caches failures", async () => {
+    const { runtime, thumbnail } = fixture();
+    const published = vi.mocked(runtime.store.isPublishedArtifact);
+    const read = vi.mocked(runtime.assets.readPublished);
     const app = new Hono();
     registerPortalRoutes(app, {
       runtime: async () => runtime,
       enabled: () => true
     });
-    const path = `/v1/portals/assets/${named.hash.slice(2)}.thumb-v1.png`;
-    const response = await app.request(path);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("image/png");
-    expect(response.headers.get("cache-control")).toContain("immutable");
-    expect(thumbnail).toHaveBeenCalledTimes(1);
-    onchain.mockResolvedValue({ completedAt: 0n });
-    expect((await app.request(path)).status).toBe(404);
-    expect(thumbnail).toHaveBeenCalledTimes(1);
+    published.mockResolvedValue(false);
+    const path = `/v1/portals/assets/${named.hash.slice(2)}.webp`;
+    let response = await app.request(path);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(read).not.toHaveBeenCalled();
+    expect(thumbnail).not.toHaveBeenCalled();
+    published.mockResolvedValue(true);
+    read.mockRejectedValue(
+      Object.assign(new Error("missing"), { code: "ENOENT" })
+    );
+    response = await app.request(path);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(
-      (await app.request(path.replace("thumb-v1", "thumb-v2"))).status
+      (await app.request(path.replace(".webp", ".thumb-v2.png"))).status
     ).toBe(404);
   });
 });

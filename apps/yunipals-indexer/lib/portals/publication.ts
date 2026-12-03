@@ -11,6 +11,7 @@ export const publishedSlabSchema = asset.extend({
   portalMatch: z.boolean().optional(),
   borderRecipe: z.string().nullable().optional(),
   namedArtwork: asset.optional(),
+  thumbnail: asset.optional(),
   manifest: asset,
   renderer: z.string(),
   rawArtworkHash: hash,
@@ -196,7 +197,9 @@ export async function competitionArtwork(
         tokenId: row.token,
         name: slab.cardName ?? `Card #${row.token}`,
         image: image.uri,
-        thumbnail: runtime.assets.thumbnailUri(image.hash.slice(2))
+        thumbnail:
+          slab.thumbnail?.uri ??
+          runtime.assets.thumbnailUri(image.hash.slice(2))
       });
     })
   );
