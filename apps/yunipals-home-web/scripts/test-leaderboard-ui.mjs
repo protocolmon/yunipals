@@ -52,6 +52,15 @@ const metrics = [
   ["special-count", "Special count", 5, "3"],
   ["glitter-count", "Glitter count", 6, "0"]
 ];
+const baseProfile = {
+  ...profile,
+  collectorScore: "987.4321",
+  collectorScoreRank: 37,
+  monsterCount: 7,
+  uniqueTypes: 4
+};
+let basePersonalStatus = 200;
+const baseRequests = [];
 let personalStatus = 200;
 let listed = false;
 let personalRequests = 0;
@@ -69,6 +78,55 @@ await page.route("**/*", async (route) => {
     ["localhost", "127.0.0.1"].includes(url.hostname)
   ) {
     url.host = app.host;
+    if (
+      url.searchParams.get("chain") === "base" &&
+      url.pathname.includes("leaderboard")
+    ) {
+      baseRequests.push(url);
+      if (/\/owners\/[^/]+\/leaderboard$/.test(url.pathname)) {
+        return route.fulfill({
+          status: basePersonalStatus,
+          json:
+            basePersonalStatus === 200 ? baseProfile : { error: "unavailable" }
+        });
+      }
+      if (url.pathname.endsWith("/leaderboards")) {
+        return route.fulfill({
+          json: {
+            chain: "base",
+            wallets: 321,
+            updatedAt: profile.updatedAt,
+            collectorScore: {
+              version: "fixture-v1",
+              formula: "Base sample formula"
+            },
+            items: metrics.map(([slug, label]) => ({ slug, label }))
+          }
+        });
+      }
+      assert.ok(url.pathname.endsWith("/leaderboards/collector-score"));
+      const cursor = url.searchParams.get("cursor");
+      assert.ok(cursor === null || cursor === "base-next");
+      const baseEntry = (suffix, rank) => ({
+        ...baseProfile,
+        owner: `0x${suffix.padStart(40, "0")}`,
+        ensName: `base-${suffix}.eth`,
+        rank,
+        score: rank === 1 ? "5000" : "4000"
+      });
+      return route.fulfill({
+        json: {
+          chain: "base",
+          metric: "collector-score",
+          label: "Collector score",
+          items: cursor
+            ? [baseEntry("3", 2)]
+            : [baseEntry("1", 1), baseEntry("2", 1)],
+          nextCursor: cursor ? null : "base-next",
+          updatedAt: profile.updatedAt
+        }
+      });
+    }
     if (/\/owners\/[^/]+\/leaderboard$/.test(url.pathname)) {
       personalRequests++;
       return route.fulfill({
@@ -218,7 +276,111 @@ try {
     0
   );
   assert.equal(fusionRequests, 0);
-  await page.getByRole("link", { name: "Open packs", exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("region", { name: "Base Score summary" }).count(),
+    0
+  );
+  // Base is an independent server scope, including the connected wallet,
+  // definitions, pagination, refreshes and collector links.
+  await page.goto(`${app.origin}/leaderboard`);
+  await connect(wallet);
+  await page.getByRole("button", { name: "Base Score", exact: true }).click();
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
+  await position.getByText("987", { exact: true }).waitFor();
+  await position
+    .getByText("7 Base monsters · 4 Base types", { exact: true })
+    .waitFor();
+  await page.getByText("321", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Rank 1", { exact: true }).count(), 2);
+  assert.equal(
+    await position.getByRole("link").getAttribute("href"),
+    `/collector/${wallet}?edition=airdrop`
+  );
+  await page.getByRole("button", { name: "Load 50 more", exact: true }).click();
+  await page.getByText("base-3.eth", { exact: true }).waitFor();
+  assert.ok(
+    baseRequests.some((url) => url.searchParams.get("cursor") === "base-next")
+  );
+  const requestCount = baseRequests.length;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page
+    .getByText("base-3.eth", { exact: true })
+    .waitFor({ state: "detached" });
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
+  assert.ok(baseRequests.length > requestCount);
+  await page
+    .getByRole("button", { name: "Collector score", exact: true })
+    .click();
+  await position.getByLabel("Rank 1234", { exact: true }).waitFor();
+  await position.getByText("12,345", { exact: true }).waitFor();
+  await page.goBack();
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
+  await page
+    .getByRole("option", { name: "Collector score", exact: true })
+    .click();
+  await position.getByLabel("Rank 1234", { exact: true }).waitFor();
+  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
+  await page.getByRole("option", { name: "Base Score", exact: true }).click();
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth
+    ),
+    false
+  );
+  await position.getByRole("link").click();
+  const summary = page.getByRole("region", { name: "Base Score summary" });
+  await summary.getByText("Base Rank #37", { exact: true }).waitFor();
+  await summary.getByText("987", { exact: true }).waitFor();
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth
+    ),
+    false
+  );
+  basePersonalStatus = 404;
+  await summary.getByRole("button", { name: "Refresh Base Score" }).click();
+  await summary.getByText("Unranked", { exact: true }).waitFor();
+  await summary.getByText("0", { exact: true }).waitFor();
+  basePersonalStatus = 503;
+  await summary.getByRole("button", { name: "Refresh Base Score" }).click();
+  await summary
+    .getByText("Base Score is temporarily unavailable. Try refreshing.")
+    .waitFor();
+  assert.equal(await summary.getByText("Unranked", { exact: true }).count(), 0);
+  basePersonalStatus = 200;
+  baseProfile.collectorScore = "1500";
+  baseProfile.collectorScoreRank = 28;
+  await summary.getByRole("button", { name: "Refresh Base Score" }).click();
+  await summary.getByText("Base Rank #28", { exact: true }).waitFor();
+  await summary.getByText("1,500", { exact: true }).waitFor();
+  await summary.getByRole("link", { name: "Base leaderboard" }).click();
+  await position.getByLabel("Rank 28", { exact: true }).waitFor();
+  basePersonalStatus = 404;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByText("Base Score 0 · Unranked", { exact: true }).waitFor();
+  basePersonalStatus = 503;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page
+    .getByText("Your rank is temporarily unavailable", { exact: true })
+    .waitFor();
+  basePersonalStatus = 200;
+  await page
+    .getByRole("button", { name: "Retry your rank", exact: true })
+    .click();
+  await position.getByLabel("Rank 28", { exact: true }).waitFor();
+  await page.goto(
+    `${app.origin}/leaderboard?metric=collector-score&chain=base`
+  );
+  await page
+    .getByRole("heading", { name: "Base Score", exact: true })
+    .waitFor();
+  await page.getByText("base-1.eth", { exact: true }).waitFor();
+  console.log(
+    "Base score, ties, scoped pagination/refresh, cache isolation, browser history, mobile selection, collector links and 404/error/recovery pass."
+  );
   assert.deepEqual(errors, []);
   console.log(
     "Wallet change, unranked, transient failure/retry, disconnect and TCG without fusion gallery pass."

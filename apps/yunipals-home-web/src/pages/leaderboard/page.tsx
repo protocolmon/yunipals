@@ -24,6 +24,7 @@ import {
   formatUpdatedAt,
   shortAddress
 } from "@/lib/format";
+import { useOwnerLeaderboard } from "@/hooks/useOwnerLeaderboard";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
 import { environment } from "@/environment";
 import { ownerLeaderboardEntry } from "@/lib/leaderboard";
@@ -31,15 +32,16 @@ import { cn } from "@/lib/utils";
 import {
   fetchLeaderboard,
   fetchLeaderboardDefinitions,
-  fetchOwnerLeaderboard,
-  IndexerError,
   indexedCollectionCacheVersion,
   leaderboardMetrics,
   type LeaderboardEntry,
   type LeaderboardMetric
 } from "@/lib/yunipalsIndexer";
 
-const FALLBACK_LABELS: Record<LeaderboardMetric, string> = {
+type LeaderboardViewMetric = LeaderboardMetric | "base-score";
+
+const FALLBACK_LABELS: Record<LeaderboardViewMetric, string> = {
+  "base-score": "Base Score",
   "collector-score": "Collector score",
   "total-rarity": "Total rarity",
   "monster-count": "Monster count",
@@ -48,7 +50,9 @@ const FALLBACK_LABELS: Record<LeaderboardMetric, string> = {
   "glitter-count": "Glitter count"
 };
 
-const METRIC_BLURBS: Record<LeaderboardMetric, string> = {
+const METRIC_BLURBS: Record<LeaderboardViewMetric, string> = {
+  "base-score":
+    "Your collector score for OG monsters on Base. Ranked against other Base collectors.",
   "collector-score":
     "A balanced score for rarity, collection size, variety, specials, and glitter.",
   "total-rarity": "The combined rarity points of every active Yunipal held.",
@@ -60,17 +64,29 @@ const METRIC_BLURBS: Record<LeaderboardMetric, string> = {
   "glitter-count": "Active Yunipals carrying a glitter trait."
 };
 
-function isLeaderboardMetric(value: string | null): value is LeaderboardMetric {
-  return leaderboardMetrics.some((metric) => metric === value);
+function isLeaderboardMetric(
+  value: string | null
+): value is LeaderboardViewMetric {
+  return (
+    value === "base-score" ||
+    leaderboardMetrics.some((metric) => metric === value)
+  );
 }
 
-function scoreFor(metric: LeaderboardMetric, entry: LeaderboardEntry) {
+function scoreFor(metric: LeaderboardViewMetric, entry: LeaderboardEntry) {
   if (metric === "total-rarity") return formatDecimal(entry.score, 1);
-  if (metric === "collector-score") return formatDecimal(entry.score, 0);
+  if (metric === "collector-score" || metric === "base-score")
+    return formatDecimal(entry.score, 0);
   return formatInteger(entry.score);
 }
 
-function supportingMetrics(metric: LeaderboardMetric, entry: LeaderboardEntry) {
+function supportingMetrics(
+  metric: LeaderboardViewMetric,
+  entry: LeaderboardEntry
+) {
+  if (metric === "base-score") {
+    return `${formatInteger(entry.monsterCount)} Base monsters · ${entry.uniqueTypes} Base types`;
+  }
   if (metric === "collector-score") {
     return `${formatInteger(entry.monsterCount)} Yunipals · ${entry.uniqueTypes} types`;
   }
@@ -117,12 +133,12 @@ function LeaderRow({
   isYou = false
 }: {
   entry: LeaderboardEntry;
-  metric: LeaderboardMetric;
+  metric: LeaderboardViewMetric;
   isYou?: boolean;
 }) {
   return (
     <Link
-      to={`/collector/${entry.owner}`}
+      to={`/collector/${entry.owner}${metric === "base-score" ? "?edition=airdrop" : ""}`}
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-4 py-4 transition last:border-0 hover:bg-lavender/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ethereum sm:px-6",
         isYou && "bg-lavender/25"
@@ -167,46 +183,52 @@ export function LeaderboardPage() {
   const wallet = isConnected ? address?.toLowerCase() : undefined;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedMetric = searchParams.get("metric");
-  const metric: LeaderboardMetric = isLeaderboardMetric(requestedMetric)
-    ? requestedMetric
-    : "collector-score";
+  const metric: LeaderboardViewMetric =
+    requestedMetric === "collector-score" &&
+    searchParams.get("chain") === "base"
+      ? "base-score"
+      : isLeaderboardMetric(requestedMetric)
+        ? requestedMetric
+        : "collector-score";
+  const chain = metric === "base-score" ? "base" : undefined;
+  const apiMetric = metric === "base-score" ? "collector-score" : metric;
   const queryClient = useQueryClient();
 
   usePageMetadata(
-    "Collector Leaderboard — Yunipals",
+    metric === "base-score"
+      ? "Base Score Leaderboard — Yunipals"
+      : "Collector Leaderboard — Yunipals",
     "See how Yunipals collectors across Ethereum, Base, Polygon, and BNB Chain rank by collector score, rarity, collection size, unique types, specials, and glitter."
   );
 
   const definitionsQuery = useQuery({
-    queryKey: ["leaderboard", indexedCollectionCacheVersion, "definitions"],
-    queryFn: ({ signal }) => fetchLeaderboardDefinitions(undefined, signal),
+    queryKey: [
+      "leaderboard",
+      indexedCollectionCacheVersion,
+      "definitions",
+      chain ?? "all"
+    ],
+    queryFn: ({ signal }) => fetchLeaderboardDefinitions(chain, signal),
     refetchInterval: 60_000
   });
   const boardQuery = useInfiniteQuery({
-    queryKey: ["leaderboard", indexedCollectionCacheVersion, metric],
+    queryKey: [
+      "leaderboard",
+      indexedCollectionCacheVersion,
+      apiMetric,
+      chain ?? "all"
+    ],
     queryFn: ({ pageParam, signal }) =>
       fetchLeaderboard(
-        metric,
-        { limit: 50, cursor: pageParam || undefined },
+        apiMetric,
+        { chain, limit: 50, cursor: pageParam || undefined },
         signal
       ),
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: 60_000
   });
-  const personalQuery = useQuery({
-    queryKey: [
-      "collector",
-      indexedCollectionCacheVersion,
-      wallet,
-      "leaderboard"
-    ],
-    queryFn: ({ signal }) => fetchOwnerLeaderboard(wallet!, {}, signal),
-    enabled: Boolean(wallet),
-    retry: (count, error) =>
-      !(error instanceof IndexerError && error.status === 404) && count < 1,
-    refetchInterval: 60_000
-  });
+  const personalQuery = useOwnerLeaderboard(wallet, chain);
 
   const entries = useMemo(() => {
     const seen = new Set<string>();
@@ -223,12 +245,11 @@ export function LeaderboardPage() {
   const listedPersonalEntry = wallet
     ? entries.find((entry) => entry.owner.toLowerCase() === wallet)
     : undefined;
-  const personalEntry = personalQuery.data
-    ? ownerLeaderboardEntry(personalQuery.data, metric)
-    : undefined;
-  const unranked =
-    personalQuery.error instanceof IndexerError &&
-    personalQuery.error.status === 404;
+  const personalEntry =
+    !personalQuery.isError && personalQuery.data
+      ? ownerLeaderboardEntry(personalQuery.data, apiMetric)
+      : undefined;
+  const unranked = !personalQuery.isError && personalQuery.data === null;
 
   const snapshotTimestamps = new Set(
     boardQuery.data?.pages.map((page) => page.updatedAt).filter(Boolean) ?? []
@@ -236,13 +257,23 @@ export function LeaderboardPage() {
   const snapshotChanged = snapshotTimestamps.size > 1;
   const updatedAt =
     boardQuery.data?.pages[0]?.updatedAt ?? definitionsQuery.data?.updatedAt;
-  const definitions =
+  const definitions: { slug: LeaderboardViewMetric; label: string }[] = (
     definitionsQuery.data?.items ??
-    leaderboardMetrics.map((slug) => ({ slug, label: FALLBACK_LABELS[slug] }));
+    leaderboardMetrics.map((slug) => ({ slug, label: FALLBACK_LABELS[slug] }))
+  ).flatMap((definition) =>
+    definition.slug === "collector-score"
+      ? [definition, { slug: "base-score", label: "Base Score" }]
+      : [definition]
+  );
 
   function refreshBoard() {
     void queryClient.resetQueries({
-      queryKey: ["leaderboard", indexedCollectionCacheVersion, metric],
+      queryKey: [
+        "leaderboard",
+        indexedCollectionCacheVersion,
+        apiMetric,
+        chain ?? "all"
+      ],
       exact: true
     });
     void definitionsQuery.refetch();
@@ -256,7 +287,9 @@ export function LeaderboardPage() {
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-ethereum">
-                Ethereum + Base + Polygon + BNB Chain collectors
+                {chain === "base"
+                  ? "OG Airdrop · Base collectors"
+                  : "Ethereum + Base + Polygon + BNB Chain collectors"}
               </p>
               <h1 className="display mt-3 text-4xl text-ink sm:text-7xl">
                 Leaderboard
@@ -265,8 +298,9 @@ export function LeaderboardPage() {
                 {METRIC_BLURBS[metric]} Equal values share the same rank.
               </p>
               <p className="mt-2 text-sm text-muted">
-                Rankings cover OG Collection and OG Airdrop holdings. TCG cards
-                are excluded.
+                {chain === "base"
+                  ? "Only active OG Airdrop monsters on Base count. TCG cards and islands are excluded."
+                  : "Rankings cover OG Collection and OG Airdrop holdings. TCG cards are excluded."}
               </p>
             </div>
             <button
@@ -374,7 +408,7 @@ export function LeaderboardPage() {
             </div>
           </div>
 
-          {metric === "collector-score" && definitionsQuery.data && (
+          {apiMetric === "collector-score" && definitionsQuery.data && (
             <div className="mt-5 rounded-2xl border border-ethereum/15 bg-ethereum/5 px-5 py-4">
               <div className="flex items-start gap-3">
                 <Star
@@ -384,14 +418,17 @@ export function LeaderboardPage() {
                 />
                 <div>
                   <p className="text-sm font-extrabold text-ink">
-                    How collector score works
+                    {chain === "base"
+                      ? "How Base Score works"
+                      : "How collector score works"}
                   </p>
                   <p className="mt-1 break-words font-mono text-xs leading-relaxed text-ink/65">
                     {definitionsQuery.data.collectorScore.formula}
                   </p>
                   <p className="mt-2 text-xs font-medium text-muted">
-                    The indexer’s score is authoritative; the formula is shown
-                    for transparency.
+                    {chain === "base"
+                      ? "Every input uses Base OG monsters only, including capped rarity points. The indexer calculates your score and rank."
+                      : "The indexer’s score is authoritative; the formula is shown for transparency."}
                   </p>
                 </div>
               </div>
@@ -438,12 +475,16 @@ export function LeaderboardPage() {
                       {personalQuery.isLoading
                         ? "Loading your rank…"
                         : unranked
-                          ? "You’re not ranked yet"
+                          ? chain === "base"
+                            ? "Base Score 0 · Unranked"
+                            : "You’re not ranked yet"
                           : "Your rank is temporarily unavailable"}
                     </p>
                     {unranked && (
                       <p className="mt-1 text-xs text-muted">
-                        Rankings update as active OG holdings are indexed.
+                        {chain === "base"
+                          ? "No active Base OG monsters are indexed for this wallet yet."
+                          : "Rankings update as active OG holdings are indexed."}
                       </p>
                     )}
                     {personalQuery.isError && !unranked && (
