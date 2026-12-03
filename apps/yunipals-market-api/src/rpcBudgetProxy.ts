@@ -93,6 +93,8 @@ type JsonRpcRequest = {
 
 export type RpcBudgetProxyOptions = {
   upstream: URL;
+  // Steady-state policy: free first for every admitted call, then daily-budgeted paid.
+  freeFirstPaidFallback?: boolean;
   freeUpstream?: URL;
   freeLogUpstream?: URL;
   freeUpstreams?: URL[];
@@ -231,6 +233,8 @@ export function readRpcBudgetProxyEnvironment(
     input.MARKET_RPC_PROXY_FREE_ORDER_MINIMUM_INTERVAL_MS ??
       defaultFreeMinimumIntervalMs
   );
+  const freeFirstPaidFallbackValue =
+    input.MARKET_RPC_PROXY_FREE_FIRST_PAID_FALLBACK ?? "false";
   const paidFallbackValue =
     input.MARKET_RPC_PROXY_PAID_FALLBACK_ON_FREE_FAILURE ?? "false";
   const foregroundPaidFallbackValue =
@@ -248,6 +252,10 @@ export function readRpcBudgetProxyEnvironment(
   const unifiedSourceQueueValue =
     input.MARKET_RPC_PROXY_UNIFIED_SOURCE_QUEUE ?? "false";
   if (
+    !new Set(["true", "false"]).has(freeFirstPaidFallbackValue) ||
+    (freeFirstPaidFallbackValue === "true" &&
+      (unifiedSourcePaidPrimaryValue === "true" ||
+        unifiedSourcePaidLogsValue === "true")) ||
     !new Set(["true", "false"]).has(paidFallbackValue) ||
     !new Set(["true", "false"]).has(foregroundPaidFallbackValue) ||
     !new Set(["true", "false"]).has(orderPaidFallbackValue) ||
@@ -345,6 +353,7 @@ export function readRpcBudgetProxyEnvironment(
     freeOrderRequestTimeoutMs,
     freeOrderMinimumIntervalMs,
     maximumConcurrentUpstreamRequests,
+    freeFirstPaidFallback: freeFirstPaidFallbackValue === "true",
     paidFallbackOnFreeFailure,
     foregroundPaidFallbackOnFreeFailure,
     orderPaidFallbackOnFreeFailure,
@@ -392,7 +401,7 @@ async function bodyOf(request: IncomingMessage) {
   return Buffer.concat(chunks);
 }
 
-function parseRequests(body: Buffer) {
+function parseRequests(body: Buffer, allowSignedBroadcast = false) {
   const parsed = JSON.parse(body.toString("utf8")) as unknown;
   const requests = Array.isArray(parsed) ? parsed : [parsed];
   if (
@@ -405,7 +414,18 @@ function parseRequests(body: Buffer) {
         Array.isArray(item) ||
         typeof (item as JsonRpcRequest).method !== "string" ||
         !(item as JsonRpcRequest).method ||
-        blockedMethods.test((item as JsonRpcRequest).method as string)
+        (blockedMethods.test((item as JsonRpcRequest).method as string) &&
+          !(
+            allowSignedBroadcast &&
+            (item as JsonRpcRequest).method === "eth_sendRawTransaction" &&
+            Array.isArray((item as JsonRpcRequest).params) &&
+            ((item as JsonRpcRequest).params as unknown[]).length === 1 &&
+            typeof ((item as JsonRpcRequest).params as unknown[])[0] ===
+              "string" &&
+            /^0x(?:[0-9a-f]{2})+$/i.test(
+              ((item as JsonRpcRequest).params as string[])[0]!
+            )
+          ))
     )
   )
     throw new Error("invalid_request");
@@ -827,6 +847,43 @@ function freeFailureDisposition(
   }
 }
 
+// A provider outage, missing response, unsupported method or stale null lookup
+// may benefit from failover. Caller errors and contract reverts do not.
+function terminalRpcResponse(
+  result: DispatchedResponse,
+  calls: Array<JsonRpcRequest & { method: string }>
+) {
+  if (result.status !== 200) return false;
+  try {
+    const parsed = JSON.parse(result.payload.toString("utf8"));
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return (
+      items.length === calls.length &&
+      items.every((item: Record<string, unknown>) => {
+        if (
+          !item ||
+          item.jsonrpc !== "2.0" ||
+          !calls.some((call) => call.id === item.id)
+        )
+          return false;
+        if ("result" in item) return item.result !== null;
+        const error = item.error as
+          | { code?: number; message?: string }
+          | undefined;
+        return (
+          error &&
+          ([3, -32600, -32602].includes(error.code ?? 0) ||
+            /execution reverted|nonce too low|already known/i.test(
+              error.message ?? ""
+            ))
+        );
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
 function updateObservedHead(
   items: Array<Record<string, unknown>>,
   calls: Array<JsonRpcRequest & { method: string }>,
@@ -890,6 +947,19 @@ function increment(target: Record<string, number>, calls: JsonRpcRequest[]) {
 }
 
 export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
+  const freeFirstPaidFallback = options.freeFirstPaidFallback ?? false;
+  if (
+    freeFirstPaidFallback &&
+    (options.unifiedSourcePaidPrimary || options.unifiedSourcePaidLogs)
+  )
+    throw new Error(
+      "Free-first routing cannot be combined with paid-primary routing."
+    );
+  if (
+    freeFirstPaidFallback &&
+    !(options.freeUpstreams?.length || options.freeUpstream)
+  )
+    throw new Error("Free-first routing requires a free provider pool.");
   const dispatch = options.fetch ?? globalThis.fetch;
   const recentBlocks = options.freeRecentBlocks ?? defaultFreeRecentBlocks;
   const freeTimeoutMs =
@@ -1432,7 +1502,13 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
           scope: gate.profile.scope,
           workload,
           limits: gate.profile.limits,
+          // Legacy clients use `paid` to check direct replay admission.
+          // Report steady-state fallback separately without breaking their
+          // profile handshake or changing the indexed source identity.
           paid: "explicit_bounded_permit_only",
+          paidFallback: freeFirstPaidFallback
+            ? "daily_workload_budget"
+            : "explicit_bounded_permit_only",
           ...status
         });
         return;
@@ -1450,6 +1526,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
           salePaidFallbackOnFreeFailure,
           freeRequestTimeoutMs: freeTimeoutMs,
           freeOrderRequestTimeoutMs: freeOrderTimeoutMs,
+          freeFirstPaidFallback,
           freeFailureCooldownMs,
           freeRateLimitCooldownMs,
           freeSourceMinimumIntervalMs,
@@ -1556,7 +1633,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       }
       if (
         request.method !== "POST" ||
-        !["/", unifiedRpcPath].includes(request.url ?? "") ||
+        !["/", "/foreground", unifiedRpcPath].includes(request.url ?? "") ||
         !/^application\/json(?:\s*;|$)/i.test(
           String(request.headers["content-type"] ?? "")
         )
@@ -1564,7 +1641,18 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
         response(output, 404, { error: "not_found" });
         return;
       }
-      const rawWorkload = request.headers[rpcBudgetWorkloadHeader];
+      const rawWorkload =
+        request.url === "/foreground"
+          ? "foreground"
+          : request.headers[rpcBudgetWorkloadHeader];
+      if (
+        request.url === "/foreground" &&
+        request.headers[rpcBudgetWorkloadHeader] !== undefined &&
+        request.headers[rpcBudgetWorkloadHeader] !== "foreground"
+      ) {
+        response(output, 400, { error: "invalid_rpc_workload" });
+        return;
+      }
       let workload: "source" | DelegatedRpcComputeWorkload = "source";
       let budget = options.budget;
       const profileHeader = request.headers[unifiedRpcProfileHeader];
@@ -1611,13 +1699,17 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       }
       requestWorkload = workload;
       const configuredPaidFallbackAllowed =
+        freeFirstPaidFallback ||
         paidFallbackOnFreeFailure ||
         (workload === "foreground" && foregroundPaidFallbackOnFreeFailure) ||
         (workload === "order_projection" && orderPaidFallbackOnFreeFailure) ||
         (workload === "source" && sourcePaidFallbackOnFreeFailure) ||
         (workload === "sale" && salePaidFallbackOnFreeFailure);
       const body = await bodyOf(request);
-      const calls = parseRequests(body);
+      const calls = parseRequests(
+        body,
+        freeFirstPaidFallback && !unifiedWorkload
+      );
       if (unifiedWorkload) {
         try {
           validateUnifiedRpcCalls(
@@ -1747,7 +1839,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
         boundedUnifiedSource &&
         calls.every((call) => call.method === "eth_getBlockByNumber");
       const paidFallbackAllowed =
-        !unifiedSourceSelective &&
+        (freeFirstPaidFallback || !unifiedSourceSelective) &&
         (configuredPaidFallbackAllowed || useUnifiedFreeBlocks);
       if (
         unifiedSourceSelective &&
@@ -1786,6 +1878,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
         freePool.length &&
         calls.every(
           (call) =>
+            freeFirstPaidFallback ||
             isFreeRpcCall(call, observedHead, recentBlocks) ||
             // Unified calls have already passed the reviewed source/address,
             // deployment and range limits above. Permit those bounded source
@@ -1951,7 +2044,14 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 }
                 rejectedFreeResponse ??= free;
                 selected.state.failures++;
-                const disposition = freeFailureDisposition(free);
+                let disposition = freeFailureDisposition(free);
+                if (freeFirstPaidFallback && terminalRpcResponse(free, calls)) {
+                  // Reverts and invalid caller arguments are not outages.
+                  result = free;
+                  break;
+                }
+                if (freeFirstPaidFallback && disposition === "request")
+                  disposition = "transient";
                 if (disposition === "transient")
                   selected.state.consecutiveFailures++;
                 else selected.state.consecutiveFailures = 0;
@@ -2029,7 +2129,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
           // the foreground allowance. reserve() below still enforces every CU.
           if (
             !(error instanceof RpcProxyBusyError) ||
-            workload !== "foreground" ||
+            (!freeFirstPaidFallback && workload !== "foreground") ||
             !paidFallbackAllowed
           )
             throw error;
@@ -2048,8 +2148,15 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       }
       if (!result) {
         const reservePaidDispatch = async () => {
-          if (unifiedWorkload) {
-            const permit = request.headers[unifiedRpcPermitHeader];
+          const permit = request.headers[unifiedRpcPermitHeader];
+          // Steady-state fallback is authorized by the explicit routing policy
+          // and the existing daily/workload budgets. An explicitly supplied
+          // replay permit remains binding (including its expiry and range).
+          // Paid-primary/replay modes retain the mandatory permit gate.
+          if (
+            unifiedWorkload &&
+            (!freeFirstPaidFallback || permit !== undefined)
+          ) {
             try {
               await options.unifiedPolicy!.reservePaid(
                 typeof permit === "string" ? permit : undefined,
@@ -2069,7 +2176,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
           result = await boundedDispatch(
             options.upstream,
             body,
-            30000,
+            freeFirstPaidFallback ? 5000 : 30000,
             workload,
             sourceRequest
               ? {
@@ -2133,6 +2240,7 @@ async function main() {
   const unified = readUnifiedRpcPolicyEnvironment();
   const proxy = createRpcBudgetProxy({
     upstream: environment.upstream,
+    freeFirstPaidFallback: environment.freeFirstPaidFallback,
     freeUpstream: environment.freeUpstream,
     freeLogUpstream: environment.freeLogUpstream,
     freeUpstreams: environment.freeUpstreams,

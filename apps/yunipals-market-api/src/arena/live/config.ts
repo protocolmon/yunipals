@@ -84,7 +84,8 @@ export function arenaConfig(env: NodeJS.ProcessEnv = process.env) {
   if (mediaKind !== "video" && mediaKind !== "anime")
     throw new Error("Invalid ARENA_MEDIA_KIND.");
   const eligibilityRegistry = env.ARENA_ELIGIBILITY_REGISTRY?.toLowerCase() as
-    Address | undefined;
+    | Address
+    | undefined;
   if (
     mediaKind === "anime" &&
     (!eligibilityRegistry ||
@@ -140,10 +141,14 @@ export function arenaSigner(path: string) {
   return privateKeyToAccount(key as Hex);
 }
 export function arenaRpcClients(): ReadonlyMap<number, PublicClient> {
-  // All reads pass through the production CU coordinator. Its policy intentionally
-  // blocks broadcasts, so only signed Base transactions use this explicit endpoint.
+  // Reads use the CU coordinator. Signed Base broadcasts are explicitly enabled
+  // separately, using the same gateway policy or the legacy submission endpoint.
   const broadcastUrl = process.env.ARENA_BROADCAST_RPC_URL;
-  if (broadcastUrl && broadcastUrl !== "https://mainnet.base.org")
+  if (
+    broadcastUrl &&
+    broadcastUrl !== "https://mainnet.base.org" &&
+    broadcastUrl !== rpcBudgetProxyUrl("base", "production")
+  )
     throw new Error("Unsupported Arena broadcast endpoint.");
   return new Map(
     [

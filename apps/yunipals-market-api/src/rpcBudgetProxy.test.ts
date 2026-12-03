@@ -262,6 +262,7 @@ test("production configuration binds loopback and requires an HTTPS upstream", (
       freeOrderRequestTimeoutMs: 3000,
       freeOrderMinimumIntervalMs: 1000,
       maximumConcurrentUpstreamRequests: 8,
+      freeFirstPaidFallback: false,
       paidFallbackOnFreeFailure: false,
       foregroundPaidFallbackOnFreeFailure: false,
       orderPaidFallbackOnFreeFailure: false,
@@ -310,6 +311,7 @@ test("production configuration binds loopback and requires an HTTPS upstream", (
       freeOrderRequestTimeoutMs: 3000,
       freeOrderMinimumIntervalMs: 500,
       maximumConcurrentUpstreamRequests: 8,
+      freeFirstPaidFallback: false,
       paidFallbackOnFreeFailure: false,
       foregroundPaidFallbackOnFreeFailure: false,
       orderPaidFallbackOnFreeFailure: false,
@@ -2546,6 +2548,8 @@ test("the executable main check follows an immutable-release symlink", async () 
 async function historicalUnifiedProxyFixture(
   options: {
     freeFails?: boolean;
+    freeResponse?: { status: number; body: string };
+    freeFirstPaidFallback?: boolean;
     paidFallback?: boolean;
     evidencePaidFallback?: boolean;
     profileReady?: boolean;
@@ -2624,7 +2628,10 @@ async function historicalUnifiedProxyFixture(
   const free = await listen(
     createServer(async (request, output) => {
       counts.freeDispatches++;
-      if (options.freeFails) {
+      if (options.freeResponse) {
+        output.writeHead(options.freeResponse.status);
+        output.end(options.freeResponse.body);
+      } else if (options.freeFails) {
         output.writeHead(503);
         output.end("unavailable");
       } else await reply(request, output, "free");
@@ -2689,6 +2696,8 @@ async function historicalUnifiedProxyFixture(
       unifiedSourcePaidPrimary: options.paidPrimary,
       unifiedSourcePaidLogs: options.paidLogs,
       unifiedSourceQueue: options.freeSourceQueue,
+      freeFirstPaidFallback: options.freeFirstPaidFallback,
+      freeFailureCooldownMs: 20,
       sourcePaidFallbackOnFreeFailure: options.paidFallback ?? false,
       orderPaidFallbackOnFreeFailure: options.evidencePaidFallback ?? false,
       budget,
@@ -3500,3 +3509,130 @@ test("queued free source cancellation never dispatches or grants paid access", a
   assert.equal(fixture.counts.paidDispatches, 0);
   assert.deepEqual(fixture.counts.chargedMethods, []);
 });
+
+test("steady-state unified fallback uses daily budgets and returns to recovered free providers", async () => {
+  const options = { freeFirstPaidFallback: true, freeFails: false };
+  const fixture = await historicalUnifiedProxyFixture(options);
+  assert.equal((await fixture.request()).status, 200);
+  assert.equal(fixture.counts.paidDispatches, 0);
+  options.freeFails = true;
+  for (let i = 0; i < 3; i++)
+    assert.equal((await fixture.request()).status, 200);
+  assert.equal(fixture.counts.paidDispatches, 3);
+  assert.equal(fixture.counts.permitAttempts, 0);
+  assert.deepEqual(fixture.counts.chargedMethods, [
+    "eth_getLogs",
+    "eth_getLogs",
+    "eth_getLogs"
+  ]);
+  options.freeFails = false;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal((await fixture.request()).status, 200);
+  assert.equal(fixture.counts.paidDispatches, 3);
+});
+
+test("steady-state fallback cannot evade budgets, explicit permits or profile checks", async () => {
+  const budget = await historicalUnifiedProxyFixture({
+    freeFirstPaidFallback: true,
+    freeFails: true,
+    budgetDenied: true
+  });
+  assert.equal((await budget.request()).status, 429);
+  assert.equal(budget.counts.paidDispatches, 0);
+  const permit = await historicalUnifiedProxyFixture({
+    freeFirstPaidFallback: true,
+    freeFails: true
+  });
+  assert.equal(
+    (await permit.request(undefined, { [unifiedRpcPermitHeader]: "expired" }))
+      .status,
+    403
+  );
+  assert.equal(permit.counts.paidDispatches, 0);
+  const profile = await historicalUnifiedProxyFixture({
+    freeFirstPaidFallback: true,
+    profileReady: false
+  });
+  assert.equal((await profile.request()).status, 502);
+  assert.equal(profile.counts.freeDispatches, 0);
+  assert.equal(profile.counts.paidDispatches, 0);
+});
+
+test("steady-state legacy calls try free first, including gas estimation and signed broadcasts", async () => {
+  const fixture = await historicalUnifiedProxyFixture({
+    freeFirstPaidFallback: true
+  });
+  for (const [method, params] of [
+    ["eth_estimateGas", [{ to: fixture.address }]],
+    ["eth_sendRawTransaction", ["0x0102"]]
+  ] as const) {
+    assert.equal(
+      (
+        await fixture.request(
+          { jsonrpc: "2.0", id: 1, method, params },
+          {},
+          "/foreground"
+        )
+      ).status,
+      200
+    );
+  }
+  assert.equal(fixture.counts.freeDispatches, 2);
+  assert.equal(fixture.counts.paidDispatches, 0);
+  for (const method of ["eth_sendTransaction", "personal_sign", "eth_sign"]) {
+    assert.equal(
+      (
+        await fixture.request(
+          { jsonrpc: "2.0", id: 1, method, params: [] },
+          {},
+          "/"
+        )
+      ).status,
+      502
+    );
+  }
+});
+
+for (const [label, status, body, paidCalls] of [
+  ["rate limit", 429, "limited", 1],
+  ["malformed response", 200, "not json", 1],
+  [
+    "unsupported method",
+    200,
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "Unsupported method" }
+    }),
+    1
+  ],
+  [
+    "contract revert",
+    200,
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: 3, message: "execution reverted" }
+    }),
+    0
+  ],
+  [
+    "invalid arguments",
+    200,
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32602, message: "invalid params" }
+    }),
+    0
+  ]
+] as const) {
+  test(`steady-state fallback classifies ${label}`, async () => {
+    const fixture = await historicalUnifiedProxyFixture({
+      freeFirstPaidFallback: true,
+      freeResponse: { status, body }
+    });
+    assert.equal((await fixture.request()).status, 200);
+    assert.equal(fixture.counts.paidDispatches, paidCalls);
+  });
+}
