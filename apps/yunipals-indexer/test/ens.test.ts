@@ -46,6 +46,13 @@ describe("ENS owner resolution", () => {
 });
 
 describe("leaderboard ENS targets", () => {
+  it("refreshes Ethereum fallback names for Base-only leaderboard candidates", () => {
+    expect(ensTargets([{ owner: baseAddress, scopes: ["base"] }])).toEqual([
+      { address: baseAddress, chain: "ethereum" },
+      { address: baseAddress, chain: "base" }
+    ]);
+  });
+
   it("deduplicates wallets and resolves combined-scope candidates on all chains", () => {
     const targets = ensTargets([
       { owner: ethereumAddress, scopes: ["all", "ethereum"] },
