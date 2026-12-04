@@ -35,6 +35,7 @@ export async function verifyPortalBrowser(context) {
     adminWallet,
     call,
     cards,
+    packs,
     usdc,
     grading,
     bob
@@ -161,38 +162,55 @@ export async function verifyPortalBrowser(context) {
       return route.fallback();
     return route.abort();
   });
-  // The ownership catalog is a fixture; eligibility and pending spells are read
-  // from the real local contracts by the picker.
-  await page.route("**/v1/owners/*/booster-monsters?*", async (route) => {
+  // Card browsing uses the indexed API fixture. Quotes, eligibility at
+  // submission, payments and completion still exercise the real local contracts.
+  // SQL projection coverage lives in portal-card-counts.test.ts.
+  let indexedCardRequests = 0;
+  await page.route("**/v1/boosters/portal-cards?*", async (route) => {
+    indexedCardRequests++;
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(
+      params.get("owner")?.toLowerCase(),
+      alice.address.toLowerCase()
+    );
+    assert.equal(params.get("grading")?.toLowerCase(), grading.toLowerCase());
+    assert.equal(
+      params.get("collection")?.toLowerCase(),
+      collection.toLowerCase()
+    );
     const indexedBlock = await publicClient.getBlockNumber();
+    const includesCard =
+      BigInt(params.get("after") ?? "0") < 1n &&
+      (!params.has("tokenId") || params.get("tokenId") === "1");
     return route.fulfill({
       json: {
-        enabled: true,
+        owner: alice.address,
+        grading,
+        collection,
+        cards,
+        registry: packs,
         chainId: 8453,
-        collection: cards,
         indexedBlock: indexedBlock.toString(),
+        referencePackId: "1",
         nextCursor: null,
-        items: [
-          {
-            id: `8453:${cards.toLowerCase()}:1`,
-            collection: cards,
-            tokenId: "1",
-            owner: alice.address,
-            mintedTo: alice.address,
-            burned: false,
-            monsterType: "1",
-            color: "1",
-            horn: "1",
-            glitter: "0",
-            variantId: "0",
-            mintBlock: "1",
-            isOriginal: false,
-            originalKey: "fixture-original",
-            requestKey: "fixture-request",
-            typeKey: "fixture-type",
-            metadataUri: "https://portal.test/original-card.json"
-          }
-        ]
+        items: includesCard
+          ? [
+              {
+                tokenId: "1",
+                level: 0,
+                sources: [
+                  {
+                    tokenId: "1",
+                    packId: "1",
+                    known: true,
+                    matchingPortals: (params.get("portalIds") ?? "")
+                      .split(",")
+                      .filter(Boolean)
+                  }
+                ]
+              }
+            ]
+          : []
       }
     });
   });
@@ -230,7 +248,7 @@ export async function verifyPortalBrowser(context) {
     .click();
   await page
     .getByRole("dialog", { name: "Choose your card" })
-    .getByRole("button", { name: "Choose Yuniair #1", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #1", exact: true })
     .click();
   await page
     .getByLabel("Your spell", { exact: true })
@@ -705,6 +723,7 @@ export async function verifyPortalBrowser(context) {
     path: "/tmp/yunipals-portal-claim-mobile.png",
     fullPage: true
   });
+  assert(indexedCardRequests > 0, "card selection must use the indexed API");
   assert.deepEqual(errors, []);
   // Confirm the actual token transfers, independent of the quote and request fields.
   const { parseAbi } = await import("viem");
