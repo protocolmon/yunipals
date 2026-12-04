@@ -450,15 +450,24 @@ try {
       await db.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
     }
   }
+  let diagnosticRpcCalls = 0;
   const diagnosticRuntime = {
     ledger: reader,
     chain: {
       deployment: chain.deployment,
-      active: async () => ({ round: { id: 0n }, asOfBlock: 22n }),
+      active: async () => {
+        diagnosticRpcCalls++;
+        return { round: { id: 0n }, asOfBlock: 22n };
+      },
       client: {
-        getBlock: async () => ({ number: 22n, timestamp: 1022n, hash }),
-        readContract: async ({ functionName }) =>
-          functionName === "competition" ? zeroAddress : 0n
+        getBlock: async () => {
+          diagnosticRpcCalls++;
+          return { number: 22n, timestamp: 1022n, hash };
+        },
+        readContract: async ({ functionName }) => {
+          diagnosticRpcCalls++;
+          return functionName === "competition" ? zeroAddress : 0n;
+        }
       }
     },
     store: {
@@ -472,9 +481,20 @@ try {
     runtime: async () => diagnosticRuntime
   });
   const assertDiagnostics = async () => {
+    diagnosticRpcCalls = 0;
     const status = await diagnosticApp.request("/v1/portals");
-    assert.equal(status.status, 200);
-    assert.equal((await status.json()).sourceError, "source_unavailable");
+    // Display requests fail closed when the indexed source is unavailable.
+    // They must not rebuild status through RPC, even during source recovery.
+    assert.equal(status.status, 503);
+    assert.equal(
+      (await status.json()).error,
+      "Portals are temporarily unavailable. Please try again."
+    );
+    assert.equal(diagnosticRpcCalls, 0);
+    const head = await diagnosticApp.request("/v1/portals", { method: "HEAD" });
+    assert.equal(head.status, 503);
+    assert.equal(await head.text(), "");
+    assert.equal(diagnosticRpcCalls, 0);
     const health = await diagnosticApp.request("/v1/portals/health");
     assert.equal(health.status, 503);
     const body = await health.json();
