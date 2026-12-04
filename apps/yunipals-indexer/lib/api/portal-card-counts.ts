@@ -1,3 +1,4 @@
+import { readPortalCards } from "./portal-cards.js";
 import type { Hono } from "hono";
 import type { Pool, PoolClient } from "pg";
 import { isAddress, zeroAddress } from "viem";
@@ -137,140 +138,176 @@ export function registerPortalCardCountRoutes(
   }
 ) {
   const schema = sqlIdentifier(dependencies.schemaName);
-  app.get("/v1/boosters/portal-card-counts", async (c) => {
-    c.header("Cache-Control", "no-store");
-    const owner = c.req.query("owner")?.toLowerCase() ?? "";
-    const grading = c.req.query("grading")?.toLowerCase() ?? "";
-    const collection = c.req.query("collection")?.toLowerCase() ?? "";
-    const portalIds = (c.req.query("portalIds") ?? "").split(",");
-    if (
-      [owner, grading, collection].some(
-        (value) => !isAddress(value) || value === zeroAddress
-      ) ||
-      portalIds.length > 11 ||
-      new Set(portalIds).size !== portalIds.length ||
-      !portalIds.every(validId)
-    )
-      return c.json({ error: "invalid_portal_card_count_request" }, 400);
-    try {
-      const deployment = boosterDeployment();
-      if (!deployment) throw new Error("Boosters are not configured.");
-      const client = await dependencies.pool.connect();
+  app.on(
+    "GET",
+    ["/v1/boosters/portal-card-counts", "/v1/boosters/portal-cards"],
+    async (c) => {
+      const picker = c.req.path.endsWith("/portal-cards");
+      const after = c.req.query("after") ?? "0";
+      const tokenId = c.req.query("tokenId") ?? null;
+      c.header("Cache-Control", "no-store");
+      const owner = c.req.query("owner")?.toLowerCase() ?? "";
+      const grading = c.req.query("grading")?.toLowerCase() ?? "";
+      const collection = c.req.query("collection")?.toLowerCase() ?? "";
+      const rawIds = c.req.query("portalIds") ?? "";
+      const portalIds = picker && !rawIds ? [] : rawIds.split(",");
+      if (
+        [owner, grading, collection].some(
+          (value) => !isAddress(value) || value === zeroAddress
+        ) ||
+        portalIds.length > 11 ||
+        new Set(portalIds).size !== portalIds.length ||
+        !portalIds.every(validId) ||
+        (picker &&
+          ((after !== "0" && !validId(after)) ||
+            (tokenId !== null && !validId(tokenId))))
+      )
+        return c.json({ error: "invalid_portal_card_count_request" }, 400);
       try {
-        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-        await client.query("SET LOCAL statement_timeout='3000ms'");
-        const snapshot = await (dependencies.readSnapshot
-          ? dependencies.readSnapshot(client, deployment)
-          : boosterReadiness(
-              client,
-              dependencies.schemaName,
-              deployment.engine
-            ));
-        if (!snapshot.ready) throw new Error("Indexer is catching up.");
-        // Require the upgraded source manifest, and reject a partially processed
-        // block instead of mixing completed ownership with future portal state.
-        const sources = await client.query<{
-          id: string;
-          address: string;
-          events: string[];
-          block: string | null;
-        }>(
-          `SELECT s.id,s.definition::jsonb->>'address' AS address,
+        const deployment = boosterDeployment();
+        if (!deployment) throw new Error("Boosters are not configured.");
+        const client = await dependencies.pool.connect();
+        try {
+          await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+          await client.query("SET LOCAL statement_timeout='3000ms'");
+          const snapshot = await (dependencies.readSnapshot
+            ? dependencies.readSnapshot(client, deployment)
+            : boosterReadiness(
+                client,
+                dependencies.schemaName,
+                deployment.engine
+              ));
+          if (!snapshot.ready) throw new Error("Indexer is catching up.");
+          // Require the upgraded source manifest, and reject a partially processed
+          // block instead of mixing completed ownership with future portal state.
+          const sources = await client.query<{
+            id: string;
+            address: string;
+            events: string[];
+            block: string | null;
+          }>(
+            `SELECT s.id,s.definition::jsonb->>'address' AS address,
              s.definition::jsonb->'events' AS events,e.block_number::text AS block
            FROM ${schema}.indexer_source s
            LEFT JOIN LATERAL (SELECT block_number FROM ${schema}.canonical_event e
              WHERE e.source_id=s.id ORDER BY block_number DESC,transaction_index DESC,log_index DESC LIMIT 1) e ON true
            WHERE s.id=ANY($1::text[]) AND (s.definition::jsonb->>'enabled')::boolean`,
-          [
+            [
+              [
+                "boosters:boostermonsters",
+                "boosters:boosterregistry",
+                "boosters:boosterengine",
+                "portals:8453:collection",
+                "portals:8453:grading",
+                "evolution:8453:cards",
+                "evolution:8453:adventures",
+                "evolution:8453:evolution"
+              ]
+            ]
+          );
+          const expected = new Map([
             [
               "boosters:boostermonsters",
+              [deployment.monsters, "CardFactsRecorded"]
+            ],
+            [
               "boosters:boosterregistry",
-              "boosters:boosterengine",
-              "portals:8453:collection",
-              "portals:8453:grading",
-              "evolution:8453:cards",
-              "evolution:8453:adventures",
-              "evolution:8453:evolution"
-            ]
-          ]
-        );
-        const expected = new Map([
-          [
-            "boosters:boostermonsters",
-            [deployment.monsters, "CardFactsRecorded"]
-          ],
-          ["boosters:boosterregistry", [deployment.registry, "TypeActivated"]],
-          ["boosters:boosterengine", [deployment.engine, "RequestCompleted"]],
-          ["portals:8453:collection", [collection, "PortalMinted"]],
-          ["portals:8453:grading", [grading, "Initialized"]]
-        ]);
-        const evolution = sources.rows.find(
-          (s) => s.id === "evolution:8453:evolution"
-        )?.address;
-        if (sources.rows.some((s) => s.id.startsWith("evolution:"))) {
-          if (!evolution || !isAddress(evolution))
-            throw new Error("Evolution source unavailable.");
-          const adventures = sources.rows.find(
-            (s) => s.id === "evolution:8453:adventures"
+              [deployment.registry, "TypeActivated"]
+            ],
+            ["boosters:boosterengine", [deployment.engine, "RequestCompleted"]],
+            ["portals:8453:collection", [collection, "PortalMinted"]],
+            ["portals:8453:grading", [grading, "Initialized"]]
+          ]);
+          const evolution = sources.rows.find(
+            (s) => s.id === "evolution:8453:evolution"
           )?.address;
-          if (!adventures || !isAddress(adventures))
-            throw new Error("Adventure source unavailable.");
-          expected.set("evolution:8453:cards", [
-            deployment.monsters,
-            "FusionMinted"
-          ]);
-          expected.set("evolution:8453:adventures", [
-            adventures,
-            "AdventureRequested"
-          ]);
-          expected.set("evolution:8453:evolution", [
-            evolution,
-            "EvolutionRequested"
-          ]);
+          if (sources.rows.some((s) => s.id.startsWith("evolution:"))) {
+            if (!evolution || !isAddress(evolution))
+              throw new Error("Evolution source unavailable.");
+            const adventures = sources.rows.find(
+              (s) => s.id === "evolution:8453:adventures"
+            )?.address;
+            if (!adventures || !isAddress(adventures))
+              throw new Error("Adventure source unavailable.");
+            expected.set("evolution:8453:cards", [
+              deployment.monsters,
+              "FusionMinted"
+            ]);
+            expected.set("evolution:8453:adventures", [
+              adventures,
+              "AdventureRequested"
+            ]);
+            expected.set("evolution:8453:evolution", [
+              evolution,
+              "EvolutionRequested"
+            ]);
+          }
+          if (
+            sources.rows.length !== expected.size ||
+            sources.rows.some((source) => {
+              const binding = expected.get(source.id);
+              return (
+                !binding ||
+                source.address !== binding[0] ||
+                !source.events.includes(binding[1]) ||
+                (source.block !== null &&
+                  BigInt(source.block) > BigInt(snapshot.indexedBlock))
+              );
+            })
+          )
+            throw new Error("Eligibility source is unavailable.");
+          const page = picker
+            ? await readPortalCards(
+                client,
+                dependencies.schemaName,
+                deployment,
+                { owner, grading, collection, portalIds, after, tokenId },
+                evolution
+              )
+            : null;
+          const items = page
+            ? page.items
+            : await readPortalCardCounts(
+                client,
+                dependencies.schemaName,
+                deployment,
+                { owner, grading, collection, portalIds },
+                evolution
+              );
+          await client.query("COMMIT");
+          return c.json({
+            owner,
+            grading,
+            collection,
+            cards: deployment.monsters,
+            chainId: 8453,
+            indexedBlock: snapshot.indexedBlock,
+            items,
+            ...(page
+              ? {
+                  registry: deployment.registry,
+                  referencePackId: page.referencePackId,
+                  nextCursor: page.nextCursor
+                }
+              : {})
+          });
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally {
+          client.release();
         }
-        if (
-          sources.rows.length !== expected.size ||
-          sources.rows.some((source) => {
-            const binding = expected.get(source.id);
-            return (
-              !binding ||
-              source.address !== binding[0] ||
-              !source.events.includes(binding[1]) ||
-              (source.block !== null &&
-                BigInt(source.block) > BigInt(snapshot.indexedBlock))
-            );
-          })
-        )
-          throw new Error("Eligibility source is unavailable.");
-        const items = await readPortalCardCounts(
-          client,
-          dependencies.schemaName,
-          deployment,
-          { owner, grading, collection, portalIds },
-          evolution
+      } catch {
+        c.header("Retry-After", "15");
+        return c.json(
+          {
+            error: picker
+              ? "Card selection is temporarily unavailable."
+              : "Portal card counts are temporarily unavailable."
+          },
+          503
         );
-        await client.query("COMMIT");
-        return c.json({
-          owner,
-          grading,
-          collection,
-          cards: deployment.monsters,
-          chainId: 8453,
-          indexedBlock: snapshot.indexedBlock,
-          items
-        });
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
       }
-    } catch {
-      c.header("Retry-After", "15");
-      return c.json(
-        { error: "Portal card counts are temporarily unavailable." },
-        503
-      );
     }
-  });
+  );
 }

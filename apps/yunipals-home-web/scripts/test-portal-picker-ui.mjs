@@ -431,26 +431,52 @@ try {
         })
       });
     }
-    if (url.pathname.endsWith("/booster-monsters")) {
-      requests.push(url.searchParams.get("after"));
+    if (url.pathname === "/fixture/v1/boosters/portal-cards") {
+      if (mode === "error")
+        return route.fulfill({ status: 503, json: { error: "Unavailable" } });
+      const tokenId = url.searchParams.get("tokenId");
       const after = url.searchParams.get("after");
-      const ids =
-        after === null
+      if (!tokenId) requests.push(after === "0" ? null : after);
+      const ids = tokenId
+        ? [tokenId]
+        : after === "0"
           ? ["1", "2"]
           : after === "2"
-            ? ["3", "4", "5"]
-            : ["6", "7"];
+            ? ["4"]
+            : ["6"];
+      const portalIds = (url.searchParams.get("portalIds") ?? "")
+        .split(",")
+        .filter(Boolean);
       return route.fulfill({
         json: {
-          enabled: true,
+          owner: url.searchParams.get("owner"),
+          grading,
+          collection: other,
+          cards,
+          registry: other,
           chainId: 8453,
-          collection: cards,
           indexedBlock: "100",
+          referencePackId: "1",
           items: ids.map((id) => ({
-            ...monster(id),
-            metadataUri: new URL("/fixture/card.json", url).href
+            tokenId: id,
+            level: 0,
+            sources: [
+              {
+                tokenId: id,
+                packId: "1",
+                known: true,
+                matchingPortals:
+                  mode !== "empty" && Number(id) >= 3 ? portalIds : []
+              }
+            ]
           })),
-          nextCursor: after === null ? "2" : after === "2" ? "5" : null
+          nextCursor: tokenId
+            ? null
+            : after === "0"
+              ? "2"
+              : after === "2"
+                ? "4"
+                : null
         }
       });
     }
@@ -736,28 +762,28 @@ try {
   const dialog = page.getByRole("dialog", { name: "Choose your card" });
   await dialog.waitFor();
   await dialog
-    .getByRole("button", { name: "Choose Yuniair #4", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #4", exact: true })
     .waitFor();
   assert.deepEqual([...new Set(requests)], [null, "2"]);
   for (const id of ["1", "2", "3", "5"])
     assert.equal(
       await dialog
-        .getByRole("button", { name: `Choose Yuniair #${id}`, exact: true })
+        .getByRole("button", { name: `Choose Yunipal #${id}`, exact: true })
         .count(),
       0
     );
   await dialog.getByRole("button", { name: "Check more cards" }).click();
   await dialog
-    .getByRole("button", { name: "Choose Yuniair #6", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #6", exact: true })
     .waitFor();
   assert.equal(
     await dialog
-      .getByRole("button", { name: "Choose Yuniair #7", exact: true })
+      .getByRole("button", { name: "Choose Yunipal #7", exact: true })
       .count(),
     0
   );
   await dialog
-    .getByRole("button", { name: "Choose Yuniair #4", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #4", exact: true })
     .click();
   await dialog.waitFor({ state: "hidden" });
   await page
@@ -770,6 +796,7 @@ try {
     .getByRole("button", { name: "Review your spell", exact: true })
     .click();
   assert.equal(await page.evaluate(() => window.__prepared.tokenId), "4");
+  assert.equal(cardRpcChecks, 0, "picker and match badges use indexed reads");
   await page.getByRole("button", { name: "Change card", exact: true }).click();
   await dialog.waitFor();
   await page.keyboard.press("Escape");
@@ -831,7 +858,7 @@ try {
     .getByRole("button", { name: "Choose a card", exact: true })
     .click();
   await dialog
-    .getByRole("button", { name: "Choose Yuniair #4", exact: true })
+    .getByRole("button", { name: "Choose Yunipal #4", exact: true })
     .waitFor();
   assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert(
@@ -839,7 +866,7 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth
     )
   );
-  const artwork = dialog.getByRole("img", { name: "Yuniair #4", exact: true });
+  const artwork = dialog.getByRole("img", { name: "Yunipal #4", exact: true });
   await artwork.waitFor();
   await artwork.evaluate((img) => img.decode());
   await page.screenshot({ path: "/tmp/portal-picker-mobile.png" });

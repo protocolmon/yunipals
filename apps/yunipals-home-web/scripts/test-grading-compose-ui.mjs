@@ -246,62 +246,46 @@ try {
     }
     if (url.pathname === "/fixture/v1/portals/gifts/config")
       return route.fulfill({ json: giftConfig });
-    if (url.pathname.startsWith("/fixture/v1/evolution/owners/")) {
+    if (url.pathname === "/fixture/v1/boosters/portal-cards") {
       pages.push(url.searchParams.get("after"));
-      const first = !url.searchParams.has("after");
+      const remaining = [
+        600,
+        ...Array.from({ length: 46 }, (_, i) => i + 602)
+      ].filter((id) => id > Number(url.searchParams.get("after") ?? 0));
+      const selected = url.searchParams.get("tokenId");
+      const ids = selected ? [Number(selected)] : remaining.slice(0, 12);
       return route.fulfill({
         json: {
-          cards: (first
-            ? [508]
-            : Array.from({ length: 48 }, (_, i) => i + 600)
-          ).map((id) => ({
+          owner,
+          grading,
+          collection: status.deployment.collection,
+          cards,
+          registry: other,
+          chainId: 8453,
+          indexedBlock: "100",
+          referencePackId: "1",
+          nextCursor:
+            !selected && remaining.length > 12 ? String(ids.at(-1)) : null,
+          items: ids.map((id) => ({
             tokenId: String(id),
-            owner,
             level: 0,
             sources: [
               {
                 tokenId: String(id),
-                originalTokenId: "1",
-                sequence: 0,
-                isOriginal: false,
-                packTypeId: "1",
-                variantId: 0,
-                monsterType: 1,
-                color: 1,
-                horn: 1,
-                glitter: 0
+                packId: "1",
+                known: true,
+                matchingPortals: (url.searchParams.get("portalIds") ?? "")
+                  .split(",")
+                  .filter((id) => id === "160")
               }
-            ],
-            effectiveSequence: 0,
-            artVersion: "0",
-            historyHash: hash,
-            localDoses: 0,
-            presence: 0,
-            finish: 0,
-            history: {
-              tokenId: String(id),
-              level: 0,
-              presence: 0,
-              finish: 0,
-              doses: [],
-              parents: []
-            },
-            nextAdventureAt: 0,
-            unused: null,
-            pendingAdventure: null,
-            pendingEvolution: null,
-            pendingGrade: null,
-            graded: id === 508,
-            reservedBy: id === 601 ? other : null,
-            transferLocked: false,
-            artwork: { uri: "/images/portals/dragon-before.webp", hash },
-            metadataURI: new URL(`/fixture/card-${id}.json`, url).href
-          })),
-          nextAfter: first ? "508" : null
+            ]
+          }))
         }
       });
     }
-    if (/\/fixture\/card-\d+\.json$/.test(url.pathname)) {
+    if (
+      /\/fixture\/(card-\d+|v1\/portals\/cards\/\d+)\.json$/.test(url.pathname)
+    ) {
       metadata.push(url.pathname);
       return route.fulfill({
         json: {
@@ -330,7 +314,10 @@ try {
   await picker
     .getByRole("button", { name: "Choose Yunipal #600", exact: true })
     .waitFor();
-  assert(pages.includes("508"), "skips a fully graded first page");
+  assert(
+    pages.includes("0"),
+    "loads available cards directly from the indexer"
+  );
   assert.equal(
     await picker
       .getByRole("button", { name: "Choose Yunipal #508", exact: true })
@@ -363,6 +350,18 @@ try {
   await enlarge.click();
   await page.getByRole("button", { name: "Close large card view" }).click();
   assert(await enlarge.evaluate((el) => el === document.activeElement));
+  for (let pageNumber = 0; pageNumber < 3; pageNumber++) {
+    await picker.getByRole("button", { name: "Check more cards" }).click();
+    await picker
+      .getByRole("button", {
+        name: `Choose Yunipal #${[624, 636, 647][pageNumber]}`,
+        exact: true
+      })
+      .waitFor();
+  }
+  await picker.evaluate((el) => {
+    el.scrollTop = 0;
+  });
   const scroll = await picker.evaluate(async (el) => {
     const frames = [];
     let last = performance.now();

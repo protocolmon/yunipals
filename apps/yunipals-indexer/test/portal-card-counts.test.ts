@@ -423,3 +423,152 @@ it("refuses partial or partially processed evolution source coverage", async () 
   ]);
   expect((await request()).status).toBe(503);
 });
+
+const pickerRequest = (params = "") =>
+  app.request(
+    `/v1/boosters/portal-cards?owner=${owner}&grading=${grading}&collection=${collection}${params}`
+  );
+it("lists only available owned cards, with gates from the same indexed snapshot", async () => {
+  await card(1, 260);
+  await card(2, 20);
+  await card(3, 260, { owner: addr(8) });
+  await card(4, 260, { burned: true });
+  await card(5, 260);
+  await card(6, 260);
+  await db.query(
+    "INSERT INTO eligibility.portal_eligibility_pending VALUES($1,'1')",
+    [key(grading, 5)]
+  );
+  await db.query("INSERT INTO eligibility.portal_projection VALUES($1,$2)", [
+    `8453:${collection}:${grading}:request:1`,
+    { token_id: "6", completed_version: "1" }
+  ]);
+  const response = await pickerRequest("&portalIds=1");
+  expect(response.status).toBe(200);
+  const page = await response.json();
+  expect(page.items.map((c: { tokenId: string }) => c.tokenId)).toEqual([
+    "1",
+    "2"
+  ]);
+  expect(page.items[0].sources).toEqual([
+    { tokenId: "1", packId: "1", known: true, matchingPortals: ["1"] }
+  ]);
+  expect(page.items[1].sources[0].matchingPortals).toEqual([]);
+  expect(page.referencePackId).toBe("1");
+  expect(page.nextCursor).toBeNull();
+});
+it("paginates available cards numerically and supports an exact card lookup", async () => {
+  for (let id = 1; id <= 14; id++) await card(id, 260);
+  const page = await (await pickerRequest()).json();
+  expect(page.items.map((c: { tokenId: string }) => c.tokenId)).toEqual(
+    Array.from({ length: 12 }, (_, i) => String(i + 1))
+  );
+  expect(page.nextCursor).toBe("12");
+  const next = await (await pickerRequest("&after=12")).json();
+  expect(next.items.map((c: { tokenId: string }) => c.tokenId)).toEqual([
+    "13",
+    "14"
+  ]);
+  expect(next.nextCursor).toBeNull();
+  const exact = await (await pickerRequest("&tokenId=14")).json();
+  expect(exact.items.map((c: { tokenId: string }) => c.tokenId)).toEqual([
+    "14"
+  ]);
+});
+it("preserves unknown facts and other pack types for explicit compatibility resolution", async () => {
+  await db.query("INSERT INTO eligibility.booster_type VALUES($1,'2',$2,$3)", [
+    key(registry, 2),
+    registry,
+    engine
+  ]);
+  await card(1, 260, { type: "2" });
+  await card(2, null);
+  const page = await (await pickerRequest()).json();
+  expect(page.items[0].sources[0]).toMatchObject({ packId: "2", known: true });
+  expect(page.items[1].sources[0].known).toBe(false);
+});
+it("reads fusion and singularity sources without requiring burned parents to be owned", async () => {
+  await enableEvolution();
+  await card(1, 260, { burned: true });
+  await card(2, 20, { burned: true });
+  await evolutionCard(100, {
+    owner,
+    burned: false,
+    level: 3,
+    parentA: "1",
+    parentB: "2",
+    sources: ["1", "2", "0", "0"],
+    sourceCount: 2
+  });
+  const response = await pickerRequest("&portalIds=1");
+  expect(response.status).toBe(200);
+  const page = await response.json();
+  expect(page.items).toEqual([
+    {
+      tokenId: "100",
+      level: 3,
+      sources: [
+        { tokenId: "1", packId: "1", known: true, matchingPortals: ["1"] },
+        { tokenId: "2", packId: "1", known: true, matchingPortals: [] }
+      ]
+    }
+  ]);
+});
+it("excludes reserved and pending evolution/adventure cards and updates after transfers", async () => {
+  await enableEvolution();
+  for (let id = 1; id <= 4; id++) await card(id, 260);
+  await evolutionCard(1, { reservedBy: addr(8) });
+  await evolutionCard(2, { pendingAdventure: "5" });
+  await evolutionCard(3, { pendingEvolution: "6" });
+  const page = await (await pickerRequest()).json();
+  expect(page.items.map((c: { tokenId: string }) => c.tokenId)).toEqual(["4"]);
+  await db.query(
+    "UPDATE eligibility.booster_monster SET owner=$1 WHERE token_id='4'",
+    [addr(8)]
+  );
+  expect((await (await pickerRequest()).json()).items).toEqual([]);
+});
+it("fails closed for missing projections, unprocessed blocks and invalid cursors", async () => {
+  for (const params of [
+    "&after=-1",
+    "&after=abc",
+    "&tokenId=0",
+    "&portalIds=1,1"
+  ]) {
+    expect((await pickerRequest(params)).status).toBe(400);
+  }
+  expect((await pickerRequest("&portalIds=99")).status).toBe(503);
+  ready = false;
+  expect((await pickerRequest()).status).toBe(503);
+  ready = true;
+  await db.query("UPDATE eligibility.canonical_event SET block_number=101");
+  expect((await pickerRequest()).status).toBe(503);
+  await db.query("UPDATE eligibility.canonical_event SET block_number=100");
+  await db.query("DELETE FROM eligibility.portal_eligibility_config");
+  expect((await pickerRequest()).status).toBe(503);
+});
+it("never combines traits from different fusion sources or matches retired portals", async () => {
+  await enableEvolution();
+  await portal(2, 260, 10, false, true, true);
+  await portal(3, 260, 10, false, false, false, true);
+  await card(1, 260, { burned: true, glitter: 1, horn: 1 });
+  await card(2, 260, { burned: true, glitter: 0, horn: 2 });
+  await evolutionCard(100, {
+    level: 1,
+    sources: ["1", "2", "0", "0"],
+    sourceCount: 2
+  });
+  const page = await (await pickerRequest("&portalIds=1,2,3")).json();
+  expect(
+    page.items[0].sources.map(
+      (s: { matchingPortals: string[] }) => s.matchingPortals
+    )
+  ).toEqual([["1"], ["1"]]);
+  await evolutionCard(100, {
+    owner: addr(8),
+    level: 1,
+    sources: ["1", "2", "0", "0"],
+    sourceCount: 2
+  });
+  expect((await (await pickerRequest()).json()).items).toEqual([]);
+});
