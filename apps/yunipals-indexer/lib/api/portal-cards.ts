@@ -68,7 +68,7 @@ export async function readPortalCards(
       WHERE m.collection=$4 AND m.owner=$1 AND NOT m.burned
       UNION ALL
       SELECT e.token_id,(e.value->>'level')::int AS level,
-        (SELECT jsonb_agg(s.id ORDER BY s.position) FROM jsonb_array_elements_text(e.value->'sources')
+        (SELECT jsonb_agg(s.id ORDER BY s.position) FROM jsonb_array_elements_text((e.value->'sources')::jsonb)
           WITH ORDINALITY s(id,position) WHERE s.position<=(e.value->>'sourceCount')::int) AS sources,e.value
       FROM evolution_cards e WHERE e.value->>'owner'=$1 AND e.value->>'burned'='false'
         AND (e.value->>'level')::int IN (1,2,3)

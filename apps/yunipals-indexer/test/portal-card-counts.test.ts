@@ -60,6 +60,8 @@ const request = (ids = "1", wallet = owner) =>
   app.request(
     `/v1/boosters/portal-card-counts?owner=${wallet}&grading=${grading}&collection=${collection}&portalIds=${ids}`
   );
+// Ponder projection value columns use PostgreSQL json, not jsonb. Keep the
+// fixture types identical so JSONB-only query functions require an explicit cast.
 beforeAll(async () => {
   await db.exec(`CREATE SCHEMA eligibility;
     CREATE TABLE eligibility.booster_monster(id text PRIMARY KEY,token_id text,collection text,type_key text,owner text,
@@ -70,8 +72,8 @@ beforeAll(async () => {
     CREATE TABLE eligibility.portal_eligibility_config(id text PRIMARY KEY,collection text,cards text,pack_type_id text);
     CREATE TABLE eligibility.portal_eligibility_portal(id text PRIMARY KEY,sequence_start int,sequence_length int,
       color_gate int,type_gate int,original_only boolean,glitter_gate boolean,diamond_gate boolean,retired boolean);
-    CREATE TABLE eligibility.portal_projection(id text PRIMARY KEY,value jsonb);
-    CREATE TABLE eligibility.evolution_projection(id text PRIMARY KEY,value jsonb);
+    CREATE TABLE eligibility.portal_projection(id text PRIMARY KEY,value json);
+    CREATE TABLE eligibility.evolution_projection(id text PRIMARY KEY,value json);
     CREATE TABLE eligibility.portal_eligibility_pending(id text PRIMARY KEY,request_id text);
     CREATE TABLE eligibility.indexer_source(id text PRIMARY KEY,definition text);
     CREATE TABLE eligibility.canonical_event(source_id text,block_number bigint,transaction_index int,log_index int);
