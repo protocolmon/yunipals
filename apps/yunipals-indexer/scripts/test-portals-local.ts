@@ -433,6 +433,7 @@ try {
         adminWallet: wallet,
         call,
         cards,
+        packs,
         usdc,
         grading,
         collection,

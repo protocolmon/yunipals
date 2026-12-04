@@ -4,9 +4,9 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useSwitchChain } from "wagmi";
 import { Link, useSearchParams } from "react-router-dom";
 import { Clock, RefreshCw, Sparkles, Wand2 } from "lucide-react";
-import { parseAbi, type Address } from "viem";
+import type { Address } from "viem";
 import type { PortalSelectableCard } from "./PortalCardPicker";
-import { evolutionImage } from "@/lib/evolution";
+import { fetchIndexedPortalCards } from "@/lib/indexedPortalCards";
 import {
   portalColorNames,
   portalTypeNames,
@@ -43,10 +43,6 @@ import {
   portalCountSummary
 } from "@/hooks/usePortalCardCounts";
 import { PortalGradingGuide } from "./PortalGradingGuide";
-
-const matchAbi = parseAbi([
-  "function matches(uint256 portalId, uint256 tokenId) view returns (bool)"
-]);
 
 // Decorative option thumbnail: selecting stays a single listbox action. The
 // selected portal and revealed-portal cards retain their separate enlarge controls.
@@ -127,11 +123,11 @@ export function PortalPage() {
     queryKey: ["portals", "preferred-card", selectionContext, preferredTokenId],
     enabled: Boolean(
       preferredTokenId &&
-        currentStatus &&
-        actions.address &&
-        actions.client &&
-        selection?.context !== selectionContext &&
-        !actions.submitted
+      currentStatus &&
+      actions.address &&
+      actions.client &&
+      selection?.context !== selectionContext &&
+      !actions.submitted
     ),
     queryFn: async () => {
       if (!currentStatus || !portalDeploymentMatches(currentStatus))
@@ -176,22 +172,32 @@ export function PortalPage() {
       tokenId,
       portalChoices.map((item) => [item.id, item.portal.id])
     ],
-    enabled: Boolean(tokenId && actions.client && currentStatus),
-    queryFn: async () => {
-      const results = await actions.client!.multicall({
-        allowFailure: false,
-        contracts: portalChoices.map(
-          (item) =>
-            ({
-              address: currentStatus!.deployment.grading as Address,
-              abi: matchAbi,
-              functionName: "matches",
-              args: [BigInt(item.portal.id), BigInt(tokenId)]
-            }) as const
+    enabled: Boolean(
+      tokenId && actions.address && actions.client && currentStatus
+    ),
+    queryFn: async ({ signal }) => {
+      const pages = await Promise.all(
+        Array.from({ length: Math.ceil(portalChoices.length / 11) }, (_, i) =>
+          fetchIndexedPortalCards(
+            {
+              owner: actions.address!,
+              deployment: currentStatus!.deployment,
+              purpose: "match",
+              tokenId,
+              portalIds: portalChoices
+                .slice(i * 11, (i + 1) * 11)
+                .map((item) => item.portal.id),
+              signal
+            },
+            actions.client!
+          )
         )
-      });
+      );
+      const matching = new Set(
+        pages.flatMap((page) => page.items[0]?.matchingPortals ?? [])
+      );
       return portalChoices
-        .filter((_, i) => results[i] === true)
+        .filter((item) => matching.has(item.portal.id))
         .map((item) => item.id);
     },
     staleTime: 15000,
@@ -544,30 +550,20 @@ export function PortalPage() {
                 {selectedCard && (
                   <div className="mt-3 flex items-center gap-4 rounded-2xl bg-lavender/15 p-3">
                     <div className="w-20 shrink-0">
-                      {selectedCard.evolution ? (
-                        <img
-                          src={evolutionImage(selectedCard.evolution)}
-                          alt={`Selected card #${selectedCard.tokenId}`}
-                          width={640}
-                          height={960}
-                          className="w-full rounded-xl"
-                        />
-                      ) : (
-                        <BoosterArtwork
-                          uri={selectedCard.metadataUri}
-                          card={selectedCard.base}
-                          label={`Selected card #${selectedCard.tokenId}`}
-                          display="thumbnail"
-                        />
-                      )}
+                      <BoosterArtwork
+                        uri={selectedCard.metadataUri}
+                        card={selectedCard.base}
+                        label={`Selected card #${selectedCard.tokenId}`}
+                        display="thumbnail"
+                      />
                     </div>
                     <div>
                       <p className="font-bold">
                         {selectedCard.name} #{selectedCard.tokenId}
                       </p>
                       <p className="mt-1 text-sm text-muted">
-                        {!random && selectedCard.evolution?.portalWitness
-                          ? `Source #${selectedCard.evolution.portalWitness} satisfies this portal’s gates`
+                        {!random && selectedCard.portalWitness
+                          ? `Source #${selectedCard.portalWitness} satisfies this portal’s gates`
                           : random
                             ? "Ready for a random portal"
                             : "Selected for this portal"}

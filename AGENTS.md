@@ -124,6 +124,7 @@ Testing (if/when added)
 PR/Change Hygiene
 - Keep changes scoped and incremental. Follow these rules when touching files.
 - Do not change unrelated code styling beyond Prettier formatting.
+- Before calling a PR ready, verify the full required CI suite on the latest pushed commit. Focused local tests do not replace the portal regression workflow. When changing a shared component or API, update and run its integration/browser consumers too, including the indexer-hosted browser flow (`test:portals:local`); do not skip or weaken checks to make CI pass.
 
 Backend RPC Policy
 - Route backend RPC through the shared budget gateway. Configure `MARKET_RPC_PROXY_FREE_FIRST_PAID_FALLBACK=true`: try the configured free pool first, temporarily use the paid provider on infrastructure failure, and probe free providers after cooldown so traffic returns automatically. Apply this policy to API reads, background workers and indexing; do not create feature-specific paid-first or free-only clients.

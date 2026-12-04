@@ -1,6 +1,3 @@
-import { evolutionKind } from "@protopals/yunipals-market-core/serums";
-import { environment } from "@/environment";
-import { fetchAdventureCards, type AdventureCard } from "@/lib/evolution";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Expand, X } from "lucide-react";
@@ -9,8 +6,8 @@ import type { BoosterMonster } from "@protopals/yunipals-market-core/boosters";
 
 import { DialogSurface, dialogButtonVariants } from "@/components/ui/dialog";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
-import { fetchPackGridPage, packGridTraits } from "@/lib/boosterCollectionGrid";
-import { eligiblePortalCards } from "@/lib/portalCardPicker";
+import { packGridTraits } from "@/lib/boosterCollectionGrid";
+import { fetchIndexedPortalCards } from "@/lib/indexedPortalCards";
 import {
   portalDeploymentMatches,
   portalCardImage,
@@ -27,7 +24,7 @@ export type PortalSelectableCard = {
   metadataUri: string;
   name: string;
   base?: BoosterMonster;
-  evolution?: AdventureCard;
+  portalWitness?: string;
 };
 export function PortalCardPicker({
   status,
@@ -66,66 +63,25 @@ export function PortalCardPicker({
       owner.toLowerCase(),
       purpose === "match" ? status.round.id : undefined,
       purpose === "match" ? portal?.id : undefined,
-      purpose
+      purpose,
+      onlyTokenId
     ],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       if ((purpose === "match" && !portal) || !portalDeploymentMatches(status))
         throw new Error("The portal configuration changed. Please refresh.");
-      if (environment.evolutionEnabled) {
-        const page = await fetchAdventureCards(
-          owner,
-          pageParam,
-          undefined,
-          signal,
-          purpose === "match" ? portal?.id : undefined
-        );
-        return {
-          items: page.cards
-            .filter((card) => !card.reservedBy && !card.graded)
-            .map(
-              (card) =>
-                ({
-                  tokenId: card.tokenId,
-                  metadataUri: card.metadataURI,
-                  name: evolutionKind(card.level),
-                  evolution: card
-                }) as PortalSelectableCard
-            ),
-          nextCursor: page.nextAfter
-        };
-      }
-      const page = await fetchPackGridPage(
-        status.deployment.cards,
-        owner,
-        pageParam,
-        signal
-      );
-      signal.throwIfAborted();
-      const items = await eligiblePortalCards(
-        client,
+      return fetchIndexedPortalCards(
         {
-          cards: status.deployment.cards as Address,
-          grading: status.deployment.grading as Address,
-          portalId: portal?.id ?? "0",
+          owner,
+          deployment: status.deployment,
           purpose,
-          owner
+          portalIds: purpose === "match" ? [portal!.id] : [],
+          after: pageParam,
+          tokenId: onlyTokenId,
+          signal
         },
-        page.items
+        client
       );
-      signal.throwIfAborted();
-      return {
-        items: items.map(
-          (card) =>
-            ({
-              tokenId: card.tokenId,
-              metadataUri: card.metadataUri,
-              name: packGridTraits(card).Type,
-              base: card
-            }) as PortalSelectableCard
-        ),
-        nextCursor: page.nextCursor
-      };
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     staleTime: 0,
@@ -361,7 +317,7 @@ const PickerCard = memo(function PickerCard({
           {traits
             ? `${traits.Color} · ${traits.Horn}${traits.Glitter === "Yes" ? " · Glitter" : ""}`
             : purpose === "match"
-              ? `Matching source #${card.evolution?.portalWitness}`
+              ? `Matching source #${card.portalWitness}`
               : "Yunipals TCG card"}
         </p>
       </button>
