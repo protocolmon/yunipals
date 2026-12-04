@@ -88,6 +88,11 @@ jobs:
           node "$RUNNER_TEMP/storefront-tools/node_modules/playwright-core/cli.js" install --with-deps chromium
       - name: Storefront visibility and existing claim controls
         run: pnpm --filter @protopals/yunipals-home-web test:boosters:storefront-ui --playwright "$RUNNER_TEMP/storefront-tools/node_modules/playwright-core/index.mjs"
+      - name: Indexed opening history, replay and daily cards
+        run: |
+          pnpm --filter @protopals/yunipals-home-web exec node scripts/test-booster-opening-ui.mjs --saved-opening-only --playwright "$RUNNER_TEMP/storefront-tools/node_modules/playwright-core/index.mjs"
+          pnpm --filter @protopals/yunipals-home-web test:boosters:daily-reveal-ui --playwright "$RUNNER_TEMP/storefront-tools/node_modules/playwright-core/index.mjs"
+          pnpm --filter @protopals/yunipals-home-web test:boosters:daily-all-ui --playwright "$RUNNER_TEMP/storefront-tools/node_modules/playwright-core/index.mjs"
       - name: Browser evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

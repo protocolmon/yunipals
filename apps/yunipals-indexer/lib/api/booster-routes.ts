@@ -120,7 +120,84 @@ export function registerBoosterRoutes(
     return c.json({ ...state, item: { ...original, pack: pack.rows[0] } });
   });
 
+  // A transaction's complete RequestCreated group, including pending and
+  // forfeited requests. Never group by payer or neighboring request IDs.
+  router.get("/boosters/transactions/:engine/:hash", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const { engine, hash } = c.req.param();
+    if (!isAddress(engine) || !/^0x[0-9a-f]{64}$/i.test(hash))
+      return c.json({ error: "invalid_transaction_identity" }, 400);
+    const state = await snapshot();
+    if (!state.enabled || !state.indexedBlock)
+      return c.json({ error: "booster_index_unavailable" }, 503);
+    if (engine.toLowerCase() !== state.engine?.toLowerCase())
+      return c.json({ error: "invalid_transaction_engine" }, 400);
+    const result = await pool.query<{
+      args: string;
+      blockNumber: string;
+      blockHash: string;
+      logIndex: number;
+      request: BoosterRequest | null;
+    }>(
+      `SELECT e.args, e.block_number::text AS "blockNumber",
+        e.block_hash AS "blockHash", e.log_index AS "logIndex",
+        row_to_json(r) AS request
+       FROM ${schema}.booster_event e
+       LEFT JOIN (SELECT ${requestColumns} FROM ${schema}.booster_request) r
+         ON r.id='8453:'||$1||':'||(e.args::jsonb->>'requestId')
+       WHERE e.address=$1 AND e.transaction_hash=$2 AND e.name='RequestCreated'
+       ORDER BY e.log_index LIMIT 101`,
+      [engine.toLowerCase(), hash.toLowerCase()]
+    );
+    if (!result.rows.length)
+      return c.json({ error: "transaction_not_indexed" }, 404);
+    if (result.rows.length > 100) throw new Error("Opening group too large");
+    const items = result.rows.map((row) => {
+      const created: {
+        requestId: string;
+        originalId: string;
+        packTypeId: string;
+        payer: string;
+        quantity: number;
+        opening: boolean;
+        paid: string;
+        ruleHash: string;
+      } = JSON.parse(row.args);
+      const r = row.request;
+      if (
+        !r ||
+        BigInt(row.blockNumber) > BigInt(state.indexedBlock!) ||
+        r.engine !== engine.toLowerCase() ||
+        r.transactionHash !== hash.toLowerCase() ||
+        r.requestId !== created.requestId ||
+        r.originalKey !==
+          boosterIdentity(state.collection!, created.originalId) ||
+        r.payer !== created.payer.toLowerCase() ||
+        r.quantity !== created.quantity ||
+        r.opening !== created.opening ||
+        r.paid !== created.paid ||
+        r.ruleHash !== created.ruleHash ||
+        !validId(created.packTypeId)
+      )
+        throw new Error("Opening group is not fully indexed");
+      return {
+        ...r,
+        packTypeId: created.packTypeId,
+        blockNumber: row.blockNumber,
+        blockHash: row.blockHash,
+        logIndex: row.logIndex
+      };
+    });
+    if (
+      new Set(items.map((item) => item.id)).size !== items.length ||
+      new Set(items.map((item) => item.blockHash)).size !== 1
+    )
+      throw new Error("Inconsistent opening group");
+    return c.json({ ...state, items });
+  });
+
   router.get("/boosters/requests/:engine/:requestId", async (c) => {
+    c.header("Cache-Control", "no-store");
     const { engine, requestId } = c.req.param();
     if (!isAddress(engine) || !validId(requestId))
       return c.json({ error: "invalid_request_identity" }, 400);

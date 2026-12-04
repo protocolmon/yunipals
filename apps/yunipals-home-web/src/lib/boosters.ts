@@ -9,6 +9,7 @@ import type {
   BoosterMonster,
   BoosterOriginal,
   BoosterRequest,
+  BoosterTransactionRequest,
   BoosterSnapshot,
   BoosterType
 } from "@protopals/yunipals-market-core/boosters";
@@ -68,10 +69,15 @@ export function boosterAddresses() {
   };
 }
 
-async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function read<T>(
+  path: string,
+  signal?: AbortSignal,
+  missing?: T
+): Promise<T> {
   const response = await fetch(`${environment.yunipalsIndexerUrl}/v1${path}`, {
     signal
   });
+  if (response.status === 404 && missing !== undefined) return missing;
   if (!response.ok)
     throw new Error(
       response.status === 503
@@ -140,6 +146,29 @@ export const fetchBoosterRequest = (
     `/boosters/requests/${engine}/${id}`,
     signal
   );
+// A missing record is normal immediately after confirmation. Other API errors
+// must not silently trigger a fan-out of browser RPC requests.
+export const fetchIndexedBoosterRequest = (
+  engine: string,
+  id: string,
+  signal?: AbortSignal
+) =>
+  read<BoosterItem<BoosterRequest> | null>(
+    `/boosters/requests/${engine}/${id}`,
+    signal,
+    null
+  );
+export const fetchBoosterTransaction = (
+  engine: string,
+  hash: string,
+  signal?: AbortSignal
+) =>
+  read<BoosterPage<BoosterTransactionRequest> | null>(
+    `/boosters/transactions/${engine}/${hash}`,
+    signal,
+    null
+  );
+
 export const fetchBoosterRequestMonsters = (
   engine: string,
   id: string,

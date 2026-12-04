@@ -92,6 +92,14 @@ export type BoosterRequest = {
   recipient: Address | null;
 };
 
+/** Request creation position from the canonical indexed event journal. */
+export type BoosterTransactionRequest = BoosterRequest & {
+  packTypeId: string;
+  blockNumber: string;
+  blockHash: Hex;
+  logIndex: number;
+};
+
 export type BoosterSnapshot = {
   chainId: 8453;
   collection: Address | null;

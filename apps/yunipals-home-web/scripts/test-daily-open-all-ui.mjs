@@ -54,6 +54,7 @@ export const wallet={
  async waitForCallsStatus(){if(window.__timeout)throw Error('Timed out');return {status:'success',receipts:[{transactionHash:hash}]};},
  async sendTransaction({data}){window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;return hash;}
 };
+export const fetchBoosterClaimPolicy=async()=>false;
 export const fetchBoosterOriginal=async()=>({item:original()});
 export const fetchBoosterMonster=async(_,id)=>({item:{metadataUri:'fixture:'+id}});
 export const fetchMonsterArtwork=async uri=>({name:'Yunipal #'+uri.split(':')[1],image:'/card.svg',attributes:{type:'Yunidragon',glitter:'No'},status:'ready',holo:null});
@@ -61,6 +62,10 @@ export const fetchBoosterRequestMonsters=async()=>({items:window.__indexed?['17'
  id:'8453:'+monsters+':'+tokenId,tokenId,collection:monsters,originalKey:'8453:'+monsters+':7',
  mintedTo:owner,owner,mintBlock:"1",burned:false,requestKey:'8453:'+engine+':9',typeKey:'8453:'+registry+':2',isOriginal:false,metadataUri:'fixture:'+tokenId
 })):[]});
+export const fetchBoosterTransaction=async()=>null;
+export const fetchIndexedBoosterRequest=async(_engine,id)=>({chainId:8453,engine,collection:monsters,enabled:true,indexedBlock:'1',item:{
+ id:'8453:'+engine+':'+id,engine,requestId:id,originalKey:'8453:'+monsters+':'+String(BigInt(id)-2n),payer:owner,paid:'0',ruleHash:zero,quantity:2,opening:false,status:window.__revealed?'completed':'pending',transactionHash:hash
+}});
 export const client={
  async estimateFeesPerGas(){return {maxFeePerGas:1n,maxPriorityFeePerGas:1n};},
  async estimateGas(){return 21000n;},async getBalance(){return 10n**18n;},async call(){return {};},
@@ -71,7 +76,6 @@ export const client={
   if(functionName==='getPack')return {active:true,rules:{engine,maxBatch:7}};
   if(functionName==='claimable')return 2;
   if(functionName==='quote')return [100n];
-  if(functionName==='getRequest')return {originalId:7n,quantity:2,opening:false,payer:owner,paid:0n,ruleHash:zero,status:window.__revealed?3:1};
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:window.__native?engine:owner,input:window.__lastData||encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
@@ -227,14 +231,14 @@ try {
       .click();
   };
   await visit();
-  await page.getByText("4 saved cards", { exact: true }).waitFor();
+  await page.getByText("4 available cards", { exact: true }).waitFor();
   await page.getByText("One bundled transaction", { exact: true }).waitFor();
   const contributors = page.getByRole("list", {
-    name: "Yunipals contributing saved cards"
+    name: "Yunipals contributing available cards"
   });
   assert.equal(await contributors.getByRole("listitem").count(), 2);
   assert.equal(
-    await contributors.getByText("2 saved cards", { exact: true }).count(),
+    await contributors.getByText("2 available cards", { exact: true }).count(),
     2
   );
   const firstPreview = contributors.getByRole("button", {
@@ -370,7 +374,7 @@ try {
   );
 
   await visit({ __native: true, __many: true, __capability: "unsupported" });
-  await page.getByText("42 saved cards", { exact: true }).waitFor();
+  await page.getByText("42 available cards", { exact: true }).waitFor();
   assert.equal(await contributors.getByRole("listitem").count(), 21);
   await page.setViewportSize({ width: 390, height: 844 });
   await contributors

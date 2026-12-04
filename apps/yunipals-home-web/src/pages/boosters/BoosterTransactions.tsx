@@ -11,6 +11,11 @@ import {
   TransactionRow,
   transactionActionVariants
 } from "@/components/ui/transaction";
+import {
+  indexedBoosterRequest,
+  indexedBoosterTransaction,
+  boosterOpeningProgress
+} from "@/lib/indexedBoosterOpening";
 import { DialogSurface } from "@/components/ui/dialog";
 import { environment } from "@/environment";
 import { boosterEthAddress, boosterEthAbi } from "@/lib/boosterEth";
@@ -20,12 +25,13 @@ import {
   boosterTransactionHistory,
   confirmedBoosterRequests,
   confirmedBoosterDailyRequests,
-  confirmedBoosterRequestState,
   type BoosterCreatedRequest,
   type BoosterRequestState,
   type BoosterRevealExpectation
 } from "@/lib/boosterReveal";
 import {
+  fetchBoosterTransaction,
+  fetchIndexedBoosterRequest,
   boosterAddresses,
   boosterQueryKey,
   readBoosterTransactions,
@@ -40,7 +46,7 @@ import { onchainAnalytics } from "@/lib/analytics/onchain";
 type TrackedTransaction = StoredBoosterTransaction & {
   status: string;
   requests?: BoosterCreatedRequest[];
-  states?: BoosterRequestState[];
+  states?: (BoosterRequestState | null)[];
   completed?: number;
   forfeited?: number;
 };
@@ -175,9 +181,12 @@ export function BoosterTransactions({
       setSearch(next, { replace: true });
     }
   };
-  // Public replay derives the entire group from the actual engine calldata and
-  // successful receipt. Neither a wallet nor locally saved intent grants cards.
-  const selected = useQuery({
+  // Indexed replay uses the complete canonical transaction group. A newly
+  // submitted transaction can still confirm before the indexer catches up.
+  const selected = useQuery<{
+    status: string;
+    requests: BoosterCreatedRequest[] | undefined;
+  }>({
     queryKey: [
       ...boosterQueryKey,
       "opening-transaction",
@@ -187,8 +196,18 @@ export function BoosterTransactions({
     enabled: Boolean(selectedHash && client && deployment),
     retry: false,
     refetchInterval: (query) => (query.state.data?.requests ? false : 4000),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const hash = selectedHash as Hex;
+      const indexed = indexedBoosterTransaction(
+        await fetchBoosterTransaction(deployment!.engine, hash, signal),
+        deployment!,
+        hash
+      );
+      if (indexed)
+        return {
+          status: "Loading your pack requests…",
+          requests: indexed.requests
+        };
       const receipt = await readBoosterTransactionReceipt(() =>
         client!.getTransactionReceipt({ hash })
       );
@@ -256,7 +275,7 @@ export function BoosterTransactions({
     queryKey: [...boosterQueryKey, "transactions", deployment?.engine, address],
     enabled: Boolean(showHistory && address && client && deployment),
     refetchInterval: 4000,
-    queryFn: async (): Promise<TrackedTransaction[]> => {
+    queryFn: async ({ signal }): Promise<TrackedTransaction[]> => {
       if (!address || !client || !deployment) return [];
       return Promise.all(
         boosterTransactionHistory(
@@ -264,6 +283,23 @@ export function BoosterTransactions({
         ).map(async (row): Promise<TrackedTransaction> => {
           if (row.cancelled) return { ...row, status: "Cancelled" };
           try {
+            if (row.kind === "open" || row.kind === "claim") {
+              const indexed = indexedBoosterTransaction(
+                await fetchBoosterTransaction(
+                  deployment.engine,
+                  row.hash,
+                  signal
+                ),
+                deployment,
+                row.hash
+              );
+              if (indexed)
+                return {
+                  ...row,
+                  ...indexed,
+                  ...boosterOpeningProgress(indexed.states)
+                };
+            }
             const receipt = await readBoosterTransactionReceipt(() =>
               client.getTransactionReceipt({ hash: row.hash })
             );
@@ -328,34 +364,24 @@ export function BoosterTransactions({
             onchainAnalytics.confirmed(8453, receipt.transactionHash);
             const states = await Promise.all(
               requests.map(async (created) =>
-                confirmedBoosterRequestState(
-                  await client.readContract({
-                    address: deployment.engine,
-                    abi: boosterPacksAbi,
-                    functionName: "getRequest",
-                    args: [BigInt(created.requestId)]
-                  }),
+                indexedBoosterRequest(
+                  await fetchIndexedBoosterRequest(
+                    deployment.engine,
+                    created.requestId,
+                    signal
+                  ),
+                  deployment,
+                  created.requestId,
                   created
                 )
               )
             );
-            const completed = states.filter(
-              (state) => state.status === 3
-            ).length;
-            const forfeited = states.filter(
-              (state) => state.status === 4
-            ).length;
-            const status =
-              completed === requests.length
-                ? "Revealed"
-                : forfeited === requests.length
-                  ? "Forfeited"
-                  : completed + forfeited === requests.length
-                    ? "Partly revealed"
-                    : states.some((state) => state.status === 2)
-                      ? "Ready for recovery"
-                      : "Awaiting randomness";
-            return { ...row, requests, states, completed, forfeited, status };
+            return {
+              ...row,
+              requests,
+              states,
+              ...boosterOpeningProgress(states)
+            };
           } catch {
             return { ...row, status: "Request details unavailable" };
           }

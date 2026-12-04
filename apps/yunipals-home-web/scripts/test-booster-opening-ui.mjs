@@ -16,8 +16,7 @@ const { values } = parseArgs({
       default: "/tmp/yunipals-foundry/node_modules/playwright-core/index.mjs"
     },
     chromium: {
-      type: "string",
-      default: "/root/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome"
+      type: "string"
     },
     output: {
       type: "string",
@@ -168,22 +167,32 @@ export const fetchBoosterRequest=async()=>({item:{status:'completed'}});
 export const fetchBoosterOwner=async()=>({items:scenario().startsWith('daily-')?(scenario()==='daily-grouped'?['7','21','99']:['7']).map(fixtureOriginal):[],nextCursor:null,requestsPaused:scenario()==='daily-paused'});
 export const fetchBoosterRequestMonsters=async(_engine,id)=>{(window.__openingRequestCardFetches??=[]).push(id);return{items:['multi-incomplete','multi-replay-loading'].includes(scenario())&&!fulfilled()&&id==='31'?[]:(scenario()==='claim'?['17','41','99']:[originalId(id)]).map(tokenId=>({id:'8453:'+monsters+':'+tokenId,tokenId,collection:monsters,requestKey:'8453:'+engine+':'+id,originalKey:'8453:'+monsters+':'+originalId(id),typeKey:'8453:'+registry+':2',isOriginal:scenario()!=='claim',metadataUri:'fixture:'+tokenId,owner:id==='31'?engine:owner,mintedTo:owner,burned:id==='250'}))};};
 export const fetchBoosterTypes=async()=>({requestsPaused:false,items:[{...fixturePack,id:"fixture-smoke-1",packTypeId:"1",manifestUri:"https://api.example.invalid/boosters/base-mainnet-smoke-v1/manifest.json"},fixturePack]});
-export const client={
- async readContract({functionName,args}){
-  if(functionName==='refundCredits')return 0n;
-  if(functionName==='MAX_OPEN_PACKS')return 10;
-  if(functionName==='getRequest'){
+const indexedSnapshot=()=>({chainId:8453,engine,collection:monsters,enabled:true,indexedBlock:'1234'});
+export const fetchIndexedBoosterRequest=async(_engine,id)=>{
+ if(scenario()==='indexed-lag'&&!window.__indexReady)return null;
    if(window.__deferRequestStates)await new Promise(resolve=>{(window.__releaseRequestStates??=[]).push(resolve);});
-   const id=String(args[0]);let status=scenario()==='pending'?1:scenario()==='recovery'?2:3;
+   let status=scenario()==='pending'?1:scenario()==='recovery'?2:3;
    if(scenario()==='multi-pending'&&!fulfilled()&&id!=='9')status=1;
    if(scenario()==='submission'&&!fulfilled())status=1;
    if(scenario()==='multi-recovery'&&!fulfilled()&&id==='250')status=2;
    if(scenario()==='multi-forfeit'&&id==='31')status=4;
-   return {originalId:BigInt(originalId(id)),quantity:scenario()==='claim'?3:1,status,opening:scenario()!=='non-opening'&&scenario()!=='claim',payer:owner,paid:10n**18n,ruleHash:zero};
-  }
+ return {...indexedSnapshot(),item:{id:'8453:'+engine+':'+id,engine,requestId:id,originalKey:'8453:'+monsters+':'+originalId(id),quantity:scenario()==='claim'?3:1,status:['pending','seeded','completed','forfeited'][status-1],opening:scenario()!=='non-opening'&&scenario()!=='claim',payer:owner,paid:String(10n**18n),ruleHash:zero,transactionHash:hash}};
+};
+export const fetchBoosterTransaction=async()=>{
+ if(scenario()==='indexed-lag'&&!window.__indexReady)return null;
+ if(['unconfirmed','reverted','cancelled','non-opening','multi-missing','multi-duplicate','multi-wrong-count','multi-foreign-engine','submission'].includes(scenario()))return null;
+ if(window.__indexUnavailable)throw Error('Indexer unavailable');
+ const items=await Promise.all(requestIds().map(async(id,index)=>({...((await fetchIndexedBoosterRequest(engine,id)).item),packTypeId:'2',blockNumber:'1234',blockHash,logIndex:10+index})));
+ return {...indexedSnapshot(),items};
+};
+export const client={
+ async readContract({functionName,args}){
+  if(functionName==='refundCredits')return 0n;
+  if(functionName==='MAX_OPEN_PACKS')return 10;
   throw Error('Unexpected local fixture read: '+functionName);
  },
  async getTransactionReceipt(){
+  window.__receiptReads=(window.__receiptReads||0)+1;
   if(scenario()==='unconfirmed'||(scenario()==='submission'&&!window.__receiptConfirmed))return null;
   if(scenario()==='reverted')return {status:'reverted',transactionHash:hash,blockHash,blockNumber:1234n,logs:[]};
   let ids=requestIds();if(scenario()==='multi-missing')ids=ids.slice(0,2);if(scenario()==='multi-duplicate')ids=['9','9','31'];
@@ -192,7 +201,7 @@ export const client={
    data:encodeAbiParameters(parseAbiParameters('address,uint32,bool,uint256,bytes32,uint32'),[owner,scenario()==='claim'?3:1,scenario()!=='claim',10n**18n,zero,900000])}));
   return {status:'success',transactionHash:hash,blockHash,blockNumber:1234n,logs};
  },
- async getTransaction(){return{hash,to:scenario()==='multi-foreign-engine'?registry:engine,input:scenario()==='claim'?encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,3,10n**18n,9999999999n]}):multi()?encodeFunctionData({abi:boosterPurchaseAbi,functionName:'openPacks',args:[2n,scenario()==='multi-wrong-count'?4:3,10n**18n,9999999999n]}):encodeFunctionData({abi:boosterPacksAbi,functionName:'openPack',args:[2n,10n**18n,9999999999n]})};},
+ async getTransaction(){window.__transactionReads=(window.__transactionReads||0)+1;return{hash,to:scenario()==='multi-foreign-engine'?registry:engine,input:scenario()==='claim'?encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,3,10n**18n,9999999999n]}):multi()?encodeFunctionData({abi:boosterPurchaseAbi,functionName:'openPacks',args:[2n,scenario()==='multi-wrong-count'?4:3,10n**18n,9999999999n]}):encodeFunctionData({abi:boosterPacksAbi,functionName:'openPack',args:[2n,10n**18n,9999999999n]})};},
  async getStorageAt(){return '0x'+'0'.repeat(24)+'92e2351a83b6c445c94d0b887259d2b940c82a5a';},
  async getBlock(){return{timestamp:1792740601n};}
 };`;
@@ -360,6 +369,74 @@ async function run(name, fn) {
   report.checks.push({ name, passed: true });
 }
 try {
+  await run(
+    "Saved opening indexed history and replay avoid receipt and request RPC, including API outages",
+    async () => {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await visit("mode=transactions&scenario=multi");
+        await page
+          .locator("summary")
+          .filter({ hasText: "Your openings" })
+          .click();
+        const replay = page.getByRole("button", {
+          name: "Replay 3-card booster opening",
+          exact: true
+        });
+        await replay.waitFor();
+        assert.deepEqual(
+          await page.evaluate(() => [
+            window.__receiptReads || 0,
+            window.__transactionReads || 0
+          ]),
+          [0, 0]
+        );
+        await replay.click();
+        await waitStage("sealed");
+        assert.deepEqual(
+          await page.evaluate(() => [
+            window.__receiptReads || 0,
+            window.__transactionReads || 0
+          ]),
+          [0, 0]
+        );
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => {
+          window.__indexUnavailable = true;
+          window.__refreshBoosters();
+        });
+        await page.getByText(/Request details unavailable/).waitFor();
+        assert.deepEqual(
+          await page.evaluate(() => [
+            window.__receiptReads || 0,
+            window.__transactionReads || 0
+          ]),
+          [0, 0]
+        );
+      }
+    }
+  );
+  await run(
+    "Saved opening waits for delayed indexing and resumes automatically without contract polling",
+    async () => {
+      await visit(
+        "mode=transactions&scenario=indexed-lag&opening=0x" + "a".repeat(64)
+      );
+      await page
+        .getByText(
+          "Syncing your opening. Your cards will appear automatically…",
+          { exact: true }
+        )
+        .waitFor();
+      assert.equal(await dialog().count(), 0);
+      await page.evaluate(() => {
+        window.__indexReady = true;
+        window.__refreshBoosters();
+      });
+      await waitStage("sealed");
+      await page.keyboard.press("Escape");
+    }
+  );
   await run(
     "Responsive Holo Rip is the default for demo and minted cards, with accessible actions and replay",
     async () => {
