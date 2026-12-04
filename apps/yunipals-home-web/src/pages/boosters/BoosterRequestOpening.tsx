@@ -1,16 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { usePublicClient } from "wagmi";
 import { X } from "lucide-react";
 import { isAddress } from "viem";
-import { boosterPacksAbi } from "@protopals/yunipals-market-core/boosterAbi";
 import { confirmedBoosterCollectionKey } from "@/lib/confirmedBoosterCollection";
+import { indexedBoosterRequest } from "@/lib/indexedBoosterOpening";
 import { DialogSurface } from "@/components/ui/dialog";
 import {
   combinedBoosterPulls,
   confirmedBoosterPulls,
-  confirmedBoosterRequestState,
   type BoosterCreatedRequest,
   type BoosterPullRequest,
   type BoosterRequestState
@@ -18,6 +16,7 @@ import {
 import {
   boosterAddresses,
   boosterQueryKey,
+  fetchIndexedBoosterRequest,
   fetchBoosterRequestMonsters
 } from "@/lib/boosters";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
@@ -34,7 +33,6 @@ export function BoosterRequestOpening({ requestId, requests, onClose }: Props) {
   const deployment = boosterAddresses();
   const queries = useQueryClient();
   const refreshed = useRef(false);
-  const client = usePublicClient({ chainId: 8453 });
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [acceptForfeited, setAcceptForfeited] = useState(false);
@@ -59,18 +57,17 @@ export function BoosterRequestOpening({ requestId, requests, onClose }: Props) {
         created?.blockHash,
         created?.logIndex
       ],
-      enabled: Boolean(validGroup && deployment && client),
-      queryFn: async () => {
-        const state = await client!.readContract({
-          address: deployment!.engine,
-          abi: boosterPacksAbi,
-          functionName: "getRequest",
-          args: [BigInt(id)]
-        });
-        return created ? confirmedBoosterRequestState(state, created) : state;
-      },
-      refetchInterval: (query: { state: { data?: BoosterRequestState } }) =>
-        query.state.data && query.state.data.status >= 3 ? false : 4000
+      enabled: Boolean(validGroup && deployment),
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        indexedBoosterRequest(
+          await fetchIndexedBoosterRequest(deployment!.engine, id, signal),
+          deployment!,
+          id,
+          created
+        ),
+      refetchInterval: (query: {
+        state: { data?: BoosterRequestState | null };
+      }) => (query.state.data && query.state.data.status >= 3 ? false : 4000)
     }))
   });
   const requestDetails = entries.map(({ id, created }, index) => {
@@ -119,7 +116,9 @@ export function BoosterRequestOpening({ requestId, requests, onClose }: Props) {
     }))
   });
   const completed = states.filter((query) => query.data?.status === 3).length;
-  const loadingRequests = states.some((query) => query.isPending);
+  const loadingRequests = states.some(
+    (query) => query.isPending || query.data === null
+  );
   const forfeited = states.filter((query) => query.data?.status === 4).length;
   const recovery = states.filter((query) => query.data?.status === 2).length;
   const terminal = validGroup && completed + forfeited === entries.length;
@@ -261,7 +260,7 @@ export function BoosterRequestOpening({ requestId, requests, onClose }: Props) {
         }
         detail={
           loadingRequests
-            ? "Finding your cards…"
+            ? "Syncing your opening. Your cards will appear automatically…"
             : forfeited === entries.length
               ? "These requests were forfeited because their originals were burned. No cards were minted."
               : pulls?.length

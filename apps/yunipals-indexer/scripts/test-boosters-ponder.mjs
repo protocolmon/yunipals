@@ -373,6 +373,20 @@ try {
   const request = await json(`/boosters/requests/${engine}/2`);
   assert.equal(request.item.seed, "0");
   assert.equal(request.item.recipient, bob);
+  const transaction = await json(
+    `/boosters/transactions/${engine}/${request.item.transactionHash}`
+  );
+  // This fixture puts both creations in one transaction.
+  assert.deepEqual(
+    transaction.items.map((item) => item.requestId),
+    ["1", "2"]
+  );
+  const indexedRequest = transaction.items.find(
+    (item) => item.requestId === "2"
+  );
+  assert.equal(indexedRequest.status, "completed");
+  assert.equal(indexedRequest.packTypeId, "1");
+
   await json(`/boosters/monsters/${registry}/1`, 404); // same numeric ID, different collection
   await json(`/owners/${bob}/booster-monsters?limit=999`, 400);
   await json(`/owners/${bob}/booster-originals?after=1%27`, 400);

@@ -180,6 +180,16 @@ export const boosterOpenApiPaths = {
       responses: response
     }
   },
+  "/v1/boosters/transactions/{engine}/{hash}": {
+    get: {
+      tags: ["Boosters"],
+      summary: "Read the complete indexed request group for a pack transaction",
+      description:
+        "Returns requests in creation log order, including pending, completed and forfeited requests. A transaction not yet indexed returns 404; an incomplete or unavailable index returns 503. Responses are not cached.",
+      parameters: [pathParameter("engine"), pathParameter("hash")],
+      responses: response
+    }
+  },
   "/v1/boosters/requests/{engine}/{requestId}": {
     get: {
       tags: ["Boosters"],

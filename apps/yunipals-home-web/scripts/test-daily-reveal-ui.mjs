@@ -15,8 +15,7 @@ const { values } = parseArgs({
       default: "/tmp/yunipals-foundry/node_modules/playwright-core/index.mjs"
     },
     chromium: {
-      type: "string",
-      default: "/root/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome"
+      type: "string"
     }
   }
 });
@@ -49,10 +48,13 @@ export const fetchBoosterRequestMonsters=async()=>({items:window.__indexed?['17'
  id:'8453:'+monsters+':'+tokenId,tokenId,collection:monsters,originalKey:'8453:'+monsters+':7',
  mintedTo:owner,owner,mintBlock:"1",burned:false,requestKey:'8453:'+engine+':9',typeKey:'8453:'+registry+':2',isOriginal:false,metadataUri:'fixture:'+tokenId
 })):[]});
+export const fetchBoosterTransaction=async()=>null;
+export const fetchIndexedBoosterRequest=async(_engine,id)=>({chainId:8453,engine,collection:monsters,enabled:true,indexedBlock:'1',item:{
+ id:'8453:'+engine+':'+id,engine,requestId:id,originalKey:'8453:'+monsters+':'+String(BigInt(id)-2n),payer:owner,paid:'0',ruleHash:zero,quantity:2,opening:false,status:window.__revealed?'completed':'pending',transactionHash:hash
+}});
 export const client={
  async getBlock(){return {timestamp:1792740601n};},
  async readContract({functionName}){
-  if(functionName==='getRequest')return {originalId:7n,quantity:2,opening:false,payer:owner,paid:0n,ruleHash:zero,status:window.__revealed?3:1};
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:engine,input:encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
