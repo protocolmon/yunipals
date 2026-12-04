@@ -1,3 +1,4 @@
+import { indexPortalStatus } from "../lib/portals/status-index.js";
 import { loadEnvFile } from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPortalRuntime } from "../lib/portals/runtime.js";
@@ -16,7 +17,12 @@ async function main() {
     process.once(signal, () => abort.abort());
   try {
     if (process.argv.includes("--once")) {
-      console.log(JSON.stringify(await indexCompetitions(runtime, true)));
+      console.log(
+        JSON.stringify({
+          competitions: await indexCompetitions(runtime, true),
+          portals: await indexPortalStatus(runtime, true)
+        })
+      );
       return;
     }
     let metadataAt = 0;
@@ -27,6 +33,11 @@ async function main() {
         if (refresh) metadataAt = Date.now();
       } catch {
         console.error("Competition read model could not refresh; retrying.");
+      }
+      try {
+        await indexPortalStatus(runtime);
+      } catch {
+        console.error("Portal display read model could not refresh; retrying.");
       }
       await delay(5000, undefined, { signal: abort.signal }).catch((error) => {
         if (!abort.signal.aborted) throw error;

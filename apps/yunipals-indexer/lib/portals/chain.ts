@@ -274,9 +274,12 @@ export class PortalChain {
 
   async active(
     roundId?: bigint,
-    assignment?: { portalId: bigint; expiresAt: bigint }
+    assignment?: { portalId: bigint; expiresAt: bigint },
+    blockNumber?: bigint
   ) {
-    const block = await this.client.getBlock();
+    const block = await this.client.getBlock(
+      blockNumber === undefined ? {} : { blockNumber }
+    );
     const at = { blockNumber: block.number };
     const { registry, grading, collection, usdc } = this.deployment;
     const [
@@ -595,43 +598,59 @@ export class PortalChain {
       }
     };
     if (!portal) return { ...common, portal: null };
+    return {
+      ...common,
+      portal: await this.displayPortal(
+        round.portalId,
+        rubricId,
+        block.number,
+        portal
+      )
+    };
+  }
+
+  /** Hydrated display metadata, also used by the background status projection. */
+  async displayPortal(
+    tokenId: bigint,
+    rubricId: Hex,
+    blockNumber: bigint,
+    known?: Awaited<ReturnType<PortalChain["portalToken"]>>
+  ) {
+    const portal = known ?? (await this.portalToken(tokenId, blockNumber));
     const [payment, rubric] = await Promise.all([
       this.client.readContract({
-        address: grading,
+        address: this.deployment.grading,
         abi: portalGradingAbi,
         functionName: "paymentPolicies",
         args: [portal.kindId],
-        ...at
+        blockNumber
       }),
       this.client.readContract({
-        address: grading,
+        address: this.deployment.grading,
         abi: portalGradingAbi,
         functionName: "rubric",
         args: [rubricId],
-        ...at
+        blockNumber
       })
     ]);
     return {
-      ...common,
-      portal: {
-        ...portal,
-        payment: {
-          aiFee: payment[0],
-          portalFee: payment[1],
-          aiRecipient: payment[2],
-          portalRecipient: payment[3],
-          version: payment[4]
-        },
-        rubric,
-        effect:
-          this.policies.find(
-            (policy) => portalModelPolicyHash(policy) === rubric.modelPolicy
-          )?.portalEffects?.[portal.kindId.toString()] ?? null,
-        gradingCase:
-          this.policies.find(
-            (policy) => portalModelPolicyHash(policy) === rubric.modelPolicy
-          )?.portalGradingCases?.[portal.kindId.toString()] ?? null
-      }
+      ...portal,
+      payment: {
+        aiFee: payment[0],
+        portalFee: payment[1],
+        aiRecipient: payment[2],
+        portalRecipient: payment[3],
+        version: payment[4]
+      },
+      rubric,
+      effect:
+        this.policies.find(
+          (policy) => portalModelPolicyHash(policy) === rubric.modelPolicy
+        )?.portalEffects?.[portal.kindId.toString()] ?? null,
+      gradingCase:
+        this.policies.find(
+          (policy) => portalModelPolicyHash(policy) === rubric.modelPolicy
+        )?.portalGradingCases?.[portal.kindId.toString()] ?? null
     };
   }
 
