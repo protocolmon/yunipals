@@ -31,6 +31,10 @@ standings with an old header. The API reports the snapshot's actual `asOfBlock`
 and `asOfBlockHash`. It does not silently fall back to RPC on a missing table or
 snapshot. Unchanged canonical data remains readable during RPC outages.
 
+The same consumer also maintains the [active portal display](portal-status-read-model.md).
+Its additive table must be migrated and populated before deploying the database-only
+portal status endpoint.
+
 ## Release order
 
 1. Run the existing `portals:migrate` command with the normal migration role.

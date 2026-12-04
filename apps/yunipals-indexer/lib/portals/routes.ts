@@ -1,3 +1,4 @@
+import { indexedPortalStatus } from "./status-index.js";
 import {
   cardFinishes,
   serumPresences
@@ -281,13 +282,13 @@ export function registerPortalRoutes(
     if (!enabled()) return json({ enabled: false });
     try {
       const runtime = await get();
-      const status = await runtime.chain.active(
+      const status = await indexedPortalStatus(
+        runtime,
         roundId === undefined ? undefined : BigInt(roundId)
       );
       return json({
         enabled: true,
-        ...status,
-        ...(await portalReadiness(runtime, status))
+        ...status
       });
     } catch (error) {
       if (error instanceof PortalUserError) throw error;

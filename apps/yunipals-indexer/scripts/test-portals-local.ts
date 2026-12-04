@@ -1,3 +1,4 @@
+import { indexPortalStatus } from "../lib/portals/status-index.js";
 import { indexCompetitions } from "../lib/portals/competition-index.js";
 /** Real local contracts + private API + durable worker + browser wallet. AI is deterministic here. */
 import assert from "node:assert/strict";
@@ -342,6 +343,16 @@ try {
   const ledgerStore = new PortalLedgerStore(db as never, "local-e2e");
   await ledgerStore.migrate();
   const ledger = new PortalLedger(chain, ledgerStore, deploymentStart, 0n);
+  // Simulate the independent display consumer after each explicit fixture ingest.
+  const ingest = ledger.tick.bind(ledger);
+  ledger.tick = async () => {
+    const result = await ingest();
+    await indexPortalStatus(
+      { chain, store, assets, ledger: ledger.store, close: async () => {} },
+      true
+    );
+    return result;
+  };
   await ledger.tick();
   await indexCompetitions({
     chain,

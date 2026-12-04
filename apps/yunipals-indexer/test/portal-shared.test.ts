@@ -339,7 +339,7 @@ it("binds v2 requests to the shared release while retaining v1 hashes", () => {
 });
 
 describe("portal readiness during source catch-up", () => {
-  it("keeps status, health diagnostics and private intake reachable", async () => {
+  it("reports unavailable indexed status while keeping health diagnostics and private intake reachable", async () => {
     const { Hono } = await import("hono");
     const { registerPortalRoutes } = await import("../lib/portals/routes.js");
     const { PortalSourceError } = await import("../lib/portals/errors.js");
@@ -357,7 +357,7 @@ describe("portal readiness during source catch-up", () => {
       },
       chain: {
         deployment: { chainId: 8453, grading: alice, usdc: bob },
-        active: async () => ({ round: { id: 1n }, asOfBlock: 100n }),
+        active: vi.fn(async () => ({ round: { id: 1n }, asOfBlock: 100n })),
         client: {
           getBlock: async () => ({ number: 100n, timestamp: 1000n }),
           readContract: accountingRead
@@ -374,12 +374,8 @@ describe("portal readiness during source catch-up", () => {
       runtime: async () => runtime
     });
     const status = await app.request("/v1/portals");
-    expect(status.status).toBe(200);
-    expect(await status.json()).toMatchObject({
-      enabled: true,
-      indexing: true,
-      sourceError: "source_unavailable"
-    });
+    expect(status.status).toBe(503);
+    expect(runtime.chain.active).not.toHaveBeenCalled();
     const health = await app.request("/v1/portals/health");
     expect(health.status).toBe(503);
     expect(await health.json()).toMatchObject({
@@ -388,7 +384,7 @@ describe("portal readiness during source catch-up", () => {
       worker: { queued: 0 }
     });
     expect((await app.request("/v1/portals", { method: "HEAD" })).status).toBe(
-      200
+      503
     );
     accountingRead.mockClear();
     const headHealth = await app.request("/v1/portals/health", {

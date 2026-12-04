@@ -138,6 +138,23 @@ try {
     (await api.query("SELECT current_schema() AS schema")).rows[0].schema,
     schema
   );
+  await worker.query(
+    "INSERT INTO portal_v8_status_read(deployment,source_key,snapshot) VALUES($1,'witness','{}')",
+    [deployment]
+  );
+  assert.equal(
+    (
+      await api.query(
+        "SELECT source_key FROM portal_v8_status_read WHERE deployment=$1",
+        [deployment]
+      )
+    ).rows[0].source_key,
+    "witness"
+  );
+  await assert.rejects(
+    api.query("UPDATE portal_v8_status_read SET source_key='unauthorized'"),
+    /permission denied/
+  );
   await apiStore.saveSpell({
     commitment: digest,
     submitter: account.address,
