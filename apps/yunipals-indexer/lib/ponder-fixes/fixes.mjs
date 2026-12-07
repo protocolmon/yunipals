@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 
 // SHA-256 of each unmodified Ponder 0.17.5 module these fixes apply to.
 export const expectedFiles = {
+  "runtime/historical.js":
+    "9ff112e17a18f60cdb8aa6125882d7d0a3e99f36635de5ace7ea52cc9c944028",
   "rpc/index.js":
     "eac7d55d2ef1bdae20b671b91ff4dcb544972d7cdc41fe972e0ecf0196f45976",
   "sync-historical/index.js":
@@ -12,6 +14,22 @@ export const expectedFiles = {
 };
 
 const replacements = {
+  // Cached recovery otherwise keeps the initial 25-block estimate forever.
+  // Grow within Ponder's existing bounds; every range still goes through its
+  // normal missing-data checks before any checkpoint can advance.
+  "runtime/historical.js": [
+    [
+      `        else {
+            // Wait for the previous interval to complete \`syncBlockData\`.
+            await promise;
+            if (isSyncComplete === false) {`,
+      `        else {
+            // Wait for the previous interval to complete \`syncBlockData\`.
+            await promise;
+            estimateRange = Math.min(100_000, Math.max(25, Math.ceil(estimateRange * 1.5)));
+            if (isSyncComplete === false) {`
+    ]
+  ],
   // Ponder's config builder sets unused topic filters to null, but this check
   // only recognizes undefined. Every event therefore gets its own eth_getLogs
   // request, and the per-address merge below it never runs.
