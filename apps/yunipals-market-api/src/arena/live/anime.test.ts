@@ -473,7 +473,7 @@ test("battle export normalizes Yuni labels without changing frozen identities, m
   assert.equal(exported.championId, outcome.championId);
 });
 
-test("anime configuration refuses missing registry, other asset origins and legacy mode", () => {
+test("retired anime and video configurations are refused", () => {
   const dir = mkdtempSync(join(tmpdir(), "anime-config-"));
   const key = join(dir, "synthetic.key");
   writeFileSync(key, "00".repeat(32), { mode: 0o600 });
@@ -488,7 +488,7 @@ test("anime configuration refuses missing registry, other asset origins and lega
     ARENA_ELIGIBILITY_REGISTRY: registry
   };
   try {
-    assert.equal(arenaConfig(common).port, 53912);
+    assert.throws(() => arenaConfig(common), /Invalid ARENA_MEDIA_KIND/);
     for (const change of [
       { ARENA_ELIGIBILITY_REGISTRY: "" },
       { ARENA_INDEXER_MODE: "legacy" },
@@ -502,35 +502,30 @@ test("anime configuration refuses missing registry, other asset origins and lega
       ARENA_ELIGIBILITY_REGISTRY: undefined,
       ARENA_INDEXER_MODE: undefined
     };
-    assert.equal(arenaConfig(video).port, 53911);
+    assert.throws(() => arenaConfig(video), /Invalid ARENA_MEDIA_KIND/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("anime HTTP config and auth use a separate deployment fee and session cookie", async () => {
+test("comic HTTP config and auth use the comic fee and deployment-scoped session cookie", async () => {
   const service = {
     origin: "https://www.yunipals.com",
     contract: registry,
-    deployment: `8453:${registry}`,
+    deployment: `8453:${registry}:comic`,
+    contractVersion: 3,
+    mediaKind: "comic",
     indexerMode: "unified",
     authenticate: async () => ({ token: "synthetic-session", wallet: registry })
   } as unknown as ArenaIntake;
   const app = createArenaApp(service, {
     entriesEnabled: false,
-    mediaKind: "anime",
-    eligibilityRegistry: registry,
-    fighter: async () => ({
-      fighter: { status: "Rejected", note: "Public note" }
-    })
+    mediaKind: "comic"
   });
   const config = await (await app.request("/config")).json();
-  assert.equal(config.entryFee, "1000000");
-  assert.equal(config.eligibilityRegistry, registry);
-  assert.equal(
-    (await (await app.request("/fighters/1")).json()).fighter.note,
-    "Public note"
-  );
+  assert.equal(config.entryFee, "2000000");
+  assert.equal(config.eligibilityRegistry, null);
+  assert.equal((await app.request("/fighters/1")).status, 404);
   const response = await app.request("/auth/verify", {
     method: "POST",
     headers: { Origin: service.origin, "Content-Type": "application/json" },
@@ -542,7 +537,7 @@ test("anime HTTP config and auth use a separate deployment fee and session cooki
   assert.equal(response.status, 200);
   assert.match(
     response.headers.get("Set-Cookie")!,
-    /^__Host-yunipals-anime-arena=/
+    /^__Host-yunipals-arena-1111111111111111111111111111111111111111-comic=/
   );
   assert.equal((await response.json()).token, undefined);
 });

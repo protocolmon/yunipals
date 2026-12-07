@@ -6,6 +6,27 @@ prepare artifacts; they do not authorize activation or establish native readines
 Run indexer commands from `apps/yunipals-indexer` with Node 24 and the reviewed
 public source configuration loaded. Keep private credentials on the server.
 
+## Comic Arena replacement
+
+A Comic Arena release replaces both the shared video/anime arena and fighter
+registry with `YunipalsComicArena` and `ArenaComics`. Configure both Base
+addresses and their common deployment block together. The registered manifest
+contains two distinct arena sources and no fighter-registry source; retain every
+non-arena source, ABI, start block and confirmation policy exactly. The total
+source count is unchanged. Subsequent comic releases must retain both identities.
+
+Use a fresh native schema, immutable read views and release identity. Apply the
+same complete retained-history parity, readiness, native metadata, cache
+publication and operational consumer handover checks below. Parity covers every
+retained non-arena source. The fresh comic operational database has no legacy
+arena source epoch or tournament history to migrate. Retire the video/anime
+services and routes after qualification; old contract credits remain directly
+claimable onchain. Keep comic entries paused until its new services and public
+media delivery pass acceptance, then use the administrator wallet to activate it.
+
+The remaining v2-specific examples document the predecessor transition; do not
+add those retired sources, services or history to a Comic Arena release.
+
 ## Final source and identity
 
 The manifest must enable exactly eleven retained non-Arena sources, the fighter

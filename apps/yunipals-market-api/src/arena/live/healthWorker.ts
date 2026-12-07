@@ -14,10 +14,9 @@ import {
 const contract = process.env.ARENA_CONTRACT;
 if (!contract || !isAddress(contract) || !process.env.ARENA_DATABASE_URL)
   throw new Error("Arena monitor deployment configuration is required.");
-const version = arenaVersion(process.env.ARENA_CONTRACT_VERSION);
-const kind = process.env.ARENA_MEDIA_KIND ?? "video";
-if (kind !== "video" && kind !== "anime")
-  throw new Error("Invalid Arena monitor mode.");
+const version = arenaVersion(process.env.ARENA_CONTRACT_VERSION ?? "3");
+const kind = process.env.ARENA_MEDIA_KIND ?? "comic";
+if (kind !== "comic") throw new Error("Invalid Arena monitor mode.");
 const deployment = arenaDeploymentId(contract, kind, version);
 const pool = new pg.Pool({
   connectionString: process.env.ARENA_DATABASE_URL,
@@ -38,7 +37,7 @@ const sourcePool =
       })
     : undefined;
 const directory =
-  version === 2
+  version !== 1
     ? `/var/lib/yunipals-arena-modes/${kind}/health`
     : "/var/lib/yunipals-arena/health";
 try {

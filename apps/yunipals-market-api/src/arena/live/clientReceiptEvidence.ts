@@ -102,7 +102,7 @@ export function arenaClientReceiptEvidence(
             row.action.asset === "randomness-refund") ||
             (decoded.eventName === "Claimed" &&
               row.action.asset === undefined)) &&
-          (version === 1 ||
+          (version !== 2 ||
             ("mode" in decoded.args &&
               decoded.args.mode === arenaMode(kind))) &&
           same(decoded.args.player, row.wallet) &&

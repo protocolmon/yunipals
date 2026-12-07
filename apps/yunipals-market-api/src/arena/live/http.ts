@@ -1,3 +1,4 @@
+import { readArenaWalletObservation } from "./walletObservations";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -47,7 +48,7 @@ export function createArenaApp(
   service: ArenaIntake,
   options: {
     entriesEnabled: boolean;
-    mediaKind?: "video" | "anime";
+    mediaKind?: "video" | "anime" | "comic";
     eligibilityRegistry?: Address;
     fighter?: (id: string) => Promise<unknown>;
     fighterQueue?: (query: Record<string, string>) => Promise<unknown>;
@@ -74,7 +75,7 @@ export function createArenaApp(
 ) {
   const app = new Hono();
   const cookie =
-    service.contractVersion === 2
+    service.contractVersion !== 1
       ? `__Host-yunipals-arena-${service.contract.slice(2).toLowerCase()}-${service.mediaKind}`
       : options.mediaKind === "anime"
         ? "__Host-yunipals-anime-arena"
@@ -132,6 +133,28 @@ export function createArenaApp(
     // Never serialize request bodies, signatures, credentials or upstream errors.
     return c.json({ error: "Arena service is temporarily unavailable." }, 503);
   });
+  app.get("/comics", async (c) => {
+    await service.ready();
+    if (service.contractVersion !== 3)
+      throw new ArenaRequestError(404, "Collection not found.");
+    const page = await service.nativeSource!.comics!(
+      c.req.query("owner")?.toLowerCase(),
+      c.req.query("cursor")
+    );
+    const items = await Promise.all(
+      page.items.map(async (item) => {
+        const context = await service.tournamentContext(item.tokenId);
+        return { ...item, incarnation: context.incarnation };
+      })
+    );
+    return c.json({ ...page, items });
+  });
+  app.get("/wallets/:wallet/randomness-refund", async (c) => {
+    const wallet = c.req.param("wallet").toLowerCase();
+    if (!isAddress(wallet)) throw new ArenaRequestError(400, "Invalid wallet.");
+    await service.ready();
+    return c.json(await service.nativeSource!.randomnessRefund!(wallet));
+  });
   app.get("/health", async (c) => {
     await service.ready();
     return c.json({
@@ -148,7 +171,7 @@ export function createArenaApp(
       contract: service.contract,
       contractVersion: service.contractVersion,
       randomnessFunding:
-        service.contractVersion === 2 ? "first-entrant" : "reserve",
+        service.contractVersion !== 1 ? "first-entrant" : "reserve",
       paymentToken: ARENA_USDC,
       entryFee:
         options.mediaKind === "anime" ? "1000000" : ARENA_ENTRY_FEE.toString(),
@@ -216,6 +239,18 @@ export function createArenaApp(
     const wallet = await service.wallet(getCookie(c, cookie));
     const credit = await service.balance(wallet);
     return c.json({ wallet, claimable: credit });
+  });
+  app.post("/payment", async (c) => {
+    const wallet = await service.wallet(getCookie(c, cookie));
+    const body = object(await c.req.json());
+    return c.json(
+      await readArenaWalletObservation(
+        service,
+        wallet,
+        String(body.tournamentId),
+        String(body.minimumBlock ?? "0")
+      )
+    );
   });
   app.post("/transactions", async (c) => {
     const wallet = await service.wallet(getCookie(c, cookie));
@@ -327,15 +362,15 @@ export function createArenaApp(
   );
   app.get("/tournaments/:id/artifacts/:name", async (c) => {
     if (!options.media)
-      throw new ArenaRequestError(404, "Published video artifact not found.");
-    const incarnation = c.req.query("origin"),
+      throw new ArenaRequestError(404, "Published comic artifact not found.");
+    const incarnation = c.req.query("incarnation"),
       publication = c.req.query("publication");
     if (
       [incarnation, publication].some(
         (value) => value !== undefined && !/^0x[0-9a-f]{64}$/.test(value)
       )
     )
-      throw new ArenaRequestError(400, "Invalid Arena video selection.");
+      throw new ArenaRequestError(400, "Invalid Arena comic selection.");
     return options.media.artifact(
       id(c.req.param("id")),
       c.req.param("name"),

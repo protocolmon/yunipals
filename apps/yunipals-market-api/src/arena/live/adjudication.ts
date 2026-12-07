@@ -22,7 +22,13 @@ type RefereeInput = {
 export type ValidationReport = {
   valid: boolean;
   errors: string[];
-  matches: Array<{ id: string; winnerId: string }>;
+  matches: Array<{
+    id: string;
+    winnerId: string;
+    health?: Record<string, number>;
+    energy?: Record<string, number>;
+    damageTimeline?: unknown[];
+  }>;
 };
 export type SavedAdjudication = {
   input_hash: string;

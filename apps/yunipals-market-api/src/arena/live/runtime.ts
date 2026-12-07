@@ -40,7 +40,7 @@ export function arenaOperationalPoolMax(
 ) {
   // Signing holds source + nonce locks; media holds source + job locks.
   // Provider checks and claims need another connection while those are held.
-  return contractVersion === 2
+  return contractVersion !== 1
     ? options.execution || options.media
       ? 3
       : 2
@@ -74,7 +74,7 @@ export async function arenaRuntime(options: ArenaRuntimeOptions = {}) {
     settings.entryFee !==
       (config.mediaKind === "anime" ? 1_000_000n : 2_000_000n) ||
     settings.winnerBps !== (config.mediaKind === "anime" ? 8000 : 7500) ||
-    settings.islandBps !== 500 ||
+    settings.islandBps !== (config.mediaKind === "comic" ? 1250 : 500) ||
     settings.joinWindow !== 604800 ||
     settings.strategyWindow !== 86400 ||
     settings.rulesHash !== config.rulesHash ||
@@ -94,7 +94,9 @@ export async function arenaRuntime(options: ArenaRuntimeOptions = {}) {
           config.eligibilityRegistry!,
           config.fighterAssetsOrigin,
           fetch,
-          "media" in catalog.manifest
+          "media" in catalog.manifest &&
+            catalog.manifest.media &&
+            "recipeSha256" in catalog.manifest.media
             ? catalog.manifest.media.recipeSha256
             : undefined
         )
@@ -134,7 +136,7 @@ export async function arenaRuntime(options: ArenaRuntimeOptions = {}) {
       ? new pg.Pool({
           connectionString: native.databaseUrl,
           application_name: "arena_native_source",
-          max: config.contractVersion === 2 ? 2 : 4,
+          max: config.contractVersion !== 1 ? 2 : 4,
           connectionTimeoutMillis: 2000,
           statement_timeout: 5000,
           lock_timeout: 2000,

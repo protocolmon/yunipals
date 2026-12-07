@@ -1,6 +1,6 @@
 # Ponder runtime fixes
 
-An optional Node 24 preload that corrects two Ponder 0.17.5 bugs in memory, using
+An optional Node 24 preload that corrects three Ponder 0.17.5 bugs in memory, using
 Node's synchronous loader hooks. Installed dependency files, the build ID, the
 schema, RPC budgets and finality policy are all unchanged.
 
@@ -27,6 +27,12 @@ for every chain.
 Together, these held Base at about 150 log requests per round at about 3 requests
 per second. A round took 63 seconds, which is longer than the 30-second exit allows.
 
+Cached recovery also retains its initial 25-block batch size forever when no RPC
+work is needed. A long empty or cached prefix can monopolize the event loop for
+millions of iterations. The preload grows those batches by 1.5, capped at Ponder’s
+existing 100,000-block bound. Every range still receives the normal missing-data
+checks; checkpoints and cache contents are not changed.
+
 ## Configuration
 
 The managed launcher accepts one preload, so use the file that also loads the
@@ -47,7 +53,7 @@ node /path/to/lib/profiling/preload.mjs --check
 
 Startup fails explicitly if the installed files differ from the pinned checksums.
 `yunipals_ponder_fixes_enabled` in the service journal confirms activation. Recheck
-both fixes against upstream, and delete this preload if they are resolved, when
+all fixes against upstream, and delete this preload if they are resolved, when
 upgrading Ponder.
 
 ## Verification
@@ -63,3 +69,7 @@ with and without the preload, so the unfixed run must reproduce each bug. They c
 identical fetched and stored logs, topic-filtered events staying separate, range
 splitting on dense responses, limit recovery only under sustained saturation, and
 the profiler running alongside the fixes.
+
+The cached-recovery regression checks complete block coverage, identical final
+progress, no RPC or database writes, and bounded batch counts over a million-block
+empty prefix, using the real local sync generator with and without the preload.

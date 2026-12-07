@@ -46,6 +46,7 @@ export function parseDasAsset(value: unknown, requestedMint: string): DasAsset {
     asset.burnt &&
     owner !== null &&
     owner !== undefined &&
+    owner !== "" &&
     !isSolanaAddress(owner)
   )
     throw new Error("das_owner_invalid");

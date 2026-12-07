@@ -40,7 +40,7 @@ export function applyArenaEvent(
   previous: ArenaTournament | null,
   eventName: string,
   args: Record<string, unknown>,
-  mediaKind: "video" | "anime" = "video"
+  mediaKind: "video" | "anime" | "comic" = "video"
 ): ArenaTransition {
   const credits: ArenaCreditChange[] = [];
   if (eventName === "Claimed") {
@@ -158,7 +158,9 @@ export function applyArenaEvent(
       break;
     }
     case "PayoutsReleased": {
-      const videoHash = hash(args.videoHash);
+      const videoHash = hash(
+        mediaKind === "comic" ? args.comicHash : args.videoHash
+      );
       if (
         state.phase !== "settled" ||
         state.videoHash ||

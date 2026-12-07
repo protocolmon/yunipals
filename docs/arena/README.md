@@ -1,146 +1,74 @@
-# Yunipals Arena
+# Yunipals Comic Arena
 
-Four owned Yunipal NFTs enter a tournament on Base. Each pays 2 USDC; the champion
-receives 6 USDC, the island host 0.40 USDC and operations 1.60 USDC. The roster
-plays two semifinals and a final, followed by one 24-second battle film.
+Four owned Yunipal NFTs enter one tournament on Base, paying 2 USDC each. Two
+semifinals and a final produce a four-page comic: cover, semifinal one, semifinal
+two and final. The champion receives the comic NFT and 6 USDC; the island
+beneficiary receives 1 USDC and AI/operations receives 1 USDC.
 
-The live deployment is recorded in [public-deployment.json](public-deployment.json).
-This repository publishes the contracts, indexing, server, website, referee rules,
-video prompt compiler, tests and deployment templates. Operator credentials,
-private player submissions, databases, backup inventories and internal launch
-records are excluded. Historical generated films and experiment folders are not
-required to build the application.
+## Battle and publication
 
-## How a tournament works
+The existing Video Arena eligibility and combat rules remain in force. The first
+entrant funds the Chainlink VRF island draw separately in ETH; excess is refunded
+or becomes withdrawable credit. Four seats and the selected island open the
+24-hour strategy window. Signed strategies stay private until input disclosure;
+missing strategies receive deterministic legal fallback attacks.
 
-1. The first paid entry requests Chainlink VRF. All 898 published Base islands
-   participate; each Genesis island has three tickets and each Personal one has
-   one (1,948 tickets total).
-2. Four seats and the selected island open a 24-hour strategy window. Owners
-   submit custom signed strategies to the central server. Strategies remain
-   private until the complete input is ready.
-3. A missed strategy gets a deterministic random legal attack and retains its
-   entry fee in the pool. The original submitted strategies stay unchanged.
-4. One centralized LLM referee resolves the bracket. Deterministic validation
-   checks the result before settlement. The accepted result is fixed before video
-   production; VRF proves the island selection, not the referee's judgment.
-5. Runware produces three opening images and six Grok video clips at 720p. The
-   first successful assets are used, with no automatic quality rerolls. The
-   website exposes judging evidence and saved generation prompts after reveal.
-6. All payouts become claimable after the completed film is published and its
-   hash is confirmed onchain. The frontend waits for the indexed transaction
-   effect before declaring completion.
+One `gpt-6.1-sol` request with **high** reasoning resolves the entire bracket.
+Deterministic validation must accept the result before settlement. VRF proves
+island selection; the centralized referee interprets strategies. Artwork never
+changes the accepted winner.
 
-An unfilled tournament expires after seven days. An unsettled result expires
-24 hours after input freeze; full refunds apply. There is no early withdrawal.
-The entering wallet retains its entry and prize if the NFT is transferred. The
-island beneficiary is fixed when its selection is finalized. Onchain settlements
-can reveal winners before video playback; the server operator can read unrevealed
-strategies. Failed video production retains the accepted result and requires
-technical recovery before payout release.
+The image worker creates four `gpt-image-2.6-sunburst` images at **high** quality,
+1024 × 1536. Prompts bind the original fighter artwork, island, accepted actions,
+winners and final health/energy. Durable per-page receipts allow safe recovery
+without repeating completed paid requests. An ambiguous paid request requires
+investigation rather than automatic resubmission.
 
-## Anime applications and entry
+After verifying public metadata and image delivery, publication atomically mints
+one `ArenaComics` ERC-721 to the champion's entering wallet and releases the
+6/1/1 USDC credits. This is a separate collection with no grading. Anyone can read
+the cover and three battle pages, inspect the battle evidence or download the
+PDF. NFT transfers change collection ownership, not the original prize recipient.
 
-Anime eligibility follows the NFT and its current owner. Owners apply from the
-Anime Arena section of their Base OG Yunipal's collection detail page; the
-application transaction costs Base gas only. `/arena/anime/studio` shows the
-application and artwork review queue. Join pages link to the connected wallet's
-OG Airdrop collection and this queue.
+Unfilled tournaments expire after seven days; unresolved battles expire after
+24 hours from input freeze and refund entries. There is no early withdrawal.
+Media failure retains the accepted result and holds publication/payouts for
+technical recovery.
 
-Entry verifies ownership, registry approval, recipe-v2 artwork and current
-traits. Application alone does not make a fighter eligible, and approval follows
-the NFT on transfer. Anime services report `entryMode: public` when enabled;
-legacy `ARENA_LAUNCH_MODE=pilot` and `ARENA_PILOT_WALLETS` settings no longer
-restrict Anime owners. `ARENA_ENTRIES_ENABLED`, contract pause controls and
-capacity checks still apply. Video retains its configurable pilot/public policy.
+## Data boundary
 
-## Source map
+The website reads indexed APIs only. Ownership, credits, NFT issuance and exact
+transaction effects come from canonical indexer evidence. Balance, allowance
+and draw quotes are persisted block-bound observations maintained by a worker;
+HTTP reads never proxy chain RPC requests. Wallets sign and submit transactions.
+The UI waits for indexed confirmation and refreshed views before showing success.
 
-- `contracts/arena`: Foundry contracts, tests and pinned dependency installer.
-- `apps/yunipals-market-api/src/arena/live`: production API and supervised workers.
-- `apps/yunipals-market-api/src/arena`: local laboratory, catalog and shared logic.
-- `apps/yunipals-home-web/src/pages/arena`: live website and local lab.
-- `packages/yunipals-market-core/src/arena*.ts`: shared ABI, rules and UI types.
-- `scripts/arena`: deterministic validation, prompt compilation and film assembly.
-- `rules-v2`: exact combat rules, referee instructions and output schema.
-- `identity-registry-v1`: four reviewed public artwork profiles and references.
-- `ops/arena`: deployment templates, encrypted backups and recovery tooling.
+## Delivery
 
-Do not reformat `scripts/arena/referee.py` or change frozen rules/identity data
-without a rules-version plan: their hashes are bound into the live rules hash.
+This replaces the video/anime public experiences with `/arena` and
+`/arena/comics`. Deployment is fresh: no historical import, compatibility routes
+or migration. Old onchain records are immutable. Retired services and sources
+must be removed during operator cutover; the implementation does not modify
+running services or deploy contracts automatically.
 
-## Development
+- [Implementation plan](comic-arena-implementation-plan.md)
+- [Deployment and launch gates](../../ops/comic-arena/README.md)
+- [Implementation verification](comic-arena-verification.md)
 
-Use Node 24.18.1, pnpm 9.12.0 and Python 3.12+. From the repository root:
+Focused checks:
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm typecheck
 pnpm build
-pnpm --filter @protopals/yunipals-market-api typecheck
-python3 -m pip install jsonschema
-python3 scripts/arena/test_referee.py
-pnpm --filter @protopals/yunipals-market-api test:arena:input
-pnpm --filter @protopals/yunipals-market-api test:arena
+forge test --root contracts/arena --match-contract YunipalsComicArenaTest
+pnpm --filter @protopals/yunipals-home-web test:arena
+pnpm --filter @protopals/yunipals-home-web test:arena:ui
+pnpm --filter @protopals/yunipals-market-api test:arena:comic
+pnpm --filter @protopals/yunipals-market-api test:arena:comic-anvil
+pnpm --filter @protopals/yunipals-indexer exec vitest run test/comic-arena.test.ts
 ```
 
-The laboratory uses test randomness and is separate from paid Base tournaments:
-
-```sh
-ARENA_LAB=1 pnpm --filter @protopals/yunipals-market-api dev:arena
-```
-
-For the optional `/arena-lab` browser UI, run the web dev server and configure a
-local reverse proxy for `/api/arena` to `http://127.0.0.1:53901`. The standalone
-lab API and tests work without a browser proxy. Provider operations require explicit flags and local
-credentials; the ordinary lab tests do not generate paid media. The historical
-operator lab pipeline additionally uses a locally installed `codex` CLI.
-
-For the production integration tests, provision a **dedicated disposable**
-PostgreSQL database, set `ARENA_TEST_DATABASE_URL` and run:
-
-```sh
-cd apps/yunipals-market-api
-node --import tsx --test --test-concurrency=1 src/arena/live/live.test.ts src/arena/live/ongoing.test.ts src/arena/live/storage.test.ts src/arena/live/recovery.test.ts
-```
-
-Never point tests at a production database. Contract setup and tests are described
-in [the Foundry README](../../contracts/arena/README.md).
-
-The API CI job provisions a separate `yunipals_arena_test` database for these
-checks, alongside the marketplace database and its restricted runtime role.
-`pnpm test:api` discovers all `*.test.ts` files, including the Arena database tests.
-
-The standalone local-chain lifecycle check is deliberately named
-`anvil.integration.ts` and runs explicitly with
-`pnpm --filter @protopals/yunipals-market-api test:arena:anvil`. It additionally
-requires a fresh Anvil chain (chain ID 8453, port 55442), compiled Foundry test
-contracts, FFmpeg, and the checksum-verified island artwork cache. It is separate
-from the PostgreSQL CI job and uses mocked AI providers, without paid generation.
-
-## Public island assets
-
-The exact 898 assignments, 898 metadata records and ten combat profiles are
-included as ordinary files at the paths used by the deployed catalog. Their
-published hashes and VRF seed are public reveal data, not wallet secrets.
-Island PNGs (~1.85 GB) stay on the public asset server. Download only needed images
-for local media work, or the entire set for the offline server release inspector:
-
-```sh
-python3 scripts/arena/fetch_island_art.py --token-id 1122 --download
-python3 scripts/arena/fetch_island_art.py --token-id 1122
-# Complete production image cache:
-python3 scripts/arena/fetch_island_art.py --download
-```
-
-Downloads are bounded and verified against the committed SHA-256 checksums.
-The code build and catalog/contract tests need no island-image downloads.
-The included soundtrack is **Split In Synapse** by Kevin MacLeod, documented as
-CC BY 4.0 in its [credits](../islands/race-film-v4/audio/CREDITS.txt). Preserve those
-credits with films. The repository MIT license covers source code; separate media
-credits and third-party dependency licenses remain applicable.
-
-## Production
-
-See [the operations guide](../../ops/arena/README.md). The existing live contract
-must not be redeployed just to update application code. Source publication does
-not perform any deployment, paid generation or chain transaction.
+Database tests require isolated local test databases; browser tests accept
+`CHROME_BINARY`. The Anvil rehearsal starts its own local chain and uses real
+Ponder handlers/readers against a test-only schema. It does not run Ponder's RPC
+sync engine. Real-provider rehearsals are manual and never run in CI.

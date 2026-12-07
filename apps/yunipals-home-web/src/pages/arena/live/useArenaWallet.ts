@@ -1,12 +1,5 @@
+import { comicArenaAbi } from "@protopals/yunipals-market-core/comicArenaAbi";
 import { readArenaJoinPayment } from "@/lib/arenaPayment";
-import {
-  arenaCallsEntryHash,
-  arenaCallsRejected,
-  clearArenaCalls,
-  readArenaCalls,
-  saveArenaCalls,
-  type PendingArenaCalls
-} from "@/lib/arenaCalls";
 import { arenaV2Abi } from "@protopals/yunipals-market-core/arenaV2Abi";
 import { arenaMode } from "@protopals/yunipals-market-core/arenaProtocol";
 import { base } from "viem/chains";
@@ -23,11 +16,9 @@ import {
 } from "viem";
 import {
   useAccount,
-  usePublicClient,
   useSignMessage,
   useSignTypedData,
   useSwitchChain,
-  useWalletClient,
   useWriteContract
 } from "wagmi";
 import { arenaAbi } from "@protopals/yunipals-market-core/arenaAbi";
@@ -88,8 +79,6 @@ export function useArenaWallet(
   const deployment = useArenaDeployment();
   const arenaRequest = useArenaRequest();
   const { address, chainId } = useAccount();
-  const client = usePublicClient({ chainId: 8453 });
-  const { data: walletClient } = useWalletClient({ chainId: 8453 });
   const { switchChainAsync } = useSwitchChain();
   const { signMessageAsync } = useSignMessage();
   const { signTypedDataAsync } = useSignTypedData();
@@ -110,11 +99,7 @@ export function useArenaWallet(
   const guard = useRef(false);
   const scope =
     address && config
-      ? arenaTransactionScope(
-          address,
-          config.contract,
-          config.contractVersion === 2 ? deployment.kind : undefined
-        )
+      ? arenaTransactionScope(address, config.contract, deployment.kind)
       : null;
   const currentScope = useRef(scope);
   const privateScope = useRef<{
@@ -126,33 +111,18 @@ export function useArenaWallet(
   const [operation, setOperation] = useState<PendingArenaTransaction | null>(
     null
   );
-  const [calls, setCalls] = useState<PendingArenaCalls | null>(null);
-  const visibleCalls =
-    calls &&
-    arenaTransactionScope(calls.wallet, calls.contract, calls.mediaKind) ===
-      scope
-      ? calls
-      : null;
   const visibleOperation =
     operation &&
     operation.wallet.toLowerCase() === address?.toLowerCase() &&
     operation.contract.toLowerCase() === config?.contract.toLowerCase() &&
-    operation.mediaKind ===
-      (config?.contractVersion === 2 ? deployment.kind : undefined)
+    operation.mediaKind === deployment.kind
       ? operation
       : null;
   const pendingFighter = transactionPending(visibleOperation)
     ? transactionFighter(visibleOperation)
     : null;
-  const entryProgress = visibleCalls
-    ? {
-        key: arenaFighterKey(visibleCalls.fighter),
-        label:
-          busy === "Approve USDC and enter together in your wallet"
-            ? "Confirm in wallet…"
-            : "Confirming entry…"
-      }
-    : pendingFighter && visibleOperation
+  const entryProgress =
+    pendingFighter && visibleOperation
       ? {
           key: arenaFighterKey(pendingFighter),
           label:
@@ -188,9 +158,6 @@ export function useArenaWallet(
   const resumeRef = useRef<(value: PendingArenaTransaction) => Promise<void>>(
     async () => {}
   );
-  const resumeCallsRef = useRef<(value: PendingArenaCalls) => Promise<void>>(
-    async () => {}
-  );
   useEffect(() => {
     const prior = privateScope.current;
     if (
@@ -214,37 +181,14 @@ export function useArenaWallet(
     setTransaction(null);
     const value =
       address && config
-        ? readArenaTransaction(
-            address,
-            config.contract,
-            config.contractVersion === 2 ? deployment.kind : undefined
-          )
+        ? readArenaTransaction(address, config.contract, deployment.kind)
         : null;
     setOperation(value);
-    const savedCalls =
-      address && config
-        ? readArenaCalls(
-            address,
-            config.contract,
-            config.contractVersion === 2 ? deployment.kind : undefined
-          )
-        : null;
-    setCalls(savedCalls);
-    if (!savedCalls && value && transactionPending(value))
-      void resumeRef.current(value);
+    if (value && transactionPending(value)) void resumeRef.current(value);
     return () => {
       tracker.current?.abort();
     };
   }, [scope]);
-  useEffect(() => {
-    if (!walletClient || !address || !config || guard.current) return;
-    const saved = readArenaCalls(
-      address,
-      config.contract,
-      config.contractVersion === 2 ? deployment.kind : undefined
-    );
-    if (saved) void resumeCallsRef.current(saved);
-  }, [scope, walletClient]);
   async function execute<T>(
     label: string,
     task: () => Promise<T>
@@ -345,6 +289,16 @@ export function useArenaWallet(
       const started = Date.now();
       while (valid()) {
         if (latest.state === "indexed") {
+          if (latest.action.kind === "approval" && config) {
+            const payment = await readArenaJoinPayment(
+              arenaRequest,
+              config,
+              latest.action.tournamentId,
+              latest.result?.blockNumber ?? latest.indexedThroughBlock ?? "0"
+            );
+            if (payment.allowance < BigInt(config.entryFee))
+              throw new Error("Indexed USDC allowance is insufficient.");
+          }
           onchainAnalytics.confirmed(8453, latest.hash);
           // Query invalidation waits for active views to refetch before showing success.
           await refresh();
@@ -413,73 +367,6 @@ export function useArenaWallet(
       /* Explicit status checking can renew an expired session. */
     }
   };
-  resumeCallsRef.current = async (value) => {
-    await execute("Checking combined entry", async () => {
-      await ensureSession("Checking combined entry");
-      await finishCalls(value);
-    });
-  };
-
-  function clearCalls(value: PendingArenaCalls) {
-    clearArenaCalls(value);
-    if (
-      currentScope.current ===
-      arenaTransactionScope(value.wallet, value.contract, value.mediaKind)
-    )
-      setCalls(null);
-  }
-
-  async function finishCalls(value: PendingArenaCalls, newlySubmitted = false) {
-    if (!walletClient)
-      throw new Error(
-        "Reconnect the same wallet to check your combined entry."
-      );
-    let hash: Hex | null = null;
-    try {
-      const status = await walletClient.waitForCallsStatus({
-        id: value.id,
-        pollingInterval: 1500,
-        timeout: 60_000
-      });
-      assertCurrent();
-      if (
-        status.chainId === 8453 &&
-        (status.statusCode === 400 ||
-          (status.statusCode === 500 && status.atomic))
-      ) {
-        clearCalls(value);
-        throw new Error(
-          "The combined entry did not complete. No entry fee was paid. You can try again."
-        );
-      }
-      hash = arenaCallsEntryHash(value, status);
-      if (!hash) throw new IndexingPending();
-    } catch (error) {
-      if (!readArenaCalls(value.wallet, value.contract, value.mediaKind))
-        throw error;
-      throw new Error(
-        "Your combined entry is retained. Check its status before trying another entry."
-      );
-    }
-    await confirmed(
-      hash,
-      { kind: "entry", ...value.fighter },
-      value.fighter,
-      (operation) => {
-        // Keep the batch recovery ID until its transaction hash is durable too.
-        if (
-          readArenaTransaction(value.wallet, value.contract, value.mediaKind)
-            ?.hash !== operation.hash
-        )
-          throw new Error(
-            "Your entry is retained in your wallet. Check its status to finish updating the page."
-          );
-        clearCalls(value);
-      },
-      newlySubmitted
-    );
-  }
-
   async function confirmed(
     hash: Hex,
     action: ArenaTransactionAction,
@@ -505,64 +392,12 @@ export function useArenaWallet(
         config.contract,
         hash,
         action,
-        config.contractVersion === 2 ? deployment.kind : undefined
+        deployment.kind
       ),
       fighter
     };
     remember(value);
     recorded?.(value);
-    if (!client) throw new Error("Base wallet connection is unavailable.");
-    let cancelled = false;
-    const receipt = await client.waitForTransactionReceipt({
-      hash,
-      onReplaced: (replacement) => {
-        cancelled = replacement.reason === "cancelled";
-        onchainAnalytics.replace(
-          8453,
-          value.hash,
-          replacement.transactionReceipt.transactionHash
-        );
-        value = {
-          ...value,
-          hash: replacement.transactionReceipt.transactionHash
-        };
-        remember(value);
-      }
-    });
-    if (receipt.status !== "success" || cancelled) {
-      onchainAnalytics.failed(
-        8453,
-        receipt.transactionHash,
-        cancelled ? "cancelled" : "reverted"
-      );
-      remember({ ...value, state: "failed" });
-      throw new Error(
-        cancelled
-          ? "Transaction cancelled."
-          : "Transaction reverted. This action did not complete."
-      );
-    }
-    onchainAnalytics.confirmed(8453, receipt.transactionHash);
-    value = { ...value, hash: receipt.transactionHash, state: "indexing" };
-    remember(value);
-    if (currentScope.current !== scope) throw new IndexingPending();
-    if (action.kind === "approval") {
-      const allowance = await client.readContract({
-        address: config.paymentToken,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [address, config.contract]
-      });
-      assertCurrent();
-      if (allowance < BigInt(config.entryFee)) {
-        remember({ ...value, state: "failed" });
-        throw new Error(
-          "The USDC allowance is too low for this entry. Please try again."
-        );
-      }
-      remember({ ...value, approvalConfirmed: true });
-      return;
-    }
     setBusy("Updating tournament data");
     await indexed(value);
   }
@@ -572,18 +407,13 @@ export function useArenaWallet(
     error,
     transaction,
     operation: visibleOperation,
-    pendingTransaction: !!visibleCalls || transactionPending(visibleOperation),
-    batchPending: !!visibleCalls,
+    pendingTransaction: transactionPending(visibleOperation),
+    batchPending: false,
     entryProgress,
     entryFeedback,
     strategyFeedback,
     checkStatus: () =>
       execute("Checking transaction status", async () => {
-        if (visibleCalls) {
-          await ensureSession("Checking combined entry");
-          await finishCalls(visibleCalls);
-          return;
-        }
         if (!visibleOperation || !transactionPending(visibleOperation)) return;
         await ensureSession("Checking transaction status");
         if (visibleOperation.action.kind === "approval")
@@ -613,9 +443,9 @@ export function useArenaWallet(
           setActiveEntry({ scope, fighter, label });
         };
         progress("Preparing…");
-        if (!config?.entriesEnabled || !client || !address)
+        if (!config?.entriesEnabled || !address)
           throw new Error("Paid entry is not open yet.");
-        if (visibleCalls || transactionPending(visibleOperation))
+        if (transactionPending(visibleOperation))
           throw new Error(
             "Check your pending transaction before entering again."
           );
@@ -628,21 +458,10 @@ export function useArenaWallet(
         }
         progress("Checking fighter…");
         assertCurrent();
-        const [allowance, balance, gasBalance] = await Promise.all([
-          client.readContract({
-            address: config.paymentToken,
-            abi: erc20Abi,
-            functionName: "allowance",
-            args: [address, config.contract]
-          }),
-          client.readContract({
-            address: config.paymentToken,
-            abi: erc20Abi,
-            functionName: "balanceOf",
-            args: [address]
-          }),
-          client.getBalance({ address })
-        ]);
+        const snapshot = await readArenaJoinPayment(arenaRequest, config, id);
+        const allowance = snapshot.allowance,
+          balance = snapshot.usdcBalance,
+          gasBalance = snapshot.nativeBalance;
         assertCurrent();
         if (balance < BigInt(config.entryFee))
           throw new Error(
@@ -689,109 +508,6 @@ export function useArenaWallet(
         };
         let permit = await prepare();
         assertCurrent();
-        const initialPayment = await readArenaJoinPayment(client, config, id);
-        assertCurrent();
-        let atomic = false;
-        if (
-          // wallet_sendCalls lets the wallet choose the outer gas price. The
-          // first entrant's draw quote depends on that price, so use the normal
-          // transaction flow below, which submits the quoted fee caps too.
-          !initialPayment.firstEntry &&
-          allowance < BigInt(config.entryFee) &&
-          walletClient?.account.address.toLowerCase() === address.toLowerCase()
-        ) {
-          try {
-            const capabilities = await walletClient.getCapabilities<undefined>({
-              account: address
-            });
-            atomic = ["supported", "ready"].includes(
-              (capabilities[8453]?.atomic ?? capabilities[0]?.atomic)?.status ??
-                "unsupported"
-            );
-          } catch {
-            /* Conventional wallets use the two-confirmation flow. */
-          }
-          assertCurrent();
-        }
-        const batchPayment = atomic
-          ? await readArenaJoinPayment(client, config, id)
-          : null;
-        assertCurrent();
-        if (walletClient && batchPayment && !batchPayment.firstEntry) {
-          if (Number(permit.expiry) * 1000 < Date.now() + 60000)
-            permit = await admission();
-          const payment = batchPayment;
-          if (gasBalance <= payment.value)
-            throw new Error(
-              "Add ETH on Base to cover the island draw and network gas."
-            );
-          assertCurrent();
-          const batch: PendingArenaCalls = {
-            id: toHex(crypto.getRandomValues(new Uint8Array(32))),
-            wallet: address,
-            contract: config.contract,
-            mediaKind:
-              config.contractVersion === 2 ? deployment.kind : undefined,
-            fighter
-          };
-          // Refuse to send if the recovery record cannot be saved.
-          saveArenaCalls(batch);
-          setCalls(batch);
-          progress("Confirm in wallet…");
-          setBusy("Approve USDC and enter together in your wallet");
-          let response;
-          try {
-            response = await walletClient.sendCalls({
-              id: batch.id,
-              account: address,
-              chain: base,
-              forceAtomic: true,
-              experimental_fallback: false,
-              calls: [
-                {
-                  to: config.paymentToken,
-                  abi: erc20Abi,
-                  functionName: "approve",
-                  args: [
-                    config.contract,
-                    BigInt(config.entryFee) * BigInt(approvalEntries)
-                  ]
-                },
-                {
-                  to: config.contract,
-                  abi: arenaAbi,
-                  functionName: "join",
-                  args: [
-                    BigInt(id),
-                    {
-                      ...permit.entry,
-                      nftChainId: BigInt(permit.entry.nftChainId),
-                      tokenId: BigInt(permit.entry.tokenId)
-                    },
-                    BigInt(permit.expiry),
-                    permit.signature
-                  ],
-                  value: payment.value
-                }
-              ]
-            });
-          } catch (error) {
-            if (arenaCallsRejected(error)) {
-              clearCalls(batch);
-              throw error;
-            }
-            throw new Error(
-              "Your wallet may have submitted the combined entry. Check its status before trying again."
-            );
-          }
-          const submitted = { ...batch, id: response.id };
-          saveArenaCalls(submitted);
-          assertCurrent();
-          setCalls(submitted);
-          setBusy("Confirming your entry on Base");
-          await finishCalls(submitted, true);
-          return;
-        }
         if (allowance < BigInt(config.entryFee)) {
           progress("Approve in wallet…");
           setBusy(
@@ -816,7 +532,7 @@ export function useArenaWallet(
         if (Number(permit.expiry) * 1000 < Date.now() + 60000)
           permit = await admission();
         assertCurrent();
-        const payment = await readArenaJoinPayment(client, config, id);
+        const payment = await readArenaJoinPayment(arenaRequest, config, id);
         const joinArgs = [
           BigInt(id),
           {
@@ -827,27 +543,6 @@ export function useArenaWallet(
           BigInt(permit.expiry),
           permit.signature
         ] as const;
-        if (config.contractVersion === 2 && payment.fees) {
-          const [gas, balance] = await Promise.all([
-            client.estimateContractGas({
-              account: address,
-              address: config.contract,
-              abi: arenaV2Abi,
-              functionName: "join",
-              args: joinArgs,
-              value: payment.value,
-              ...payment.fees
-            }),
-            client.getBalance({ address })
-          ]);
-          if (
-            balance <
-            payment.value + ((gas * 125n) / 100n) * payment.fees.maxFeePerGas
-          )
-            throw new Error(
-              `You need ${formatEther(payment.value)} ETH for the island draw, plus enough ETH for network gas.`
-            );
-        }
         assertCurrent();
         progress("Confirm in wallet…");
         setBusy(
@@ -860,11 +555,10 @@ export function useArenaWallet(
             chainId: 8453,
             account: address,
             address: config.contract,
-            abi: arenaAbi,
+            abi: comicArenaAbi,
             functionName: "join",
-            ...(config.contractVersion === 2
-              ? { value: payment.value, ...payment.fees }
-              : {}),
+            value: payment.value,
+            ...payment.fees,
             args: joinArgs
           }),
           {
@@ -982,7 +676,7 @@ export function useArenaWallet(
         async () => {
           if (!config || !address)
             throw new Error("Connect your wallet first.");
-          if (visibleCalls || transactionPending(visibleOperation))
+          if (transactionPending(visibleOperation))
             throw new Error(
               "Check your pending transaction before claiming again."
             );
@@ -993,30 +687,20 @@ export function useArenaWallet(
             target.toLowerCase() === config.contract.toLowerCase()
           )
             throw new Error("Choose a valid refund recipient.");
-          if (refund && config.contractVersion !== 2)
+          if (refund && config.contractVersion !== 3)
             throw new Error("This arena has no entrant-funded draw refunds.");
           await ensureSession(
             refund ? "Claiming unused draw-fee ETH" : "Claiming your USDC"
           );
           if (chainId !== 8453) await switchChainAsync({ chainId: 8453 });
-          const hash =
-            config.contractVersion === 2
-              ? await writeContractAsync({
-                  chainId: 8453,
-                  account: address,
-                  address: config.contract,
-                  abi: arenaV2Abi,
-                  functionName: refund ? "claimRandomnessRefund" : "claim",
-                  args: [arenaMode(deployment.kind), target]
-                })
-              : await writeContractAsync({
-                  chainId: 8453,
-                  account: address,
-                  address: config.contract,
-                  abi: arenaAbi,
-                  functionName: "claim",
-                  args: [address]
-                });
+          const hash = await writeContractAsync({
+            chainId: 8453,
+            account: address,
+            address: config.contract,
+            abi: comicArenaAbi,
+            functionName: refund ? "claimRandomnessRefund" : "claim",
+            args: [target]
+          });
           await confirmed(
             hash,
             refund

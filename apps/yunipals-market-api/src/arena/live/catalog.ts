@@ -35,8 +35,30 @@ export function loadModeArenaCatalog(
   if (version === 1) return base;
   const manifest = {
     ...base.manifest,
-    version: "arena-shared-modes-input-v2",
+    version:
+      version === 3 ? "arena-comic-input-v1" : "arena-shared-modes-input-v2",
     arenaMode: kind,
+    ...(kind === "comic"
+      ? {
+          economics: {
+            entryMicrousd: 2000000,
+            winnerMicrousd: 6000000,
+            islandMicrousd: 1000000,
+            operationsMicrousd: 1000000
+          },
+          media: {
+            policy: "arena-comic/v1",
+            model: "gpt-image-2.6-sunburst",
+            quality: "high",
+            pages: 4
+          },
+          policies: {
+            ...base.manifest.policies,
+            settlement:
+              "result fixed before comic generation; publication atomically mints the four-page comic to the champion's entering wallet and releases the 6/1/1 USDC credits"
+          }
+        }
+      : {}),
     randomnessFunding: {
       policy: "first-entrant-randomness-v1",
       payer: "first successful entrant",
@@ -127,8 +149,8 @@ export function loadLiveArenaCatalog(root: string) {
     referee: {
       provider: "openai",
       model: "gpt-6.1-sol",
-      reasoning: "xhigh",
-      maxOutputTokens: 32000,
+      reasoning: "high",
+      maxOutputTokens: 24000,
       serviceTier: "default",
       candidatePolicy: "first candidate only"
     },
@@ -136,7 +158,7 @@ export function loadLiveArenaCatalog(root: string) {
       entryMicrousd: 2000000,
       winnerMicrousd: 6000000,
       islandMicrousd: 400000,
-      operationsMicrousd: 1600000
+      operationsMicrousd: 2400000
     },
     timing: {
       joinSeconds: 604800,

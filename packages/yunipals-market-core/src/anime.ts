@@ -324,7 +324,8 @@ export function parseAnimeLoadout(
   return [chosen[0], chosen[1]];
 }
 
-export function arenaEconomics(kind: "video" | "anime" = "video") {
+export function arenaEconomics(kind: "video" | "anime" | "comic" = "video") {
+  if (kind === "comic") return { entry: 2000000n, winner: 6000000n, island: 1000000n, operations: 1000000n };
   return kind === "anime"
     ? {
         entry: 1000000n,

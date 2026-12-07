@@ -24,9 +24,9 @@ export async function selectedArenaRuntimeSource(options: {
     id: string;
     contract: Address;
     startBlock: bigint;
-    contractVersion?: 1 | 2;
+    contractVersion?: 1 | 2 | 3;
   };
-  mediaKind?: "video" | "anime";
+  mediaKind?: "video" | "anime" | "comic";
   base: Pick<PublicClient, "getBlock" | "getChainId">;
 }) {
   const { pool, sourcePool, native, deployment, base } = options;

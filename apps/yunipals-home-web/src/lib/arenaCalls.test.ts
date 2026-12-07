@@ -134,36 +134,21 @@ test("only explicit pre-submission rejections release a batch for retry", () => 
   assert.equal(arenaCallsRejected(new Error("Request timed out")), false);
 });
 
-test("a checked allowance releases only approval waits; entry still needs canonical indexing", () => {
+test("approval and entry remain pending until canonical indexing", () => {
   const approval = newArenaTransaction(
     batch.wallet,
     batch.contract,
     hash,
-    { kind: "approval", tournamentId: "2" },
-    "anime"
+    { kind: "approval", tournamentId: "1" },
+    "comic"
   );
-  assert.equal(transactionPending({ ...approval, state: "indexing" }), true);
-  assert.equal(
-    transactionPending({
-      ...approval,
-      state: "indexing",
-      approvalConfirmed: true
-    }),
-    false
-  );
-  const entry = newArenaTransaction(
-    batch.wallet,
-    batch.contract,
-    hash,
-    { kind: "entry", ...batch.fighter },
-    "anime"
-  );
-  assert.equal(
-    transactionPending({
-      ...entry,
-      state: "indexing",
-      approvalConfirmed: true
-    }),
-    true
-  );
+  for (const state of [
+    "submitted",
+    "confirming",
+    "indexing",
+    "reorged",
+    "delayed"
+  ] as const)
+    assert.equal(transactionPending({ ...approval, state }), true);
+  assert.equal(transactionPending({ ...approval, state: "indexed" }), false);
 });

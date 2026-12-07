@@ -1,3 +1,5 @@
+import { verifyPublicComic } from "./comicPublication";
+import { requireNativePublication } from "./mediaPublication";
 import { readArenaPaused, readArenaNextId } from "./protocol";
 import {
   arenaMode,
@@ -232,7 +234,10 @@ export class NativeArenaControl {
       this.client.readContract({
         address: this.service.contract,
         abi: this.service.contractAbi,
-        functionName: "publishedVideoHash",
+        functionName:
+          this.service.contractVersion === 3
+            ? "publishedComicHash"
+            : "publishedVideoHash",
         args: [BigInt(id)],
         blockNumber: head.number
       }),
@@ -259,6 +264,23 @@ export class NativeArenaControl {
       this.storage,
       context
     );
+    if (this.service.contractVersion === 3) {
+      const base = process.env.ARENA_PUBLIC_API_URL;
+      if (!base || new URL(base).protocol !== "https:")
+        throw new Error("Public comic API URL is required.");
+      const publication = await requireNativePublication(
+        this.service,
+        this.storage!,
+        id,
+        { incarnation: context.incarnation }
+      );
+      const metadataURI = await verifyPublicComic(publication.manifest, base);
+      return encodeFunctionData({
+        abi: this.service.contractAbi,
+        functionName: "publishComic",
+        args: [BigInt(id), film, metadataURI]
+      });
+    }
     return encodeFunctionData({
       abi: this.service.contractAbi,
       functionName: "releasePayouts",

@@ -78,7 +78,10 @@ try {
   resultOf(await build.executeIndexingFunctions());
   const schemaBuild = resultOf(build.compileSchema({ schema, preBuild }));
   const tables = Object.values(schema).filter(isTable);
-  assert.equal(tables.length, 31);
+  assert.equal(tables.length, 32);
+  assert.ok(
+    tables.some((table) => getTableConfig(table).name === "arena_comic")
+  );
   assert.ok(
     tables.some(
       (table) => getTableConfig(table).name === "portal_competition_rules"

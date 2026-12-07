@@ -60,7 +60,9 @@
     "serve": "node scripts/social/serve.mjs",
     "test:social:ui": "node scripts/social/test-ui.mjs",
     "test:grading:compose:ui": "node scripts/test-grading-compose-ui.mjs",
-    "test:gifts:ui": "node scripts/test-grading-gifts-ui.mjs"
+    "test:gifts:ui": "node scripts/test-grading-gifts-ui.mjs",
+    "test:arena": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/arenaTransactions.test.ts src/lib/arenaCalls.test.ts src/lib/arenaMedia.test.ts src/lib/sharedArenaDeployment.test.ts src/lib/arenaBoundary.test.ts",
+    "test:arena:ui": "node scripts/test-comic-reader-ui.mjs"
   },
   "dependencies": {
     "@protopals/yunipals-market-core": "workspace:*",

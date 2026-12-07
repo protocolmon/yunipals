@@ -135,7 +135,7 @@ test("filled tournaments can open third/fourth lobbies after pilot expiry, while
     );
     assert.equal((await f.capacity.check(true)).ready, true);
     await f.capacity.save({ ...funded(), runwareMicrousd: 3_599_999 });
-    await assert.rejects(f.capacity.check(true), /video funds/);
+    await assert.rejects(f.capacity.check(true), /comic generation funds/);
     await f.capacity.save({ ...funded(), mediaQuotaBytes: 12 * gib });
     await assert.rejects(f.capacity.check(true), /queued battle storage/);
     await f.capacity.save({ ...funded(), diskFreeBytes: 12 * gib });
@@ -176,7 +176,7 @@ test("entrant-funded capacity removes only the legacy draw reserve gate", async 
     await shared.save({ ...snapshot, refereeGasWei: "0" });
     await assert.rejects(shared.check(true), /operating funds/);
     await shared.save({ ...snapshot, runwareMicrousd: 0 });
-    await assert.rejects(shared.check(true), /video funds/);
+    await assert.rejects(shared.check(true), /comic generation funds/);
     await shared.save({ ...snapshot, diskFreeBytes: 0 });
     await assert.rejects(shared.check(true), /operating funds/);
   } finally {

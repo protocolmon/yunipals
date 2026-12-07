@@ -57,11 +57,11 @@ export function ArenaNavigation({ section }: { section?: ArenaSection }) {
         className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-muted sm:text-sm"
       >
         <Link
-          to={`${deployment.basePath}/watch`}
-          aria-current={pathname.endsWith("/watch") ? "page" : undefined}
+          to={`${deployment.basePath}/comics`}
+          aria-current={pathname.endsWith("/comics") ? "page" : undefined}
           className="rounded hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
         >
-          Watch battles
+          Read comics
         </Link>
         <Link
           to={`${deployment.basePath}/rules`}
@@ -70,15 +70,6 @@ export function ArenaNavigation({ section }: { section?: ArenaSection }) {
         >
           <ScrollText size={14} aria-hidden="true" /> How it works
         </Link>
-        {deployment.kind === "anime" && (
-          <Link
-            to="/arena/anime/studio"
-            aria-current={pathname.endsWith("/studio") ? "page" : undefined}
-            className="rounded hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
-          >
-            Fighter approvals
-          </Link>
-        )}
       </nav>
     </div>
   );

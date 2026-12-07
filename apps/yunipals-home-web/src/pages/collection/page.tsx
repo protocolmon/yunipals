@@ -1,5 +1,4 @@
 import { TransactionLink, TransactionRow } from "@/components/ui/transaction";
-import { AnimeFighterCard } from "@/pages/arena/anime/AnimeFighterCard";
 import {
   useInfiniteQuery,
   useQuery,
@@ -408,13 +407,6 @@ function TokenDetail({
             )}
           </div>
         </section>
-        {chain === "base" && (
-          <AnimeFighterCard
-            key={tokenId}
-            tokenId={tokenId}
-            owner={token.owner}
-          />
-        )}
       </div>
     </main>
   );

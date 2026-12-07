@@ -83,18 +83,33 @@ export function assertSharedIndexerManifest(manifest: SourceManifest) {
     throw new Error(
       "Shared portal ingestion requires exactly four reviewed sources."
     );
+  const comicArena = arena.find(
+    (source) => source.contractName === "YunipalsComicArena"
+  );
+  const comics = arena.find((source) => source.contractName === "ArenaComics");
+  const comicPair =
+    !!comicArena &&
+    !!comics &&
+    arena.length === 2 &&
+    registry.length === 0 &&
+    comicArena.chainId === 8453 &&
+    comics.chainId === 8453 &&
+    comicArena.address !== comics.address &&
+    comicArena.startBlock === comics.startBlock;
+  const legacyPair =
+    arena.length === 1 &&
+    arena[0]!.contractName === "YunipalsArenaV2" &&
+    arena[0]!.chainId === 8453 &&
+    registry.length === 1 &&
+    registry[0]!.id === "anime-registry:8453" &&
+    registry[0]!.chainId === 8453;
   if (
     enabled.length !== 13 + portals.length + evolution.length ||
-    arena.length !== 1 ||
-    arena[0]!.contractName !== "YunipalsArenaV2" ||
-    arena[0]!.chainId !== 8453 ||
-    registry.length !== 1 ||
-    registry[0]!.id !== "anime-registry:8453" ||
-    registry[0]!.chainId !== 8453 ||
+    (!comicPair && !legacyPair) ||
     retainedIds.some((id) => !enabled.some((source) => source.id === id))
   )
     throw new Error(
-      "Shared ingestion requires eleven retained sources, the fighter registry and one Arena v2 source."
+      "Shared ingestion requires eleven retained sources and either a complete comic arena pair or the legacy arena and fighter registry."
     );
 }
 
@@ -121,12 +136,18 @@ export function assertRetainedIndexerSources(
 ) {
   validateSourceManifest(baseline);
   assertSharedIndexerManifest(target);
+  const replacesLegacyArena = target.sources.some(
+    (source) => source.enabled && source.contractName === "YunipalsComicArena"
+  );
   const existingArenaSources = baseline.sources
     .filter(
       (source) =>
         source.enabled &&
-        (source.feature === "anime-registry" ||
-          source.contractName === "YunipalsArenaV2")
+        ((!replacesLegacyArena &&
+          (source.feature === "anime-registry" ||
+            source.contractName === "YunipalsArenaV2")) ||
+          source.contractName === "YunipalsComicArena" ||
+          source.contractName === "ArenaComics")
     )
     .map((source) => source.id);
   const existingPortalSources = baseline.sources

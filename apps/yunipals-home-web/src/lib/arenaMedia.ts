@@ -12,14 +12,13 @@ export function arenaArtifactPath(
 ): string | null {
   if (media?.state !== "ready") return null;
   const path = `/tournaments/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(name)}`;
-  if (!media.incarnation && !media.publication) return path;
   if (
     !/^0x[0-9a-f]{64}$/.test(media.incarnation ?? "") ||
     !/^0x[0-9a-f]{64}$/.test(media.publication ?? "")
   )
     return null;
   return `${path}?${new URLSearchParams({
-    origin: media.incarnation!,
+    incarnation: media.incarnation!,
     publication: media.publication!
   })}`;
 }

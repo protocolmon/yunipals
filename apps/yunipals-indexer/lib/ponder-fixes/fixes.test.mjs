@@ -383,3 +383,44 @@ test("the composed preload keeps profiling and the fixes active together", async
   assert.equal(profile.durations["rpc_total.eth_getLogs"].count, 4);
   assert.equal(rows.find((row) => row.logRequests).logRequests.length, 4);
 });
+
+
+test("cached recovery covers every block without millions of tiny batches", async () => {
+  const program = `
+    import { getLocalSyncGenerator } from ${internal("runtime/historical.js")};
+    const hex = (n) => "0x" + n.toString(16);
+    const end = 1_000_000;
+    let batches = 0, completed = 0, rpcCalls = 0;
+    const metric = { set() {}, observe() {}, inc() {} };
+    const logger = { info() {}, warn() {}, trace() {}, debug() {} };
+    const filter = { type: "log", chainId: 8453, fromBlock: end + 1,
+      address: "0x" + "a".repeat(40), topic0: "0x" + "1".repeat(64),
+      topic1: null, topic2: null, topic3: null, include: [] };
+    const last = { number: hex(end), timestamp: hex(end) };
+    const syncProgress = { start: { number: "0x0", timestamp: "0x0" }, finalized: last };
+    const values = [];
+    for await (const value of getLocalSyncGenerator({
+      common: { logger, options: { command: "start", factoryAddressCountThreshold: 1000 },
+        shutdown: { add() {}, isKilled: false, abortController: new AbortController() },
+        metrics: new Proxy({}, { get: (_, name) => name === "ponder_historical_completed_blocks"
+          ? { inc(_, count) { batches++; completed += count; } } : metric }) },
+      chain: { id: 8453, name: "base", disableCache: false },
+      rpc: { request() { rpcCalls++; throw new Error("Unexpected RPC"); } },
+      database: { syncQB: { transaction() { throw new Error("Unexpected database write"); } } },
+      eventCallbacks: [{ filter }], cachedIntervals: new Map([[filter, []]]),
+      syncProgress, isCatchup: false
+    })) values.push(value);
+    console.log(JSON.stringify({ batches, completed, rpcCalls, values, current: syncProgress.current }));
+  `;
+  const [control, fixed] = (await Promise.all([
+    run([], program), run([preload], program)
+  ])).map((rows) => rows.find((row) => row.batches !== undefined));
+  assert.ok(control.batches > 38_000);
+  assert.ok(fixed.batches < 100);
+  for (const result of [control, fixed]) {
+    assert.equal(result.completed, 1_000_001);
+    assert.equal(result.rpcCalls, 0);
+    assert.deepEqual(result.values, [1_000_000]);
+    assert.equal(result.current.number, "0xf4240");
+  }
+});

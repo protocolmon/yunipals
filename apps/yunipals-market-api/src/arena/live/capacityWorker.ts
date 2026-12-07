@@ -29,7 +29,9 @@ const expiresAt =
     ? 0
     : Date.parse(process.env.ARENA_OPENAI_BUDGET_EXPIRES_AT ?? "");
 if (
-  (!key && process.env.ARENA_MEDIA_KIND !== "anime") ||
+  (!process.env.OPENAI_API_KEY &&
+    (process.env.ARENA_MEDIA_KIND ?? "comic") === "comic") ||
+  (!key && process.env.ARENA_MEDIA_KIND === "video") ||
   (!directorKey && process.env.ARENA_MEDIA_KIND === "anime") ||
   !storage ||
   !Number.isSafeInteger(allowance) ||
@@ -37,7 +39,7 @@ if (
   !Number.isSafeInteger(expiresAt)
 )
   throw new Error(
-    "Capacity worker requires Runware access, storage and valid OpenAI funding configuration."
+    "Capacity worker requires provider access, storage and valid OpenAI funding configuration."
   );
 const runtime = await arenaRuntime({
     native: arenaNativeConfiguration().mode === "unified"
@@ -72,7 +74,7 @@ try {
       );
       stage = "provider credit";
       const runwareMicrousd =
-        runtime.config.mediaKind === "anime"
+        runtime.config.mediaKind !== "video"
           ? 0
           : await (async () => {
               const taskUUID = randomUUID();
@@ -110,7 +112,7 @@ try {
       stage = "Base head and gas";
       const [block, gasPrice] = await Promise.all([
         base.getBlock({ blockTag: "latest" }),
-        runtime.config.contractVersion === 2
+        runtime.config.contractVersion !== 1
           ? Promise.resolve(0n)
           : base.getGasPrice()
       ]);
@@ -128,7 +130,7 @@ try {
         ]
       });
       const [available, maximum] =
-        runtime.config.contractVersion === 2
+        runtime.config.contractVersion !== 1
           ? [0n, 0n]
           : await base.multicall({
               blockNumber: block.number,
@@ -140,7 +142,7 @@ try {
             });
       stage = "draw and operating funds";
       const [quote, refereeGas, operatorGas, disk] = await Promise.all([
-        runtime.config.contractVersion === 2
+        runtime.config.contractVersion !== 1
           ? Promise.resolve(0n)
           : base.readContract({
               address: wrapper,
@@ -161,7 +163,7 @@ try {
       await runtime.capacity.save(
         {
           randomnessFunding:
-            runtime.config.contractVersion === 2 ? "first-entrant" : "reserve",
+            runtime.config.contractVersion !== 1 ? "first-entrant" : "reserve",
           runwareMicrousd,
           ...(openrouterMicrousd !== undefined ? { openrouterMicrousd } : {}),
           openaiFundingMode: fundingMode,

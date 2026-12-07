@@ -146,6 +146,11 @@ jobs:
         run: pnpm --filter @protopals/yunipals-market-api db:migrate
       - name: Create restricted marketplace role and disposable Arena database
         run: node .github/scripts/setup-test-databases.mjs marketplace
+      - name: Install isolated comic rendering dependencies
+        run: |
+          python3 -m venv /tmp/yunipals-comic-venv
+          /tmp/yunipals-comic-venv/bin/pip install -r scripts/boosters/requirements.txt
+          echo "/tmp/yunipals-comic-venv/bin" >> "$GITHUB_PATH"
       - run: pnpm test:api
 
   indexer-postgres:

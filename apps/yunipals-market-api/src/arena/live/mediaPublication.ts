@@ -1,3 +1,4 @@
+import { parseArenaComic } from "@protopals/yunipals-market-core/arenaComic";
 import {
   parseArenaDeployment,
   arenaKind
@@ -26,6 +27,27 @@ export const publishedMediaTypes: Record<string, string> = {
   "media-policy.json": "application/json",
   "credits.txt": "text/plain; charset=utf-8"
 };
+export const comicMediaTypes: Record<string, string> = {
+  "COVER.png": "image/png",
+  "SF1.png": "image/png",
+  "SF2.png": "image/png",
+  "FINAL.png": "image/png",
+  "COVER.webp": "image/webp",
+  "SF1.webp": "image/webp",
+  "SF2.webp": "image/webp",
+  "FINAL.webp": "image/webp",
+  "comic.json": "application/json",
+  "comic.pdf": "application/pdf",
+  "metadata.json": "application/json",
+  "input.json": "application/json",
+  "outcome.json": "application/json",
+  "prompts.json": "application/json",
+  "receipts.json": "application/json",
+  "media-policy.json": "application/json",
+  "credits.txt": "text/plain; charset=utf-8"
+};
+export const publicationTypes = (deployment: string) =>
+  deployment.endsWith(":comic") ? comicMediaTypes : publishedMediaTypes;
 type FileProof = { sha256: string; bytes: number };
 export type MediaPublicationManifest = {
   version: 1;
@@ -53,7 +75,9 @@ export function parseMediaPublication(
     !validHash(publicationHash) ||
     digest(value) !== publicationHash ||
     typeof value.deployment !== "string" ||
-    !/^8453:0x[0-9a-f]{40}(?::(?:video|anime))?$/.test(value.deployment) ||
+    !/^8453:0x[0-9a-f]{40}(?::(?:video|anime|comic))?$/.test(
+      value.deployment
+    ) ||
     typeof value.tournamentId !== "string" ||
     !/^[1-9][0-9]{0,77}$/.test(value.tournamentId) ||
     !validHash(value.incarnation) ||
@@ -63,7 +87,9 @@ export function parseMediaPublication(
     !/^[0-9a-f]{64}$/.test(value.filmSha256) ||
     !record(value.files) ||
     Object.keys(value.files).sort().join() !==
-      Object.keys(publishedMediaTypes).sort().join()
+      Object.keys(publicationTypes(String(value.deployment)))
+        .sort()
+        .join()
   )
     throw new Error("Media publication manifest is invalid.");
   const identity = parseArenaDeployment(value.deployment);
@@ -84,8 +110,14 @@ export function parseMediaPublication(
     )
       throw new Error("Media publication file proof is invalid.");
   }
-  if ((value.files["film.mp4"] as FileProof).sha256 !== value.filmSha256)
-    throw new Error("Media publication film proof differs.");
+  if (
+    (
+      value.files[
+        identity.version === 3 ? "comic.json" : "film.mp4"
+      ] as FileProof
+    ).sha256 !== value.filmSha256
+  )
+    throw new Error("Media publication content proof differs.");
   return value as MediaPublicationManifest;
 }
 
@@ -124,7 +156,10 @@ export async function verifyPublicationFile(
   name: string,
   expected: FileProof
 ) {
-  if (!Object.hasOwn(publishedMediaTypes, name))
+  if (
+    !Object.hasOwn(publishedMediaTypes, name) &&
+    !Object.hasOwn(comicMediaTypes, name)
+  )
     throw new Error("Unknown published media file.");
   const path = await within(folder, name);
   const info = await stat(path, { bigint: true });
@@ -148,15 +183,38 @@ export async function buildMediaPublication(
   identity: Omit<MediaPublicationManifest, "version" | "files" | "filmSha256">
 ) {
   const files: Record<string, FileProof> = {};
-  for (const name of Object.keys(publishedMediaTypes).sort()) {
+  for (const name of Object.keys(
+    publicationTypes(identity.deployment)
+  ).sort()) {
     const { sha256: checksum, bytes } = await fileProof(
       await within(folder, name)
     );
     files[name] = { sha256: checksum, bytes };
   }
-  const film = JSON.parse(
-    await readFile(await within(folder, "film.json"), "utf8")
-  ) as { sha256?: string; outcomeSha256?: string };
+  const comic = identity.deployment.endsWith(":comic");
+  const primary = comic ? "comic.json" : "film.mp4";
+  const film = comic
+    ? (() => ({
+        sha256: files[primary]!.sha256,
+        outcomeSha256: identity.outcomeHash.slice(2)
+      }))()
+    : (JSON.parse(
+        await readFile(await within(folder, "film.json"), "utf8")
+      ) as { sha256?: string; outcomeSha256?: string });
+  if (comic) {
+    const manifest = parseArenaComic(
+      JSON.parse(await readFile(await within(folder, "comic.json"), "utf8"))
+    );
+    if (
+      manifest.tournamentId !== identity.tournamentId ||
+      manifest.inputHash !== identity.inputHash ||
+      manifest.outcomeHash !== identity.outcomeHash ||
+      manifest.pages.some(
+        (page) => files[`${page.id}.png`]?.sha256 !== page.sha256
+      )
+    )
+      throw new Error("Comic pages differ from their accepted result.");
+  }
   const input = JSON.parse(
     await readFile(await within(folder, "input.json"), "utf8")
   ) as { inputSha256?: string; input?: unknown };
@@ -164,7 +222,7 @@ export async function buildMediaPublication(
     await readFile(await within(folder, "outcome.json"), "utf8")
   ) as { inputSha256?: string; outcomeSha256?: string; outcome?: unknown };
   if (
-    film.sha256 !== files["film.mp4"]!.sha256 ||
+    film.sha256 !== files[primary]!.sha256 ||
     film.outcomeSha256 !== identity.outcomeHash.slice(2) ||
     input.inputSha256 !== identity.inputHash.slice(2) ||
     digest(input.input) !== identity.inputHash ||
@@ -178,7 +236,7 @@ export async function buildMediaPublication(
   const manifest: MediaPublicationManifest = {
     version: 1,
     ...identity,
-    filmSha256: files["film.mp4"]!.sha256,
+    filmSha256: files[primary]!.sha256,
     files
   };
   const publicationHash = digest(manifest);

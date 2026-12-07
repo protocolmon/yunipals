@@ -1,3 +1,4 @@
+import { migrateArenaWalletObservations } from "./walletObservations";
 import type { Pool } from "pg";
 import { transaction } from "@/db/pool";
 import { migrateArenaIdentities } from "./identitySchema";
@@ -141,5 +142,6 @@ export async function migrateArena(pool: Pool) {
     await migrateArenaProviders(db);
     await migrateArenaMedia(db);
     await migrateArenaSourceSelection(db);
+    await migrateArenaWalletObservations(db);
   });
 }

@@ -398,7 +398,7 @@ test("orphaned response retrieval retains spending and cannot become a replaceme
           [f.deployment]
         )
       ).rows[0].total,
-      "1400000"
+      "800000"
     );
     assert.equal(f.counts().posts, 2);
   } finally {

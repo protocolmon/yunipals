@@ -100,11 +100,18 @@ export class ArenaIntake {
       Partial<
         Pick<
           NativeArenaSource,
-          "credit" | "list" | "work" | "transaction" | "browse"
+          | "credit"
+          | "list"
+          | "work"
+          | "transaction"
+          | "browse"
+          | "comics"
+          | "randomnessRefund"
+          | "ownership"
         >
       >,
     readonly sourceSelection?: ArenaSourceBinding,
-    readonly mediaKind: "video" | "anime" = "video",
+    readonly mediaKind: "video" | "anime" | "comic" = "video",
     readonly contractVersion: ArenaContractVersion = 1
   ) {
     if (

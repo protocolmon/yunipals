@@ -19,9 +19,9 @@ export function arenaStatusLabel(t: ArenaTournamentSummary) {
   if (t.phase === "expired") return "Refunds credited";
   if (t.phase === "settled")
     return t.payoutsReleased
-      ? "Video ready · payouts unlocked"
+      ? "Comic ready · payouts unlocked"
       : t.videoReady
-        ? "Video ready · payouts unlocking"
+        ? "Comic ready · payouts unlocking"
         : "Video in production";
   if (t.phase === "resolving") return "Referee deciding";
   if (t.phase === "strategies") return "Strategies open";
@@ -41,7 +41,7 @@ export function ArenaTournamentCard({
 }) {
   const deployment = useArenaDeployment();
   const selection =
-    deployment.kind === "anime" && intent === "join" && fighterTokenId
+    intent === "join" && fighterTokenId
       ? `?fighter=${encodeURIComponent(fighterTokenId)}`
       : "";
   const battleHref = `${deployment.basePath}/${t.id}${selection}${intent === "join" ? "#join" : ""}`;
@@ -56,7 +56,7 @@ export function ArenaTournamentCard({
           own.some((f) => !t.submittedSeats.includes(f.seat))
         ? "Write your strategy"
         : t.videoReady
-          ? "Watch battles"
+          ? "Read comics"
           : t.phase === "expired"
             ? "View refund"
             : "View battle";

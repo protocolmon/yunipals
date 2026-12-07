@@ -2,7 +2,6 @@ import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useArenaDeployment } from "@/lib/arenaDeployment";
 import { ArenaNavigation, type ArenaSection } from "./ArenaNavigation";
-import { AnimeEligibilityBadge } from "../anime/AnimeEligibilityBadge";
 
 export function ArenaPageHeader({
   title,
@@ -20,14 +19,13 @@ export function ArenaPageHeader({
         to="/arena"
         className="mb-6 inline-flex items-center gap-2 rounded text-sm font-semibold text-muted hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
       >
-        <ArrowLeft size={15} aria-hidden="true" /> Battle modes
+        <ArrowLeft size={15} aria-hidden="true" /> Arena
       </Link>
       <header>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs font-bold uppercase tracking-widest text-grape">
             {deployment.label}
           </p>
-          {deployment.kind === "anime" && <AnimeEligibilityBadge />}
         </div>
         <h1 className="mt-3 font-display text-3xl sm:text-4xl md:text-5xl">
           {title}

@@ -1,3 +1,4 @@
+import { renderComic } from "./comic";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdir, rename, copyFile } from "node:fs/promises";
@@ -14,7 +15,8 @@ import {
   commitMediaPublication,
   requireNativePublication,
   verifyPublicationFile,
-  publishedMediaTypes
+  publishedMediaTypes,
+  publicationTypes
 } from "./mediaPublication";
 import { mediaFolder, mediaIncarnation } from "./mediaPaths";
 import {
@@ -257,6 +259,7 @@ export class ArenaMedia {
         outcome: row.candidate,
         validation: row.validation
       });
+      const comic = deployment.endsWith(":comic");
       if (this.anime) {
         await this.progress(
           deployment,
@@ -323,107 +326,137 @@ export class ArenaMedia {
           fighters: [...refs],
           island: islandRef
         });
-        await this.offline("compile", job);
-        const matches = (
-          row.candidate as {
-            matches: Array<{ id: string; fighterIds: string[] }>;
-          }
-        ).matches;
-        for (const match of matches) {
-          if (!["SF1", "SF2", "FINAL"].includes(match.id))
-            throw new Error("Invalid match ID.");
-          const scene = join(job, "scenes", match.id);
-          const request = {
-            kind: "image" as const,
-            prompt: (
-              await readFile(join(scene, "frame-prompt.txt"), "utf8")
-            ).trim(),
-            references: [
-              ...match.fighterIds.map((fid) => refs.get(fid)!),
-              islandRef
-            ]
-          };
-          if (request.references.some((r) => !r))
-            throw new Error("Missing match reference.");
-          await this.api.reserve(
+        if (comic) {
+          const generated = await renderComic({
+            api: this.api,
             deployment,
             id,
-            `${match.id}/image`,
-            request,
-            incarnation
-          );
-          const image = await this.api.step(
-            deployment,
-            id,
-            `${match.id}/image`,
+            incarnation,
             job,
-            incarnation
-          );
-          if (image.state !== "completed")
+            input,
+            candidate: row.candidate,
+            validation: row.validation,
+            refs,
+            island: islandRef,
+            publicOrigin: process.env.ARENA_PUBLIC_API_URL ?? "",
+            appOrigin: native!.service.origin
+          });
+          if (generated.state !== "ready")
             return this.progress(
               deployment,
               id,
-              image.state === "failed" ? "needs-attention" : "images",
-              `${match.id}/image`,
+              generated.state,
+              null,
               incarnation
             );
-          if (!image.response?.local)
-            throw new Error("Completed image is missing its receipt.");
-          await this.verifyAsset(job, image.response.local);
-          for (const part of ["opening", "continuation"] as const) {
-            if (part === "continuation")
-              await this.offline("extract", job, match.id);
-            const file =
-              part === "opening"
-                ? image.response.local.file
-                : `scenes/${match.id}/continuation-frame.png`;
-            const frame = await readFile(await within(job, file));
-            const videoRequest = {
-              kind: "video" as const,
+        } else {
+          await this.offline("compile", job);
+          const matches = (
+            row.candidate as {
+              matches: Array<{ id: string; fighterIds: string[] }>;
+            }
+          ).matches;
+          for (const match of matches) {
+            if (!["SF1", "SF2", "FINAL"].includes(match.id))
+              throw new Error("Invalid match ID.");
+            const scene = join(job, "scenes", match.id);
+            const request = {
+              kind: "image" as const,
               prompt: (
-                await readFile(join(scene, `${part}-prompt.txt`), "utf8")
+                await readFile(join(scene, "frame-prompt.txt"), "utf8")
               ).trim(),
-              references: [{ file, sha256: hashBytes(frame) }],
-              duration: (part === "opening" ? 3 : 5) as 3 | 5
+              references: [
+                ...match.fighterIds.map((fid) => refs.get(fid)!),
+                islandRef
+              ]
             };
-            const asset = `${match.id}/${part}`;
+            if (request.references.some((r) => !r))
+              throw new Error("Missing match reference.");
             await this.api.reserve(
               deployment,
               id,
-              asset,
-              videoRequest,
+              `${match.id}/image`,
+              request,
               incarnation
             );
-            const clip = await this.api.step(
+            const image = await this.api.step(
               deployment,
               id,
-              asset,
+              `${match.id}/image`,
               job,
               incarnation
             );
-            if (clip.state !== "completed")
+            if (image.state !== "completed")
               return this.progress(
                 deployment,
                 id,
-                clip.state === "failed" ? "needs-attention" : "videos",
-                asset,
+                image.state === "failed" ? "needs-attention" : "images",
+                `${match.id}/image`,
                 incarnation
               );
-            if (!clip.response?.local)
-              throw new Error("Completed video is missing its receipt.");
-            await this.verifyAsset(job, clip.response.local);
+            if (!image.response?.local)
+              throw new Error("Completed image is missing its receipt.");
+            await this.verifyAsset(job, image.response.local);
+            for (const part of ["opening", "continuation"] as const) {
+              if (part === "continuation")
+                await this.offline("extract", job, match.id);
+              const file =
+                part === "opening"
+                  ? image.response.local.file
+                  : `scenes/${match.id}/continuation-frame.png`;
+              const frame = await readFile(await within(job, file));
+              const videoRequest = {
+                kind: "video" as const,
+                prompt: (
+                  await readFile(join(scene, `${part}-prompt.txt`), "utf8")
+                ).trim(),
+                references: [{ file, sha256: hashBytes(frame) }],
+                duration: (part === "opening" ? 3 : 5) as 3 | 5
+              };
+              const asset = `${match.id}/${part}`;
+              await this.api.reserve(
+                deployment,
+                id,
+                asset,
+                videoRequest,
+                incarnation
+              );
+              const clip = await this.api.step(
+                deployment,
+                id,
+                asset,
+                job,
+                incarnation
+              );
+              if (clip.state !== "completed")
+                return this.progress(
+                  deployment,
+                  id,
+                  clip.state === "failed" ? "needs-attention" : "videos",
+                  asset,
+                  incarnation
+                );
+              if (!clip.response?.local)
+                throw new Error("Completed video is missing its receipt.");
+              await this.verifyAsset(job, clip.response.local);
+            }
           }
+          await this.progress(deployment, id, "assembling", null, incarnation);
+          await this.offline("assemble", job);
         }
-        await this.progress(deployment, id, "assembling", null, incarnation);
-        await this.offline("assemble", job);
       }
-      const receipt = JSON.parse(
-        await readFile(join(job, "public/film.json"), "utf8")
-      ) as { sha256: string; outcomeSha256: string };
+      const receipt = comic
+        ? {
+            sha256: hashBytes(await readFile(join(job, "public/comic.json"))),
+            outcomeSha256: row.outcome_hash.slice(2)
+          }
+        : (JSON.parse(
+            await readFile(join(job, "public/film.json"), "utf8")
+          ) as { sha256: string; outcomeSha256: string });
       if (receipt.outcomeSha256 !== row.outcome_hash.slice(2))
         throw new Error("Film result changed.");
       await this.verifyAsset(job, {
-        file: "public/film.mp4",
+        file: comic ? "public/comic.json" : "public/film.mp4",
         sha256: receipt.sha256
       });
       const tasks = await this.pool.query<DirectorTask>(
@@ -433,11 +466,11 @@ export class ArenaMedia {
       if (
         origin &&
         !this.anime &&
-        (tasks.rows.length !== 9 ||
+        (tasks.rows.length !== (comic ? 4 : 9) ||
           tasks.rows.some((task) => task.state !== "completed"))
       )
         throw new Error(
-          "Native publication requires all nine completed original media tasks."
+          "Native publication requires all completed original media tasks."
         );
       if (origin && this.anime) {
         const prompts = JSON.parse(
@@ -477,12 +510,20 @@ export class ArenaMedia {
                 request_id,
                 reserved_microusd,
                 actual_microusd,
+                response,
                 state
               }) => ({
                 asset,
                 request_id,
                 reserved_microusd,
                 actual_microusd,
+                ...(comic
+                  ? {
+                      usage:
+                        (response as unknown as { usage?: unknown } | null)
+                          ?.usage ?? null
+                    }
+                  : {}),
                 state
               })
             ),
@@ -509,7 +550,7 @@ export class ArenaMedia {
         origin ? mediaIncarnation(deployment, id, origin.context) : undefined
       );
       await mkdir(destination, { recursive: true, mode: 0o755 });
-      for (const file of Object.keys(publishedMediaTypes)) {
+      for (const file of Object.keys(publicationTypes(deployment))) {
         await copyFile(
           join(job, "public", file),
           join(destination, file + ".tmp")

@@ -113,7 +113,7 @@ export class ArenaCapacity {
     private readonly pool: Pool,
     private readonly deployment: string,
     private readonly service?: ArenaIntake,
-    private readonly mediaKind: "video" | "anime" = "video"
+    private readonly mediaKind: "video" | "anime" | "comic" = "video"
   ) {}
   get indexerMode() {
     return this.service?.indexerMode ?? "legacy";
@@ -158,7 +158,7 @@ export class ArenaCapacity {
       );
     const h = validateCapacity(health.snapshot);
     if (
-      (this.service?.contractVersion === 2) !==
+      (!!this.service && this.service.contractVersion !== 1) !==
       (h.randomnessFunding === "first-entrant")
     )
       return unavailable(
@@ -232,10 +232,10 @@ export class ArenaCapacity {
         media_unfinished: string;
         media_reserved: string;
       }>(
-        `SELECT coalesce(sum(coalesce(actual_microusd,reserved_microusd)) FILTER(WHERE kind='referee'),0)::text AS referee_cost,
+        `SELECT coalesce(sum(greatest(reserved_microusd,coalesce(actual_microusd,0),coalesce((response->>'estimatedMicrousd')::numeric,0))) FILTER(WHERE kind='referee'),0)::text AS referee_cost,
        (SELECT coalesce(sum(reserved_microusd),0)::text FROM yunipals_arena.identity_job WHERE deployment=$1) AS identity_cost,
        coalesce(sum(reserved_microusd) FILTER(WHERE kind='media' AND state NOT IN ('completed','failed')),0)::text AS media_unfinished,
-       coalesce(sum(reserved_microusd) FILTER(WHERE kind='media'),0)::text AS media_reserved
+       coalesce(sum(greatest(reserved_microusd,coalesce(actual_microusd,0),coalesce((response->>'estimatedMicrousd')::numeric,0))) FILTER(WHERE kind='media'),0)::text AS media_reserved
        FROM yunipals_arena.provider_task WHERE deployment=$1`,
         [this.deployment]
       )
@@ -246,7 +246,7 @@ export class ArenaCapacity {
       !ongoing &&
       BigInt(usage.referee_cost) +
         BigInt(usage.identity_cost) +
-        BigInt(futureReferees) * 700000n >
+        BigInt(futureReferees) * 400000n >
         BigInt(h.openaiBudgetMicrousd)
     )
       return unavailable(
@@ -277,20 +277,38 @@ export class ArenaCapacity {
       BigInt(active.length + Number(newLobby)) *
         (this.mediaKind === "anime"
           ? BigInt(ANIME_DIRECTOR_RESERVE)
-          : 900000n) -
+          : this.mediaKind === "comic"
+            ? 600000n
+            : 900000n) -
       BigInt(reserved.amount);
     const mediaCredit =
-      this.mediaKind === "anime" ? h.openrouterMicrousd : h.runwareMicrousd;
+      this.mediaKind === "anime"
+        ? h.openrouterMicrousd
+        : this.mediaKind === "comic"
+          ? ongoing
+            ? Number.MAX_SAFE_INTEGER
+            : Math.max(
+                0,
+                h.openaiBudgetMicrousd -
+                  Number(usage.referee_cost) -
+                  Number(usage.identity_cost) -
+                  futureReferees * 400000
+              )
+          : h.runwareMicrousd;
     if (
       !integer(mediaCredit) ||
       (remainingMedia > 0n ? remainingMedia : 0n) +
-        BigInt(usage.media_unfinished) >
+        BigInt(
+          this.mediaKind === "comic"
+            ? usage.media_reserved
+            : usage.media_unfinished
+        ) >
         BigInt(mediaCredit)
     )
       return unavailable(
         this.mediaKind === "anime"
           ? "New entries are paused while cut-in generation funds are replenished."
-          : "New entries are paused while video funds are replenished."
+          : "New entries are paused while comic generation funds are replenished."
       );
     const firstEntries =
       rows.filter((r) => r.phase === "open" && r.seats === 0).length +
