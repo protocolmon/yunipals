@@ -153,3 +153,41 @@ test("direct gift links serve the application without putting claim secrets in m
     assert.equal(resolve(`/grading/gifts/${id}`).status, 404);
   }
 });
+
+
+test("comic arena direct links retain their routes and return page metadata", () => {
+  for (const path of [
+    "/arena",
+    "/arena/comics",
+    "/arena/1",
+    "/arena/comics/1",
+    "/arena/rules",
+    "/arena/me",
+    "/arena/rewards"
+  ]) {
+    const page = resolve(path);
+    assert.equal(page.status, 200, path);
+    assert.equal(page.redirect, undefined, path);
+    assert.equal(page.canonical, `https://example.test${path}`, path);
+    assert.equal(page.card, "arena", path);
+  }
+});
+
+test("retired arena modes and invalid battle or comic IDs return not found", () => {
+  for (const path of [
+    "/arena/anime",
+    "/arena/video",
+    "/arena/history",
+    "/arena/setup",
+    "/arena/anime/1",
+    "/arena/video/1",
+    "/arena/comics/01",
+    "/arena/comics/nope",
+    "/arena/-1",
+    `/arena/${2n ** 256n}`
+  ]) {
+    const page = resolve(path);
+    assert.equal(page.status, 404, path);
+    assert.equal(page.redirect, undefined, path);
+  }
+});

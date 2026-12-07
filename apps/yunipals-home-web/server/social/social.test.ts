@@ -531,3 +531,23 @@ test("raster rendering is deterministic, normalizes WebP and rejects unsafe form
     /Unsupported/
   );
 });
+
+test("direct comic and battle URLs serve the application without a redirect", async () => {
+  const handler = createSocialHandler({
+    config,
+    directory,
+    html: template,
+    read: reader()
+  });
+  for (const path of ["/arena/comics", "/arena/comics/1", "/arena/1"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const page = await handler(
+        new Request(new URL(path, config.siteOrigin), { method })
+      );
+      assert.equal(page.status, 200, `${method} ${path}`);
+      assert.equal(page.headers.get("Location"), null);
+      if (method === "GET")
+        assert.match(await page.text(), /four-page Yunipals comic/);
+    }
+  }
+});
