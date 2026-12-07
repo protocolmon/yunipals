@@ -123,11 +123,11 @@ export function PortalPage() {
     queryKey: ["portals", "preferred-card", selectionContext, preferredTokenId],
     enabled: Boolean(
       preferredTokenId &&
-      currentStatus &&
-      actions.address &&
-      actions.client &&
-      selection?.context !== selectionContext &&
-      !actions.submitted
+        currentStatus &&
+        actions.address &&
+        actions.client &&
+        selection?.context !== selectionContext &&
+        !actions.submitted
     ),
     queryFn: async () => {
       if (!currentStatus || !portalDeploymentMatches(currentStatus))
@@ -352,7 +352,7 @@ export function PortalPage() {
               {status.indexing && (
                 <YunipalsLoader
                   label="Updating portal data…"
-                  detail="The portal is confirmed onchain. Its data is being indexed before new spells can be reviewed. The eleven-minute window continues to run."
+                  detail="The portal is confirmed onchain. Its data is being indexed before new spells can be reviewed. Its scheduled closing time stays the same."
                   className="mt-4 rounded-2xl bg-white/70 p-4 text-sm"
                 />
               )}
@@ -372,8 +372,8 @@ export function PortalPage() {
               )}
               {status.supply.live === "1" && (
                 <p className="mt-4 text-sm text-muted">
-                  One portal remains. It may open again in consecutive 11-minute
-                  slots.
+                  One portal remains. It may be selected again for the next
+                  window.
                 </p>
               )}
               {status.portal ? (
@@ -438,13 +438,15 @@ export function PortalPage() {
               )}
               <div className="mt-6 border-t border-lavender pt-5">
                 <p className="text-sm text-muted">
-                  {status.revealedAdmissions
-                    ? "Choose any revealed portal and submit now. Each closes at its listed time. Refill available spaces to reveal more portals."
-                    : status.rotation.queueCapacity === 11
-                      ? "Reveal up to 11 upcoming portals with one wallet confirmation. Each window opens automatically at its scheduled time. Anyone can refill available spaces; if nobody refills, the schedule eventually runs out."
-                      : status.rotation.automatic
-                        ? "Request the next random portal with one wallet confirmation. Chainlink opens it automatically when the current window ends, or as soon as the result arrives if it has already ended."
-                        : "Anyone can help prepare the next random portal."}{" "}
+                  {status.dailySchedule
+                    ? "Today’s portal accepts matching cards until 00:00 UTC. Tomorrow’s preview opens at midnight. The keeper prepares daily draws automatically; you can also help prepare a missing draw."
+                    : status.revealedAdmissions
+                      ? "Choose any revealed portal and submit now. Each closes at its listed time. Refill available spaces to reveal more portals."
+                      : status.rotation.queueCapacity === 11
+                        ? "Reveal up to 11 upcoming portals with one wallet confirmation. Each window opens automatically at its scheduled time. Anyone can refill available spaces; if nobody refills, the schedule eventually runs out."
+                        : status.rotation.automatic
+                          ? "Request the next random portal with one wallet confirmation. Chainlink opens it automatically when the current window ends, or as soon as the result arrives if it has already ended."
+                          : "Anyone can help prepare the next random portal."}{" "}
                   The request uses ETH; your wallet shows the amount before you
                   confirm.
                 </p>
@@ -486,15 +488,19 @@ export function PortalPage() {
                       : "Open the next portal"
                     : status.rotation.requestId !== "0"
                       ? "Waiting for Chainlink…"
-                      : status.rotation.queueCapacity === 11
+                      : status.dailySchedule
                         ? status.rotation.refillCount === 0
-                          ? "Schedule full"
-                          : "Refill upcoming portals"
-                        : status.rotation.scheduled
-                          ? "Next portal scheduled"
-                          : status.rotation.automatic
-                            ? "Request the next portal"
-                            : "Prepare the next portal"}
+                          ? "Daily portals prepared"
+                          : "Prepare daily portal"
+                        : status.rotation.queueCapacity === 11
+                          ? status.rotation.refillCount === 0
+                            ? "Schedule full"
+                            : "Refill upcoming portals"
+                          : status.rotation.scheduled
+                            ? "Next portal scheduled"
+                            : status.rotation.automatic
+                              ? "Request the next portal"
+                              : "Prepare the next portal"}
                 </button>
               </div>
             </section>

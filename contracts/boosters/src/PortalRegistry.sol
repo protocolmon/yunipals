@@ -48,7 +48,13 @@ contract PortalRegistry is PortalRandomness {
         uint64 afterEnd;
     }
     mapping(uint256 => Batch) public rotationBatches;
-    uint256[13] private __gap;
+    // Daily scheduling consumes four reserved slots; all legacy queue storage stays in place.
+    bool public dailyScheduleEnabled;
+    uint64 private dailyRoundCounter;
+    mapping(uint256 => uint64) public dailyRoundIds;
+    mapping(uint64 => Round) private dailyRounds;
+    mapping(uint256 => uint256) private dailyRequestDays;
+    uint256[9] private __gap;
 
     uint8 public constant MAX_UPCOMING = 11;
     event RotationBatchRequested(uint256 indexed requestId, uint8 count, uint64 afterEnd);
@@ -79,7 +85,20 @@ contract PortalRegistry is PortalRandomness {
         collection = collection_;
     }
 
+    /// @notice Activate only after the old schedule has drained and every pending draw resolved.
+    function initializeDailySchedule() external reinitializer(2) onlyRole(UPGRADER_ROLE) {
+        require(pendingRotation == 0, "rotation pending");
+        require(refillCount() == 12, "legacy windows remain");
+        _compactWindows();
+        dailyRoundCounter = round.id;
+        dailyScheduleEnabled = true;
+    }
+
     function activePortal() public view returns (Round memory current, bool accepting) {
+        if (dailyScheduleEnabled) {
+            current = dailyRounds[dailyRoundIds[block.timestamp / 1 days]];
+            return (current, _dailyAccepting(current));
+        }
         current =
             scheduledRound.id != 0 && block.timestamp >= scheduledRound.startsAt ? scheduledRound : round;
         if (queueStarted) {
@@ -96,6 +115,10 @@ contract PortalRegistry is PortalRandomness {
     /// @notice A revealed round accepts immediately, until its original closing time.
     /// Round identity matters: the same portal can appear in several windows.
     function admissionRound(uint64 roundId) external view returns (Round memory selected, bool accepting) {
+        if (dailyScheduleEnabled) {
+            selected = dailyRounds[roundId];
+            return (selected, _dailyAccepting(selected));
+        }
         if (queueStarted) {
             for (uint256 i; i < windowCount; ++i) {
                 if (windows[i].id == roundId) {
@@ -143,6 +166,12 @@ contract PortalRegistry is PortalRandomness {
 
     /// @notice Only scheduled rounds strictly after the current block time.
     function upcomingRounds() external view returns (Round[] memory upcoming) {
+        if (dailyScheduleEnabled) {
+            Round memory tomorrow = dailyRounds[dailyRoundIds[block.timestamp / 1 days + 1]];
+            upcoming = new Round[](tomorrow.portalId == 0 ? 0 : 1);
+            if (upcoming.length != 0) upcoming[0] = tomorrow;
+            return upcoming;
+        }
         if (!queueStarted) {
             bool next = scheduledRound.id != 0 && scheduledRound.startsAt > block.timestamp;
             upcoming = new Round[](next ? 1 : 0);
@@ -163,6 +192,10 @@ contract PortalRegistry is PortalRandomness {
     /// @notice Fixed number of new windows a request now would commit to.
     /// An empty schedule needs one current window plus eleven future windows.
     function refillCount() public view returns (uint8) {
+        if (dailyScheduleEnabled) {
+            uint256 today = block.timestamp / 1 days;
+            return uint8((dailyRoundIds[today] == 0 ? 1 : 0) + (dailyRoundIds[today + 1] == 0 ? 1 : 0));
+        }
         uint8 retained;
         if (!queueStarted) {
             if (round.id != 0 && round.endsAt > block.timestamp) ++retained;
@@ -199,6 +232,10 @@ contract PortalRegistry is PortalRandomness {
     }
 
     function requestRotation(uint256 maximum) external payable nonReentrant returns (uint256 id) {
+        if (dailyScheduleEnabled) {
+            uint256 today = block.timestamp / 1 days;
+            return _prepareDailyPortal(dailyRoundIds[today] == 0 ? today : today + 1, maximum);
+        }
         require(pendingRotation == 0, "rotation pending");
         (uint48 revision, uint256 count) = collection.poolSnapshot(0);
         require(count != 0, "not enough portals");
@@ -226,6 +263,7 @@ contract PortalRegistry is PortalRandomness {
 
     function _resolveRotation() private returns (uint256 portalId) {
         uint256 id = pendingRotation;
+        if (dailyScheduleEnabled && dailyRequestDays[id] != 0) return _resolveDailyPortal(id);
         if (rotationBatches[id].count != 0) return _resolveBatch(id);
         // An in-flight pre-upgrade request must still resolve its single original draw.
         Rotation memory next = rotations[id];
@@ -281,6 +319,58 @@ contract PortalRegistry is PortalRandomness {
         }
         rotationReceivedAt = 0;
         pendingRotation = 0;
+    }
+
+    function prepareDailyPortal(uint256 day, uint256 maximum) external payable nonReentrant returns (uint256) {
+        require(dailyScheduleEnabled, "daily schedule disabled");
+        return _prepareDailyPortal(day, maximum);
+    }
+
+    function _prepareDailyPortal(uint256 day, uint256 maximum) private returns (uint256 id) {
+        uint256 today = block.timestamp / 1 days;
+        require(day == today || day == today + 1, "invalid day");
+        require(pendingRotation == 0, "rotation pending");
+        require(dailyRoundIds[day] == 0, "day already requested");
+        (uint48 revision, uint256 count) = collection.poolSnapshot(0);
+        require(count != 0, "not enough portals");
+        Round memory previous = dailyRounds[dailyRoundIds[day - 1]];
+        uint256 excluded = count <= 1 ? 0 : collection.liveIndexPlusOne(previous.portalId);
+        uint64 nextId = ++dailyRoundCounter;
+        dailyRoundIds[day] = nextId;
+        dailyRounds[nextId] = Round(nextId, uint64(day * 1 days), uint64((day + 1) * 1 days), 0);
+        uint256 paid;
+        (id, paid) = _requestRandomness(maximum);
+        dailyRequestDays[id] = day + 1;
+        rotations[id] = Rotation(nextId, count, excluded);
+        rotationPoolRevision[id] = revision;
+        pendingRotation = id;
+        emit RotationRequested(id, nextId, count, previous.portalId);
+        _refundExcess(paid);
+    }
+
+    function _resolveDailyPortal(uint256 id) private returns (uint256 portalId) {
+        require(id != 0 && randomRequests[id].received, "rotation not ready");
+        Rotation memory next = rotations[id];
+        uint256 eligible = next.poolSize - (next.excludedIndexPlusOne == 0 ? 0 : 1);
+        uint256 index = PortalGates.uniform(
+            keccak256(abi.encode(randomRequests[id].seed, address(this), id, "daily-portal")), eligible
+        );
+        if (next.excludedIndexPlusOne != 0 && index >= next.excludedIndexPlusOne - 1) ++index;
+        portalId = collection.portalAtSnapshot(0, rotationPoolRevision[id], index);
+        Round storage selected = dailyRounds[next.roundId];
+        selected.portalId = portalId;
+        pendingRotation = 0;
+        rotationReceivedAt = 0;
+        if (collection.exists(portalId)) {
+            emit PortalActivated(selected.id, portalId, selected.startsAt, selected.endsAt);
+        } else {
+            emit PortalRoundUnavailable(selected.id, portalId, selected.startsAt, selected.endsAt);
+        }
+    }
+
+    function _dailyAccepting(Round memory selected) private view returns (bool) {
+        return selected.portalId != 0 && block.timestamp >= selected.startsAt && block.timestamp < selected.endsAt
+            && collection.exists(selected.portalId);
     }
 
     /// @notice A utility selection never activates a portal or grants admission.

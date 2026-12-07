@@ -368,11 +368,11 @@ export class PortalChain {
       };
       accepting = assignment.expiresAt > block.timestamp;
     }
-    const revealedAdmissions = await this.client
+    const dailySchedule = await this.client
       .readContract({
-        address: grading,
-        abi: portalGradingAbi,
-        functionName: "revealedPortalAdmissions",
+        address: registry,
+        abi: parseAbi(["function dailyScheduleEnabled() view returns (bool)"]),
+        functionName: "dailyScheduleEnabled",
         ...at
       })
       .catch((error: unknown) => {
@@ -390,6 +390,30 @@ export class PortalChain {
         }
         throw error;
       });
+    const revealedAdmissions =
+      !dailySchedule &&
+      (await this.client
+        .readContract({
+          address: grading,
+          abi: portalGradingAbi,
+          functionName: "revealedPortalAdmissions",
+          ...at
+        })
+        .catch((error: unknown) => {
+          if (error instanceof BaseError) {
+            const cause = error.walk(
+              (cause) =>
+                cause instanceof ContractFunctionRevertedError ||
+                cause instanceof ContractFunctionZeroDataError
+            );
+            if (
+              cause instanceof ContractFunctionRevertedError ||
+              cause instanceof ContractFunctionZeroDataError
+            )
+              return false;
+          }
+          throw error;
+        }));
     if (!assignment && roundId !== undefined && roundId !== round.id) {
       if (!revealedAdmissions)
         throw new PortalUserError(
@@ -568,6 +592,7 @@ export class PortalChain {
       asOfBlockHash: block.hash,
       open: accepting && !paused && configured,
       revealedAdmissions,
+      dailySchedule,
       paused,
       rubricId,
       economicsVersion,
@@ -581,7 +606,7 @@ export class PortalChain {
         requestId: pendingRotation,
         automatic: queue !== null || scheduled !== null,
         scheduled: scheduledNext,
-        queueCapacity: queue === null ? null : 11,
+        queueCapacity: queue === null ? null : dailySchedule ? 1 : 11,
         refillCount: refill,
         upcoming,
         ready: random?.[2] ?? false,

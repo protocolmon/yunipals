@@ -41,6 +41,7 @@ function fixture(
           true
         ],
         revealedPortalAdmissions: false,
+        dailyScheduleEnabled: false,
         activeRubric: zeroHash,
         admissionsPaused: false,
         pendingRotation: pending,
@@ -288,4 +289,19 @@ describe("revealed portal admission selection", () => {
     client.readContract.mockRejectedValueOnce(new Error("RPC unavailable"));
     await expect(chain.active()).rejects.toThrow("RPC unavailable");
   });
+});
+
+it("daily schedule disables early admissions even when grading supports them", async () => {
+  const f = fixture(null, 0n, [], 1);
+  const read = f.client.readContract.getMockImplementation()!;
+  f.client.readContract.mockImplementation(async (call) => {
+    if (call.functionName === "dailyScheduleEnabled") return true;
+    if (call.functionName === "revealedPortalAdmissions") return true;
+    return read(call);
+  });
+  const status = await f.chain.active();
+  expect(status.dailySchedule).toBe(true);
+  expect(status.revealedAdmissions).toBe(false);
+  expect(status.rotation.queueCapacity).toBe(1);
+  await expect(f.chain.active(2n)).rejects.toThrow();
 });

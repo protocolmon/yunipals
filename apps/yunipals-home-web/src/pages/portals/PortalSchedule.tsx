@@ -46,7 +46,7 @@ export function PortalSchedule({
   ].sort();
   const { deployment } = status;
   const counts = usePortalCardCounts(status, owner);
-  if (status.rotation.queueCapacity !== 11) return null;
+  if (status.rotation.queueCapacity == null) return null;
   return (
     <section
       aria-labelledby="portal-schedule-title"
@@ -54,18 +54,26 @@ export function PortalSchedule({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="portal-schedule-title" className="font-display text-2xl">
-          {status.revealedAdmissions
-            ? "Revealed portals · submit now"
-            : "Upcoming portals"}
+          {status.dailySchedule
+            ? "Tomorrow’s portal"
+            : status.revealedAdmissions
+              ? "Revealed portals · submit now"
+              : "Upcoming portals"}
         </h2>
         <p className="text-sm font-semibold">
-          {upcoming.length} of 11 future windows revealed
+          {status.dailySchedule
+            ? upcoming.length
+              ? "Ready for midnight UTC"
+              : "Not revealed yet"
+            : `${upcoming.length} of 11 future windows revealed`}
         </p>
       </div>
       <p className="mt-3 text-sm text-muted">
-        {status.revealedAdmissions
-          ? "All revealed portals accept matching cards now. Find the traits your card needs below and submit before the countdown ends."
-          : "Each portal opens an 11-minute window to submit eligible cards for grading. Windows open automatically; countdowns update as you browse. Refill the schedule above to reveal more windows."}
+        {status.dailySchedule
+          ? "One portal opens each day at 00:00 UTC. Preview tomorrow’s requirements here; submissions open when its day begins."
+          : status.revealedAdmissions
+            ? "All revealed portals accept matching cards now. Find the traits your card needs below and submit before the countdown ends."
+            : "Each portal opens an 11-minute window to submit eligible cards for grading. Windows open automatically; countdowns update as you browse. Refill the schedule above to reveal more windows."}
       </p>
       {owner && portalIds.length > 0 ? (
         <p className="mt-2 text-xs text-muted">
@@ -99,8 +107,10 @@ export function PortalSchedule({
           />
           <p className="text-sm text-muted">
             {status.rotation.requestId !== "0"
-              ? "The next windows are being revealed. Check back when the request completes."
-              : "The next chapter is still a surprise. Request a refill to reveal the upcoming portals."}
+              ? "The next portal is being revealed. Check back when the request completes."
+              : status.dailySchedule
+                ? "Tomorrow’s portal will appear here once its daily draw is complete."
+                : "The next chapter is still a surprise. Request a refill to reveal the upcoming portals."}
           </p>
         </div>
       ) : (
