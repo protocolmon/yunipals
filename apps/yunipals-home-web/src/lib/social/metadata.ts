@@ -33,8 +33,8 @@ export const socialCards = {
   ],
   arena: [
     "Enter the arena",
-    "Yunipals battles and adventures",
-    "/images/arena/anime-turtle.webp"
+    "Four fighters. One champion. A four-page Yunipals comic.",
+    "/images/yunipals-base-banner.webp"
   ],
   leaderboard: [
     "Meet the collectors",
@@ -80,28 +80,10 @@ export const staticPages = [
   "/adventures",
   "/grading",
   "/arena",
-  "/arena/anime",
-  "/arena/video",
+  "/arena/comics",
   "/arena/rules",
-  "/arena/history",
   "/arena/rewards",
-  "/arena/watch",
   "/arena/me",
-  "/arena/hosting",
-  "/arena/setup",
-  "/arena/anime/me",
-  "/arena/anime/hosting",
-  "/arena/anime/studio",
-  "/arena/anime/setup",
-  "/arena/anime/pilot",
-  "/arena/video/me",
-  "/arena/video/hosting",
-  "/arena/anime/rules",
-  "/arena/anime/rewards",
-  "/arena/anime/watch",
-  "/arena/video/rules",
-  "/arena/video/rewards",
-  "/arena/video/watch",
   "/leaderboard",
   "/proposals",
   "/brandkit",
@@ -180,8 +162,6 @@ export function resolvePageMetadata(
   if (path === "/portals" || path.startsWith("/portals/"))
     redirect = `${path.replace(/^\/portals/, "/grading")}${input.search}`;
   if (path === "/exomon" && config.exomonEnabled) redirect = "/?chain=solana";
-  if (/^\/arena\/[^/]+$/.test(path) && !staticPages.includes(path))
-    redirect = "/arena";
   const legacy = /^\/collection\/([0-9]+)$/.exec(path);
   if (legacy) redirect = `/collection/ethereum/${legacy[1]}${input.search}`;
   if (path.startsWith("/collection/base-islands/"))
@@ -267,6 +247,7 @@ export function resolvePageMetadata(
   const adventureCardId =
     adventure && validTokenId(adventure[1]) ? adventure[1] : undefined;
   const gift = /^\/grading\/gifts\/([^/]+)$/.exec(path);
+  const arenaDetail = /^\/arena\/(?:comics\/)?([^/]+)$/.exec(path);
   const known =
     Boolean(gift && validTokenId(gift[1])) ||
     Boolean(adventureCardId) ||
@@ -275,7 +256,7 @@ export function resolvePageMetadata(
     /^\/collector\/(?:0x[0-9a-fA-F]{40}|[a-zA-Z0-9.-]+\.eth)$/.test(path) ||
     (config.exomonEnabled &&
       /^\/collector\/solana\/[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(path)) ||
-    /^\/arena\/(?:anime|video)\/[a-zA-Z0-9_-]{1,100}$/.test(path);
+    Boolean(arenaDetail && validTokenId(arenaDetail[1]));
   if (!known && !redirect) status = 404;
   title =
     card === "collection" && !asset
