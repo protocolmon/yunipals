@@ -114,12 +114,16 @@ const core = z.object({
   round: z.object({ id: uint, portalId: uint, startsAt: uint, endsAt: uint }),
   open: z.boolean(),
   revealedAdmissions: z.boolean().optional(),
+  dailySchedule: z.boolean().optional(),
   paused: z.boolean(),
   rubricId: hash,
   rotation: z.object({
     requestId: uint,
     automatic: z.boolean().optional(),
-    queueCapacity: z.literal(11).nullable().optional(),
+    queueCapacity: z
+      .union([z.literal(1), z.literal(11)])
+      .nullable()
+      .optional(),
     refillCount: z.number().int().min(0).max(12).nullable().optional(),
     upcoming: z
       .array(

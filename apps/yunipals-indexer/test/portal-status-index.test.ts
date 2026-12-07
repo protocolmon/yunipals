@@ -80,6 +80,7 @@ function fixture() {
     rubricId: hash("b"),
     economicsVersion: 2n,
     revealedAdmissions: true,
+    dailySchedule: false,
     competition: null,
     portalFeeMode: "accumulate_and_burn",
     portalEscrow: addr("2"),
@@ -188,6 +189,45 @@ describe("indexed portal display", () => {
     expect(selected.portal.active).toBe(false);
     expect(active).not.toHaveBeenCalled();
     expect(displayPortal).not.toHaveBeenCalled();
+    expect(getBlock).not.toHaveBeenCalled();
+  });
+  it("daily preview rejects early entry and rolls over from indexed data at midnight", async () => {
+    live.dailySchedule = true;
+    live.revealedAdmissions = false;
+    const midnight = (Math.floor(epoch / 86400) + 1) * 86400;
+    vi.mocked(Date.now).mockReturnValue((midnight - 1) * 1000);
+    live.now = midnight - 1;
+    live.round = round(1n, 10n, midnight - 86400, midnight);
+    live.rotation.upcoming = [
+      { ...round(2n, 11n, midnight, midnight + 86400), portal: portal(11n) }
+    ];
+    live.rotation.scheduled = live.rotation.upcoming[0];
+    live.rotation.queueCapacity = 1;
+    live.rotation.refillCount = 0;
+    await db.query(
+      "UPDATE portal_v5_state SET value=$1 WHERE deployment='test' AND component='round' AND entity_id='1'",
+      [
+        {
+          portalId: "10",
+          startsAt: String(midnight - 86400),
+          endsAt: String(midnight)
+        }
+      ]
+    );
+    await indexPortalStatus(runtime);
+    active.mockClear();
+    getBlock.mockClear();
+    expect((await indexedPortalStatus(runtime)).rotation.refillCount).toBe(0);
+    await expect(indexedPortalStatus(runtime, 2n)).rejects.toThrow(
+      "Early portal"
+    );
+    vi.mocked(Date.now).mockReturnValue(midnight * 1000);
+    const status = await indexedPortalStatus(runtime);
+    expect(status.open).toBe(true);
+    expect(status.round.id).toBe("2");
+    expect(status.rotation.upcoming).toHaveLength(0);
+    expect(status.rotation.refillCount).toBe(1);
+    expect(active).not.toHaveBeenCalled();
     expect(getBlock).not.toHaveBeenCalled();
   });
   it("advances windows and countdowns by time, preserving round identity for repeated tokens", async () => {

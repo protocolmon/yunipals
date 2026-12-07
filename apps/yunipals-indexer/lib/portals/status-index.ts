@@ -144,7 +144,8 @@ export function portalStatusAt(
     windows.find((r) => Number(r.startsAt) > now) ?? null;
   if (status.rotation.refillCount !== null) {
     status.rotation.refillCount =
-      12 - windows.filter((r) => r.id !== "0" && Number(r.endsAt) > now).length;
+      (status.dailySchedule ? 2 : 12) -
+      windows.filter((r) => r.id !== "0" && Number(r.endsAt) > now).length;
     status.rotation.canRequest =
       status.rotation.requestId === "0" &&
       status.supply.live !== "0" &&
