@@ -19,6 +19,29 @@ const asset = (id = mint) => ({
 });
 
 describe("Solana ownership evidence", () => {
+  it("accepts an empty owner only with explicit burn evidence", () => {
+    expect(
+      parseDasBatch(
+        [
+          {
+            ...asset(),
+            burnt: true,
+            ownership: { owner: "", delegated: false, delegate: null }
+          }
+        ],
+        [mint]
+      )
+    ).toEqual([expect.objectContaining({ mint, burnt: true, owner: null })]);
+    expect(() =>
+      parseDasAsset({ ...asset(), ownership: { owner: "" } }, mint)
+    ).toThrow("das_owner_invalid");
+    expect(() =>
+      parseDasAsset(
+        { ...asset(), burnt: true, ownership: { owner: "invalid" } },
+        mint
+      )
+    ).toThrow("das_owner_invalid");
+  });
   it("validates 32-byte base58 identities and preserves their case", () => {
     expect(isSolanaAddress(mint)).toBe(true);
     expect(isSolanaAddress(second)).toBe(true);
