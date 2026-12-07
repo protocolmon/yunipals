@@ -56,7 +56,7 @@ export function ArenaComic({ id }: { id: string }) {
         message="The comic could not be loaded."
         onRetry={() => {
           void media.refetch();
-          void comic.refetch();
+          if (manifestPath) void comic.refetch();
         }}
       />
     );

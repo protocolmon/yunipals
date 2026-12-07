@@ -24,7 +24,7 @@ import { StrategyCipher } from "./crypto";
 import { migrateArena } from "./schema";
 import { arenaPrivateTables } from "./identitySchema";
 import { createArenaApp } from "./http";
-import type { NativeArenaObservation } from "./nativeSource";
+import type { NativeArenaObservation, NativeArenaSource } from "./nativeSource";
 import { transaction } from "@/db/pool";
 import { ArenaIdentities, loadIdentityProfiles } from "./identity";
 import { createAdmission } from "./admission";
@@ -109,7 +109,19 @@ async function fixture() {
       }
     };
   }
+  const ownershipReads: Array<{
+    chainId: number;
+    collection: string;
+    tokenId: string;
+  }> = [];
   const source = {
+    ownership: async (chainId: number, collection: string, tokenId: string) => {
+      ownershipReads.push({ chainId, collection, tokenId });
+      return {
+        anchor: { number: "10", hash: hash("9") },
+        token: { owner: accounts[0]!.address, burned: false }
+      } as Awaited<ReturnType<NativeArenaSource["ownership"]>>;
+    },
     read: async (id: string) =>
       id === "0" ? { ...observe(), tournament: null } : observe(),
     credit: async () => ({
@@ -226,6 +238,7 @@ async function fixture() {
     accounts,
     state,
     observe,
+    ownershipReads,
     submission,
     freeze,
     cleanup,
@@ -382,7 +395,7 @@ test("native NFT snapshots remain bound to their opening across a reorg and slow
   }
 });
 
-test("native entry permits use latest Base ownership and preserve separate opening records", async () => {
+test("native entry permits use confirmed indexed Base ownership and preserve separate opening records", async () => {
   const f = await fixture();
   try {
     const e = entryFixture(f),
@@ -398,7 +411,20 @@ test("native entry permits use latest Base ownership and preserve separate openi
       incarnation: f.observe().tournament.incarnation
     });
     assert.equal(first.incarnation, f.observe().tournament.incarnation);
-    assert.ok(e.tags.length > 0 && e.tags.every((tag) => tag === "latest"));
+    assert.equal(first.ownershipBlock, "10");
+    assert.deepEqual(
+      f.ownershipReads,
+      [e.nft, e.nft].map(({ nftChainId, collection, tokenId }) => ({
+        chainId: nftChainId,
+        collection,
+        tokenId
+      }))
+    );
+    assert.equal(
+      e.tags.length,
+      0,
+      "Admission must not read ownership from RPC"
+    );
     e.fork();
     await assert.rejects(
       admit("1", f.accounts[0]!.address, {

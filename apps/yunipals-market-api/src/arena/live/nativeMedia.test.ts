@@ -1110,14 +1110,14 @@ test("native publications bind every served byte and payout to the current input
       media: reader
     });
     const response = await app.request(
-      `/tournaments/1/artifacts/film.mp4?origin=${inc}&publication=${publication.publicationHash}`,
+      `/tournaments/1/artifacts/film.mp4?incarnation=${inc}&publication=${publication.publicationHash}`,
       { headers: { Range: "bytes=0-6" } }
     );
     assert.equal(response.status, 206);
     assert.equal(await response.text(), "fixture");
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(
-      (await app.request("/tournaments/1/artifacts/film.mp4?origin=bad"))
+      (await app.request("/tournaments/1/artifacts/film.mp4?incarnation=bad"))
         .status,
       400
     );
