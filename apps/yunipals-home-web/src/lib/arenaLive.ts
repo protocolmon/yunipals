@@ -5,11 +5,11 @@ import { environment } from "@/environment";
 export type ArenaConfig = {
   chainId: 8453;
   contract: Address;
-  contractVersion?: 1 | 2;
+  contractVersion?: 1 | 2 | 3;
   randomnessFunding?: "reserve" | "first-entrant";
   paymentToken: Address;
   entryFee: string;
-  mediaKind?: "video" | "anime";
+  mediaKind?: "video" | "anime" | "comic";
   eligibilityRegistry?: Address | null;
   strategyMaxLength: number;
   entriesEnabled: boolean;
@@ -72,6 +72,13 @@ export async function arenaRequestAt<T>(
         : "Arena is temporarily unavailable.",
       response.status
     );
+  if (
+    path === "/config" &&
+    (value.contractVersion !== 3 ||
+      value.mediaKind !== "comic" ||
+      value.entryFee !== "2000000")
+  )
+    throw new Error("The comic arena is being prepared for launch.");
   return value as T;
 }
 export function fetchArenaTournament(id: string, signal?: AbortSignal) {

@@ -246,7 +246,7 @@ export class NativeArenaClientTransactions {
       if (action.kind === "claim") {
         if (
           action.asset === "randomness-refund" &&
-          this.service.contractVersion !== 2
+          this.service.contractVersion === 1
         )
           throw new ArenaRequestError(
             400,

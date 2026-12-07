@@ -72,13 +72,7 @@ export type ArenaReviewResult = {
 type Prompts = {
   inputSha256: string;
   outcomeSha256: string;
-  choreography?: Record<string, unknown>;
-  shots: Array<{
-    matchId: string;
-    part: "opening" | "continuation";
-    prompt: string;
-    framePrompt: string;
-  }>;
+  pages: Array<{ id: string; prompt: string }>;
 };
 type FrozenInput = {
   input: {
@@ -131,12 +125,10 @@ function PromptText({ title, text }: { title: string; text: string }) {
 
 export function ArenaBattleReview({
   id,
-  media,
-  onWatchMoment
+  media
 }: {
   id: string;
   media?: ArenaMediaStatus;
-  onWatchMoment: (seconds: number) => void;
 }) {
   const deployment = useArenaDeployment();
   const arenaRequest = useArenaRequest();
@@ -158,7 +150,7 @@ export function ArenaBattleReview({
     enabled: open,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      const [result, prompts, frozen, clock] = await Promise.all([
+      const [result, prompts, frozen] = await Promise.all([
         arenaRequest<ArenaReviewResult>(
           `/tournaments/${id}/result`,
           undefined,
@@ -173,14 +165,6 @@ export function ArenaBattleReview({
               undefined,
               signal
             )
-          : Promise.resolve(null),
-        mediaReady && deployment.kind === "anime"
-          ? arenaRequest<{
-              chapters: Array<{
-                id: string;
-                events: Array<{ id: string; contact: number }>;
-              }>;
-            }>(artifact("film.json")!, undefined, signal)
           : Promise.resolve(null)
       ]);
       if (
@@ -192,7 +176,7 @@ export function ArenaBattleReview({
           "The saved media prompts do not match this confirmed result."
         );
       }
-      return { result, prompts, frozen, clock };
+      return { result, prompts, frozen };
     }
   });
   const data = review.data;
@@ -201,9 +185,6 @@ export function ArenaBattleReview({
   const roster = data?.frozen?.input.roster ?? [];
   const fighter = (fighterId: string) => roster.find((f) => f.id === fighterId);
   const name = (fighterId: string) => fighter(fighterId)?.name ?? fighterId;
-  const secondsOffset = matchId === "SF1" ? 0 : matchId === "SF2" ? 8 : 16;
-  const shots = data?.prompts?.shots.filter((s) => s.matchId === matchId) ?? [];
-  const image = `${deployment.apiUrl}${artifact(`${matchId}.png`)}`;
   return (
     <details
       className="rounded-card border border-lavender bg-lavender/10 p-5 sm:p-6"
@@ -217,7 +198,7 @@ export function ArenaBattleReview({
               Battle review
             </span>
             <span className="mt-1 block text-sm text-muted">
-              How it was judged, and the exact image and video prompts. Contains
+              How it was judged, and the exact comic page prompts. Contains
               results.
             </span>
           </span>
@@ -435,28 +416,6 @@ export function ArenaBattleReview({
                             </blockquote>
                           ) : null}
                         </details>
-                        {mediaReady ? (
-                          <button
-                            className="mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold text-grape hover:bg-lavender/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
-                            onClick={() =>
-                              onWatchMoment(
-                                deployment.kind === "anime"
-                                  ? Math.max(
-                                      0,
-                                      (data.clock?.chapters
-                                        .find((c) => c.id === matchId)
-                                        ?.events.find((e) => e.id === event.id)
-                                        ?.contact ?? 0) - 0.3
-                                    )
-                                  : secondsOffset +
-                                      Math.max(0, event.contact - 0.3)
-                              )
-                            }
-                          >
-                            <Play size={13} aria-hidden="true" /> Watch this
-                            moment
-                          </button>
-                        ) : null}
                       </li>
                     );
                   })}
@@ -491,62 +450,35 @@ export function ArenaBattleReview({
               <p className="text-xs leading-relaxed text-muted">
                 The referee interprets custom strategies and physical
                 situations. Validation checks the bracket, quoted strategy
-                sources, timing, energy, damage and winner. The video
-                illustrates that fixed result and can contain animation errors.
+                sources, timing, energy, damage and winner. The comic
+                illustrates that fixed result; artwork does not change it.
               </p>
             </div>
           ) : (
             <div className="space-y-4">
               {!mediaReady ? (
                 <p className="text-sm text-muted">
-                  Exact generation prompts appear after the film is published.
+                  Exact generation prompts appear after the comic is published.
                 </p>
-              ) : deployment.kind === "anime" ? (
-                <PromptText
-                  title="Saved anime choreography"
-                  text={JSON.stringify(
-                    data.prompts?.choreography?.[matchId] ?? {},
-                    null,
-                    2
-                  )}
-                />
               ) : (
                 <>
-                  <div className="flex items-center gap-2 text-sm font-semibold text-grape">
-                    <Sparkles size={17} aria-hidden="true" /> Seedream 4.5
-                    opening image · Grok Imagine Video 1.5 Lite · 720p
-                  </div>
-                  <img
-                    src={image}
-                    alt={`${arenaMatchLabel(matchId)} generated opening frame`}
-                    loading="lazy"
-                    className="aspect-video w-full rounded-2xl border border-line object-contain"
-                  />
+                  <p className="text-sm font-semibold text-grape">
+                    GPT Image 2.6 · High quality
+                  </p>
                   <PromptText
-                    key={`${matchId}/frame`}
-                    title="Exact opening-image prompt"
+                    title="Exact battle-page prompt"
                     text={
-                      shots.find((s) => s.part === "opening")?.framePrompt ??
-                      "Prompt unavailable."
+                      data.prompts?.pages.find((page) => page.id === matchId)
+                        ?.prompt ?? "Prompt unavailable."
                     }
                   />
-                  {shots.map((shot) => (
-                    <PromptText
-                      key={`${matchId}/${shot.part}`}
-                      title={
-                        shot.part === "opening"
-                          ? "Exact video prompt · opening · 0–3s"
-                          : "Exact video prompt · continuation · 3–8s"
-                      }
-                      text={shot.prompt.trim()}
-                    />
-                  ))}
-                  <p className="text-xs text-muted">
-                    The continuation starts from frame 71 of the opening clip.
-                    These are the saved production prompts, including any
-                    conflicting instructions; review them against the action
-                    record to improve future battles.
-                  </p>
+                  <PromptText
+                    title="Exact cover prompt"
+                    text={
+                      data.prompts?.pages.find((page) => page.id === "COVER")
+                        ?.prompt ?? "Prompt unavailable."
+                    }
+                  />
                 </>
               )}
             </div>

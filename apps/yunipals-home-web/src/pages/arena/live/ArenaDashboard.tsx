@@ -39,7 +39,10 @@ export function ArenaDashboard({ role }: { role: "entrant" | "host" }) {
     staleTime: 60000
   });
   const wallet = useArenaWallet(config.data, () =>
-    client.invalidateQueries({ queryKey: ["arena-live", deployment.scope] })
+    client.invalidateQueries(
+      { queryKey: ["arena-live", deployment.scope] },
+      { throwOnError: true }
+    )
   );
   const { query, items } = useArenaTournaments({
     view,
@@ -54,7 +57,7 @@ export function ArenaDashboard({ role }: { role: "entrant" | "host" }) {
         description={
           role === "host"
             ? "Follow the battles your islands have hosted. Hosting rewards are managed in Rewards & claims."
-            : "Follow your fighters, lock your strategies and come back for the films."
+            : "Follow your fighters, lock your strategies and read the comic."
         }
         section={role === "host" ? "rewards" : "battles"}
       />
@@ -63,7 +66,7 @@ export function ArenaDashboard({ role }: { role: "entrant" | "host" }) {
           This Arena is being prepared.
         </p>
       ) : !address ? (
-        <ArenaConnectPrompt description="Connect your wallet to see your fighters, strategy deadlines and completed battle films." />
+        <ArenaConnectPrompt description="Connect your wallet to see your fighters, strategy deadlines and published comics." />
       ) : (
         <>
           {wallet.error && (
@@ -162,7 +165,7 @@ export function ArenaDashboard({ role }: { role: "entrant" | "host" }) {
                 {role === "host"
                   ? "Battles will appear here when your island is drawn as a host."
                   : view === "ongoing"
-                    ? "Your active fighters and films in production will appear here. Ready for another round?"
+                    ? "Your active fighters and comics in production will appear here. Ready for another round?"
                     : "Try another filter to find your earlier battles."}
               </p>
               {role === "entrant" && (

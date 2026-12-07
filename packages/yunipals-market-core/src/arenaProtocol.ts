@@ -1,11 +1,12 @@
+import { comicArenaAbi } from "./comicArenaAbi";
 import { arenaAbi } from "./arenaAbi";
 import { arenaV2Abi } from "./arenaV2Abi";
 
-export type ArenaContractVersion = 1 | 2;
-export type ArenaMediaKind = "video" | "anime";
+export type ArenaContractVersion = 1 | 2 | 3;
+export type ArenaMediaKind = "video" | "anime" | "comic";
 
 export function arenaMode(kind: ArenaMediaKind): 0 | 1 {
-  if (kind === "video") return 0;
+  if (kind === "video" || kind === "comic") return 0;
   if (kind === "anime") return 1;
   throw new Error("Unsupported Arena mode.");
 }
@@ -39,10 +40,12 @@ export function arenaEventKind(
 export function arenaVersion(value: string | undefined): ArenaContractVersion {
   if (value === undefined || value === "1") return 1;
   if (value === "2") return 2;
+  if (value === "3") return 3;
   throw new Error("Unsupported Arena contract version.");
 }
 
 export function arenaContractAbi(version: ArenaContractVersion) {
+  if (version === 3) return comicArenaAbi;
   if (version === 1) return arenaAbi;
   if (version === 2) return arenaV2Abi;
   throw new Error("Unsupported Arena contract version.");
@@ -56,18 +59,26 @@ export function arenaDeploymentId(
   if (!/^0x[0-9a-f]{40}$/i.test(contract) || /^0x0{40}$/i.test(contract))
     throw new Error("Invalid Arena address.");
   arenaMode(kind);
-  if (version !== 1 && version !== 2)
+  if ((version === 3) !== (kind === "comic"))
+    throw new Error("Comic arena requires version 3.");
+  if (version !== 1 && version !== 2 && version !== 3)
     throw new Error("Unsupported Arena contract version.");
-  return `8453:${contract.toLowerCase()}${version === 2 ? `:${kind}` : ""}`;
+  return `8453:${contract.toLowerCase()}${version === 3 ? ":comic" : version === 2 ? `:${kind}` : ""}`;
 }
 
 export function parseArenaDeployment(deployment: string) {
-  const match = /^8453:(0x[0-9a-f]{40})(?::(video|anime))?$/.exec(deployment);
+  const match = /^8453:(0x[0-9a-f]{40})(?::(video|anime|comic))?$/.exec(
+    deployment
+  );
   if (!match || /^0x0{40}$/.test(match[1]!))
     throw new Error("Invalid Arena deployment identity.");
   return {
     contract: match[1] as `0x${string}`,
-    version: (match[2] ? 2 : 1) as ArenaContractVersion,
+    version: (match[2] === "comic"
+      ? 3
+      : match[2]
+        ? 2
+        : 1) as ArenaContractVersion,
     mediaKind: (match[2] ?? "video") as ArenaMediaKind,
     canonicalPrefix: `8453:${match[1]}`
   };
@@ -79,7 +90,9 @@ export function nextArenaTournamentId(
   version: ArenaContractVersion
 ) {
   arenaMode(kind);
-  if (version !== 1 && version !== 2)
+  if ((version === 3) !== (kind === "comic"))
+    throw new Error("Comic arena requires version 3.");
+  if (version !== 1 && version !== 2 && version !== 3)
     throw new Error("Unsupported Arena contract version.");
   if (!latest) return version === 2 ? BigInt(arenaMode(kind) + 1) : 1n;
   if (!/^[1-9][0-9]{0,77}$/.test(latest))

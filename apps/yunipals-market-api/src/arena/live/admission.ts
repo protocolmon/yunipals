@@ -1,13 +1,6 @@
-import { readArenaPaused } from "./protocol";
-import {
-  erc721Abi,
-  type Address,
-  type LocalAccount,
-  type PublicClient
-} from "viem";
+import { type Address, type LocalAccount, type PublicClient } from "viem";
 import { ANIME_BASE_COLLECTION } from "@protopals/yunipals-market-core/anime";
-import { animeDigest, type AnimeFighters } from "./animeFighters";
-import { arenaAbi } from "@protopals/yunipals-market-core/arenaAbi";
+import { type AnimeFighters } from "./animeFighters";
 import { withArenaSourceLease } from "./sourceSelection";
 import {
   ARENA_ENTRY_TYPES,
@@ -16,7 +9,6 @@ import {
 } from "@protopals/yunipals-market-core/arena";
 import { ArenaIntake, ArenaRequestError } from "./intake";
 import { transaction } from "@/db/pool";
-import { verifyNativeArenaAction } from "./nativeAction";
 
 export type AdmissionRequest = {
   nftChainId: number;
@@ -76,72 +68,32 @@ export function createAdmission(
           409,
           "This lobby is no longer accepting entries."
         );
-      const source = clients.get(nft.nftChainId),
-        base = clients.get(8453);
-      if (!source || !base)
+      if (!service.nativeSource?.ownership)
         throw new ArenaRequestError(
           503,
-          "Ownership verification is temporarily unavailable."
+          "Fighter ownership indexer is unavailable."
         );
-      const ownershipBlock = await source.getBlock({
-        blockTag:
-          service.nativeSource && nft.nftChainId === 8453
-            ? "latest"
-            : "finalized"
-      });
-      const owner = await source.readContract({
-        address: nft.collection,
-        abi: erc721Abi,
-        functionName: "ownerOf",
-        args: [BigInt(nft.tokenId)],
-        blockNumber: ownershipBlock.number
-      });
-      if (owner.toLowerCase() !== wallet.toLowerCase())
+      const ownership = await service.nativeSource.ownership(
+        nft.nftChainId,
+        nft.collection,
+        nft.tokenId
+      );
+      if (
+        !ownership.token ||
+        ownership.token.burned ||
+        ownership.token.owner.toLowerCase() !== wallet.toLowerCase()
+      )
         throw new ArenaRequestError(
           403,
-          "This wallet does not own that NFT at the confirmed ownership snapshot."
+          "This wallet does not own that NFT in the confirmed indexer snapshot."
         );
-      const animeManifest = anime
-        ? await anime.eligible(nft, ownershipBlock.number)
-        : null;
-      // Identity must be usable before an entry permit can authorize a payment.
-      const prepared = await ensureIdentity(id, nft, wallet);
-      if (
-        animeManifest &&
-        (prepared as { animeManifestHash?: string })?.animeManifestHash !==
-          animeDigest(animeManifest)
-      )
-        throw new ArenaRequestError(
-          409,
-          "This tournament has an older fighter snapshot. Choose another lobby after curator review."
-        );
-      const current = await base.getBlock({ blockTag: "latest" });
-      if (Math.abs(Number(current.timestamp) * 1000 - Date.now()) > 120_000)
-        throw new ArenaRequestError(
-          503,
-          "Base is catching up. Please try again shortly."
-        );
-      const [live, paused] = await Promise.all([
-        base.readContract({
-          address: service.contract,
-          abi: service.contractAbi,
-          functionName: "tournament",
-          args: [BigInt(id)],
-          blockNumber: current.number
-        }),
-        readArenaPaused(base, service, current.number)
-      ]);
-      if (
-        paused ||
-        live.phase !== 1 ||
-        live.count >= 4 ||
-        (live.deadline !== 0n && live.deadline <= current.timestamp + 60n)
-      )
-        throw new ArenaRequestError(
-          409,
-          "Entries are paused or this lobby has filled."
-        );
-      const expiry = current.timestamp + 480n;
+      const ownershipBlock = {
+        number: BigInt(ownership.anchor.number),
+        hash: ownership.anchor.hash
+      };
+      // Identity preparation is durable; no permit authorizes payment before it is usable.
+      await ensureIdentity(id, nft, wallet);
+      const expiry = BigInt(Math.floor(Date.now() / 1000)) + 480n;
       const entry = {
         player: wallet,
         nftChainId: BigInt(nft.nftChainId),
@@ -154,8 +106,24 @@ export function createAdmission(
         false,
         before.incarnation
       );
-      if (service.nativeSource)
-        await verifyNativeArenaAction(base, observed.observation!);
+      if (observed.state.phase !== "open" || observed.state.seats.length >= 4)
+        throw new ArenaRequestError(
+          409,
+          "This lobby is no longer accepting entries."
+        );
+      const currentOwnership = await service.nativeSource.ownership(
+        nft.nftChainId,
+        nft.collection,
+        nft.tokenId
+      );
+      if (
+        currentOwnership.token?.owner.toLowerCase() !== wallet.toLowerCase() ||
+        currentOwnership.token.burned
+      )
+        throw new ArenaRequestError(
+          409,
+          "Fighter ownership changed. Refresh before entering."
+        );
       const signature = await signer.signTypedData({
         domain: arenaDomain(service.contract),
         types: ARENA_ENTRY_TYPES,

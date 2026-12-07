@@ -53,7 +53,7 @@ const functions = {
   "finalize-island": ["finalizeIsland"],
   "freeze-input": ["freezeInput", "freezeInputWithFallback"],
   expire: ["expire"],
-  "release-payouts": ["releasePayouts"],
+  "release-payouts": ["releasePayouts", "publishComic"],
   settle: ["settle"]
 } satisfies Record<NativeIntentPurpose, string[]>;
 const eventNames = {
@@ -379,7 +379,9 @@ export class NativeArenaTransactions {
         if (
           intent.purpose === "release-payouts" &&
           event.eventName === "PayoutsReleased" &&
-          event.args.videoHash !== call.args?.[1]
+          ("comicHash" in event.args
+            ? event.args.comicHash
+            : event.args.videoHash) !== call.args?.[1]
         )
           continue;
         return true;

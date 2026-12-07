@@ -1,12 +1,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { ArenaIslandHistory } from "@protopals/yunipals-market-core/arenaViews";
 import { formatUnits } from "viem";
-import {
-  ArenaDeploymentProvider,
-  useArenaDeployment,
-  useArenaRequest
-} from "@/lib/arenaDeployment";
+import { useArenaDeployment, useArenaRequest } from "@/lib/arenaDeployment";
 import { cn } from "@/lib/utils";
 import { ArenaTournamentCard } from "./ArenaHistory";
 import { ArenaCardsLoading } from "./ArenaFeedback";
@@ -17,51 +13,11 @@ type HistoryProps = {
   collection: string;
   tokenId: string;
 };
-export function IslandHostingHistory(props: HistoryProps) {
-  const [mode, setMode] = useState<"video" | "anime">("video");
-  return (
-    <ArenaDeploymentProvider kind={mode === "anime" ? "anime" : "video"}>
-      <IslandModeHostingHistory
-        {...props}
-        picker={
-          <div
-            className="my-4 flex flex-wrap gap-2"
-            role="group"
-            aria-label="Arena history mode"
-          >
-            {(
-              [
-                ["video", "Video"],
-                ["anime", "Anime"]
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={mode === value}
-                onClick={() => setMode(value)}
-                className={cn(
-                  "rounded-full border px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape",
-                  mode === value
-                    ? "border-ink bg-ink text-white"
-                    : "border-line bg-white text-ink"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        }
-      />
-    </ArenaDeploymentProvider>
-  );
-}
-function IslandModeHostingHistory({
+export function IslandHostingHistory({
   chainId,
   collection,
-  tokenId,
-  picker
-}: HistoryProps & { picker: ReactNode }) {
+  tokenId
+}: HistoryProps) {
   const deployment = useArenaDeployment();
   const arenaRequest = useArenaRequest();
   const supported = chainId === 8453 && collection.toLowerCase() === islands;
@@ -96,7 +52,6 @@ function IslandModeHostingHistory({
       >
         Arena battles
       </h2>
-      {picker}
       <p className="mb-5 mt-3 text-sm text-muted">
         Hosting rewards belong to the beneficiary recorded when each island draw
         was finalized. Historical rewards stay with that wallet after an island

@@ -7,7 +7,7 @@ import {
 import { ArrowUpRight, CheckCircle2, Coins, Wallet } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatUnits, type Address } from "viem";
-import { useAccount, usePublicClient } from "wagmi";
+import { useAccount } from "wagmi";
 import { arenaV2Abi } from "@protopals/yunipals-market-core/arenaV2Abi";
 import { arenaMode } from "@protopals/yunipals-market-core/arenaProtocol";
 import type {
@@ -31,7 +31,6 @@ export function ArenaRewardsPage() {
   const deployment = useArenaDeployment(),
     request = useArenaRequest();
   const { address } = useAccount();
-  const publicClient = usePublicClient({ chainId: 8453 });
   const client = useQueryClient();
   const [recipient, setRecipient] = useState("");
   useEffect(() => setRecipient(""), [address, deployment.scope]);
@@ -42,7 +41,10 @@ export function ArenaRewardsPage() {
     staleTime: 60000
   });
   const wallet = useArenaWallet(config.data, () =>
-    client.invalidateQueries({ queryKey: ["arena-live", deployment.scope] })
+    client.invalidateQueries(
+      { queryKey: ["arena-live", deployment.scope] },
+      { throwOnError: true }
+    )
   );
   const summary = useQuery({
     queryKey: ["arena-live", deployment.scope, "summary", address],
@@ -76,14 +78,15 @@ export function ArenaRewardsPage() {
       config.data?.contract,
       address
     ],
-    queryFn: () =>
-      publicClient!.readContract({
-        address: config.data!.contract,
-        abi: arenaV2Abi,
-        functionName: "randomnessRefund",
-        args: [arenaMode(deployment.kind), address!]
-      }),
-    enabled: !!publicClient && !!address && config.data?.contractVersion === 2,
+    queryFn: async () =>
+      BigInt(
+        (
+          await request<{ amount: string }>(
+            `/wallets/${address}/randomness-refund`
+          )
+        ).amount
+      ),
+    enabled: !!address && config.data?.contractVersion === 3,
     refetchInterval: 15000
   });
   const available =
@@ -245,8 +248,8 @@ export function ArenaRewardsPage() {
                   <strong>
                     {formatUnits(BigInt(summary.data.pending), 6)} USDC
                   </strong>{" "}
-                  is awaiting film publication. It will move into your available
-                  balance when payouts unlock.
+                  is awaiting comic publication. It will move into your
+                  available balance when payouts unlock.
                 </p>
               )}
           </section>
@@ -268,7 +271,7 @@ export function ArenaRewardsPage() {
               ))}
             </dl>
           )}
-          {config.data?.contractVersion === 2 && (
+          {config.data?.contractVersion === 3 && (
             <section
               aria-labelledby="arena-eth-refund-heading"
               className="my-7 rounded-card border border-line p-6"

@@ -160,43 +160,45 @@ test("confirmed deployment verifies the exact transaction, runtime, roles and bo
   }
 });
 
-test("join quote uses the approved gas-price ceiling and rejects wrong-mode or malformed quotes", async () => {
-  let first = true,
-    value = 123n,
-    reads = 0;
-  const client = {
-    estimateFeesPerGas: async () => ({
-      maxFeePerGas: 100n,
-      maxPriorityFeePerGas: 2n
-    }),
-    readContract: async ({ args }: { args: bigint[] }) => {
-      assert.deepEqual(args, [2n, 100n]);
-      reads++;
-      return [first, value];
-    }
-  } as unknown as PublicClient;
+test("join payment uses indexed observations and rejects stale or mismatched actions", async () => {
   const config = {
     contract: address,
-    contractVersion: 2,
-    mediaKind: "anime",
-    randomnessFunding: "first-entrant"
+    contractVersion: 3,
+    mediaKind: "comic"
   } as ArenaConfig;
-  const initial = await readArenaJoinPayment(client, config, "2");
-  assert.equal(initial.value, 123n);
-  assert.equal(initial.fees!.maxFeePerGas, 100n);
-  first = false;
-  value = 0n;
-  assert.equal((await readArenaJoinPayment(client, config, "2")).value, 0n);
-  value = 1n;
-  await assert.rejects(readArenaJoinPayment(client, config, "2"), /quote/);
-  await assert.rejects(readArenaJoinPayment(client, config, "1"), /mode/);
-  const before = reads;
-  assert.equal(
-    (await readArenaJoinPayment(client, { ...config, contractVersion: 1 }, "1"))
-      .value,
-    0n
+  const observation = {
+    state: "ready",
+    contract: address,
+    tournamentId: "1",
+    indexedBlock: "100",
+    expiresAt: Date.now() + 60000,
+    allowance: "2000000",
+    usdcBalance: "4000000",
+    nativeBalance: "12345",
+    firstEntry: true,
+    value: "123",
+    maxFeePerGas: "100",
+    maxPriorityFeePerGas: "2"
+  };
+  const request = async <T>(path: string, body?: unknown) => {
+    assert.equal(path, "/payment");
+    assert.deepEqual(body, { tournamentId: "1", minimumBlock: "100" });
+    return observation as T;
+  };
+  const result = await readArenaJoinPayment(request, config, "1", "100");
+  assert.equal(result.value, 123n);
+  assert.equal(result.allowance, 2000000n);
+  observation.indexedBlock = "99";
+  await assert.rejects(
+    readArenaJoinPayment(request, config, "1", "100"),
+    /another action/
   );
-  assert.equal(reads, before);
+  observation.indexedBlock = "100";
+  observation.allowance = "-1";
+  await assert.rejects(
+    readArenaJoinPayment(request, config, "1", "100"),
+    /Invalid indexed/
+  );
 });
 
 test("pending transactions recover independently for both shared modes and the old arena", () => {

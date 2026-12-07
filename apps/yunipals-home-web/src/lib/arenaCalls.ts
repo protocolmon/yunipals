@@ -13,17 +13,21 @@ export type PendingArenaCalls = {
   id: string;
   wallet: Address;
   contract: Address;
-  mediaKind?: "video" | "anime";
+  mediaKind?: "video" | "anime" | "comic";
   fighter: ArenaEntryTarget;
 };
 
-const key = (wallet: Address, contract: Address, kind?: "video" | "anime") =>
+const key = (
+  wallet: Address,
+  contract: Address,
+  kind?: "video" | "anime" | "comic"
+) =>
   `yunipals/arena/calls/v1/8453/${arenaTransactionScope(wallet, contract, kind)}`;
 
 export function readArenaCalls(
   wallet: Address,
   contract: Address,
-  kind?: "video" | "anime"
+  kind?: "video" | "anime" | "comic"
 ): PendingArenaCalls | null {
   try {
     const value = JSON.parse(

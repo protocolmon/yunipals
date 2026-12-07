@@ -1,3 +1,7 @@
+import { estimatedImageMicrousd } from "./providerCost";
+import { COMIC_IMAGE_POLICY } from "@protopals/yunipals-market-core/arenaComic";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { randomUUID, createHash } from "node:crypto";
 import { readFile, realpath, mkdir, writeFile, rename } from "node:fs/promises";
 import { resolve, relative, dirname } from "node:path";
@@ -14,6 +18,7 @@ export type MediaRequest = {
   prompt: string;
   references: MediaReference[];
   duration?: 3 | 5;
+  comic?: boolean;
 };
 export type MediaTask = {
   request_id: string;
@@ -75,7 +80,8 @@ export class ArenaMediaApi {
     readonly native?: NativeArenaProvider,
     private readonly storage?: string
   ) {
-    if (!key.trim()) throw new Error("RUNWARE_API_KEY is required.");
+    if (!key.trim())
+      throw new Error("Media provider credentials are required.");
     if (native && !storage)
       throw new Error("Native media requires scoped private storage.");
   }
@@ -164,22 +170,30 @@ export class ArenaMediaApi {
     request: MediaRequest,
     expectedIncarnation?: string
   ) {
-    if (!/^(SF1|SF2|FINAL)\/(image|opening|continuation)$/.test(asset))
+    if (!/^(COVER|SF1|SF2|FINAL)\/(image|opening|continuation)$/.test(asset))
       throw new Error("Invalid media asset.");
     await this.selected(deployment);
     const incarnation = this.origin(expectedIncarnation);
     const image = asset.endsWith("/image");
     if (
       request.kind !== (image ? "image" : "video") ||
-      request.references.length !== (image ? 3 : 1) ||
+      (request.comic
+        ? request.references.length < 3 || request.references.length > 5
+        : request.references.length !== (image ? 3 : 1)) ||
       !request.prompt ||
-      request.prompt.length > (image ? 3000 : 4000) ||
+      request.prompt.length > (request.comic ? 24000 : image ? 3000 : 4000) ||
       (!image && request.duration !== (asset.endsWith("/opening") ? 3 : 5)) ||
       (image && request.duration !== undefined) ||
       request.references.some((ref) => !/^[0-9a-f]{64}$/.test(ref.sha256))
     )
       throw new Error("Media request exceeds the pinned envelope.");
-    const reserve = image ? 40000 : request.duration === 3 ? 100000 : 160000;
+    const reserve = request.comic
+      ? 150000
+      : image
+        ? 40000
+        : request.duration === 3
+          ? 100000
+          : 160000;
     await this.ready(deployment, id, incarnation);
     await transaction(this.pool, async (db) => {
       await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
@@ -198,11 +212,14 @@ export class ArenaMediaApi {
       }
       const cost = (
         await db.query<{ total: string }>(
-          "SELECT coalesce(sum(coalesce(actual_microusd,reserved_microusd)),0)::text AS total FROM yunipals_arena.provider_task WHERE deployment=$1 AND tournament_id=$2 AND incarnation=$3",
+          "SELECT coalesce(sum(greatest(reserved_microusd,coalesce(actual_microusd,0),coalesce((response->>'estimatedMicrousd')::numeric,0))),0)::text AS total FROM yunipals_arena.provider_task WHERE deployment=$1 AND tournament_id=$2 AND incarnation=$3",
           [deployment, id, incarnation]
         )
       ).rows[0]!;
-      if (BigInt(cost.total) + BigInt(reserve) > 1600000n)
+      if (
+        BigInt(cost.total) + BigInt(reserve) >
+        (request.comic ? 1000000n : 1600000n)
+      )
         throw new Error("Combined generation budget exhausted.");
       await db.query(
         "INSERT INTO yunipals_arena.provider_task(deployment,tournament_id,kind,asset,request_id,request,reserved_microusd,incarnation) VALUES($1,$2,'media',$3,$4,$5,$6,$7)",
@@ -266,6 +283,161 @@ export class ArenaMediaApi {
       lock.release(discard);
     }
   }
+  private async comicStep(
+    deployment: string,
+    id: string,
+    asset: string,
+    root: string,
+    incarnation: string,
+    task: MediaTask
+  ): Promise<MediaTask> {
+    if (task.state === "completed") {
+      if (
+        !task.response?.local ||
+        sha(await readFile(await within(root, task.response.local.file))) !==
+          task.response.local.sha256
+      )
+        throw new Error("Comic asset checksum changed.");
+      return task;
+    }
+    // Images edits has no recoverable background response identifier. An ambiguous
+    // submission is never automatically repeated and charged a second time.
+    if (task.state !== "reserved") {
+      // A completed response is journaled before the database commit, allowing
+      // crash recovery without another provider request.
+      try {
+        const journal = JSON.parse(
+          await readFile(
+            await within(root, `comic-${asset.split("/")[0]}.receipt.json`),
+            "utf8"
+          )
+        );
+        if (
+          journal.requestId !== task.request_id ||
+          journal.requestHash !==
+            sha(Buffer.from(canonicalJson(task.request))) ||
+          !journal.response?.local
+        )
+          throw new Error("Unmatched comic receipt.");
+        const bytes = await readFile(
+          await within(root, journal.response.local.file)
+        );
+        if (sha(bytes) !== journal.response.local.sha256)
+          throw new Error("Changed comic receipt.");
+        await this.pool.query(
+          "UPDATE yunipals_arena.provider_task SET state='completed',response=$2,error_code=NULL,updated_at=now() WHERE request_id=$1",
+          [task.request_id, JSON.stringify(journal.response)]
+        );
+        return { ...task, state: "completed", response: journal.response };
+      } catch {
+        return { ...task, state: "incomplete" };
+      }
+    }
+    const body = new FormData();
+    body.set("model", COMIC_IMAGE_POLICY.model);
+    body.set("quality", COMIC_IMAGE_POLICY.quality);
+    body.set("size", COMIC_IMAGE_POLICY.size);
+    body.set("output_format", "png");
+    body.set("n", "1");
+    body.set("prompt", task.request.prompt);
+    for (const [index, ref] of task.request.references.entries()) {
+      const bytes = await readFile(await within(root, ref.file));
+      if (bytes.length > 12 * 1024 * 1024 || sha(bytes) !== ref.sha256)
+        throw new Error("Comic reference changed or exceeds its size bound.");
+      const normalized = resolve(root, `comic-reference-${index}.png`);
+      await promisify(execFile)(
+        "python3",
+        [
+          "-c",
+          "from PIL import Image,ImageOps\nimport sys\nImage.MAX_IMAGE_PIXELS=40000000\nim=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert('RGB')\nim.thumbnail((768,768),Image.Resampling.LANCZOS)\nim.save(sys.argv[2],format='PNG')",
+          await within(root, ref.file),
+          normalized
+        ],
+        { timeout: 15000, env: { PATH: process.env.PATH } }
+      );
+      const image = await readFile(normalized);
+      if (image.length > 3 * 1024 * 1024)
+        throw new Error("Comic reference exceeds the normalized input bound.");
+      body.append(
+        "image[]",
+        new Blob([Uint8Array.from(image)], { type: "image/png" }),
+        `reference-${index}.png`
+      );
+    }
+    if (!this.native)
+      throw new Error("Comic generation requires canonical indexing.");
+    const authorized = await this.native.authorize(id, "media", incarnation);
+    this.native.same(
+      authorized,
+      (await this.ready(deployment, id, incarnation))!
+    );
+    if (!(await this.native.claim(task.request_id, "media", authorized)))
+      return this.task(deployment, id, asset, incarnation);
+    try {
+      const response = await this.fetcher(
+        "https://api.openai.com/v1/images/edits",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${this.key}`,
+            "X-Client-Request-Id": task.request_id
+          },
+          body,
+          signal: AbortSignal.timeout(240000)
+        }
+      );
+      const raw = JSON.parse(
+        (await boundedBody(response, 32 * 1024 * 1024)).toString("utf8")
+      ) as { data?: { b64_json?: string }[]; usage?: unknown };
+      if (raw.data?.length !== 1 || typeof raw.data[0]?.b64_json !== "string")
+        throw new Error("Missing comic image.");
+      const bytes = Buffer.from(raw.data[0].b64_json, "base64");
+      if (
+        bytes.length < 24 ||
+        bytes.length > 20 * 1024 * 1024 ||
+        !bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) ||
+        bytes.readUInt32BE(16) !== 1024 ||
+        bytes.readUInt32BE(20) !== 1536
+      )
+        throw new Error("Invalid comic image dimensions.");
+      const file = `comic-${asset.split("/")[0]}.png`;
+      await writeFile(resolve(root, file + ".tmp"), bytes, { mode: 0o600 });
+      await rename(resolve(root, file + ".tmp"), resolve(root, file));
+      const saved = {
+        local: { file, sha256: sha(bytes) },
+        usage: raw.usage,
+        estimatedMicrousd: estimatedImageMicrousd(raw.usage),
+        model: COMIC_IMAGE_POLICY.model,
+        quality: "high"
+      };
+      const receipt = resolve(
+        root,
+        `comic-${asset.split("/")[0]}.receipt.json`
+      );
+      await writeFile(
+        receipt + ".tmp",
+        canonicalJson({
+          requestId: task.request_id,
+          requestHash: sha(Buffer.from(canonicalJson(task.request))),
+          response: saved
+        }),
+        { mode: 0o600 }
+      );
+      await rename(receipt + ".tmp", receipt);
+      await this.pool.query(
+        "UPDATE yunipals_arena.provider_task SET state='completed',response=$2,updated_at=now() WHERE request_id=$1",
+        [task.request_id, JSON.stringify(saved)]
+      );
+      return { ...task, state: "completed", response: saved };
+    } catch {
+      await this.pool.query(
+        "UPDATE yunipals_arena.provider_task SET state='incomplete',error_code='comic_submission_needs_reconciliation',updated_at=now() WHERE request_id=$1",
+        [task.request_id]
+      );
+      return { ...task, state: "incomplete" };
+    }
+  }
+
   private async stepLocked(
     deployment: string,
     id: string,
@@ -274,6 +446,8 @@ export class ArenaMediaApi {
     incarnation: string
   ): Promise<MediaTask> {
     const task = await this.task(deployment, id, asset, incarnation);
+    if (task.request.comic)
+      return this.comicStep(deployment, id, asset, root, incarnation, task);
     if (task.state === "failed") return task;
     if (task.state === "completed") {
       if (!this.native) return task;

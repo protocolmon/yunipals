@@ -2,6 +2,7 @@ import {
   arenaContractAbi,
   type ArenaContractVersion
 } from "@protopals/yunipals-market-core/arenaProtocol";
+import { readOwnershipToken } from "@protopals/yunipals-indexer-server/ownership";
 import type { Pool } from "pg";
 import { createIndexerReader } from "@protopals/yunipals-indexer-server/readers";
 import {
@@ -10,6 +11,8 @@ import {
   readArenaTournamentIds,
   readArenaTransaction,
   readArenaBrowse,
+  readArenaComics,
+  readArenaRandomnessRefund,
   type ArenaBrowseRequest
 } from "@protopals/yunipals-indexer-server/arena";
 import { manifestDigest } from "@protopals/yunipals-indexer-server/identity";
@@ -139,7 +142,7 @@ export class NativeArenaSource {
     readonly releaseId: string,
     contract: string,
     startBlock: bigint,
-    mediaKind: "video" | "anime" = "video",
+    mediaKind: "video" | "anime" | "comic" = "video",
     readonly contractVersion: ArenaContractVersion = 1
   ) {
     if (
@@ -153,7 +156,7 @@ export class NativeArenaSource {
       contract: contract.toLowerCase(),
       startBlock: String(startBlock),
       abiHash: manifestDigest(arenaContractAbi(contractVersion)),
-      ...(contractVersion === 2 ? { contractVersion } : {}),
+      ...(contractVersion !== 1 ? { contractVersion } : {}),
       mediaKind
     };
   }
@@ -209,6 +212,45 @@ export class NativeArenaSource {
       await createIndexerReader(this.pool, { releaseId: this.releaseId }),
       this.definition,
       request
+    );
+  }
+  async ownership(chainId: number, collection: string, tokenId: string) {
+    const reader = await createIndexerReader(this.pool, {
+      releaseId: this.releaseId
+    });
+    const source = reader.release.manifest.sources.find(
+      (item) =>
+        item.enabled &&
+        item.feature === "ownership" &&
+        item.chainId === chainId &&
+        item.address === collection.toLowerCase()
+    );
+    if (!source || !source.id.startsWith("ownership:"))
+      throw new Error("Fighter ownership indexer is unavailable.");
+    return readOwnershipToken(
+      reader,
+      {
+        sourceId: source.id,
+        collection: source.id.slice("ownership:".length),
+        policy: { kind: chainId === 8453 ? "latest" : "finalized" }
+      },
+      tokenId,
+      { requireReady: true }
+    );
+  }
+  async comics(owner?: string, cursor?: string) {
+    return readArenaComics(
+      await createIndexerReader(this.pool, { releaseId: this.releaseId }),
+      this.definition,
+      owner,
+      cursor
+    );
+  }
+  async randomnessRefund(wallet: string) {
+    return readArenaRandomnessRefund(
+      await createIndexerReader(this.pool, { releaseId: this.releaseId }),
+      this.definition,
+      wallet.toLowerCase()
     );
   }
   async transaction(

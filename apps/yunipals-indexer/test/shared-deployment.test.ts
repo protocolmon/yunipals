@@ -397,3 +397,25 @@ describe("shared deployment", () => {
     expect(released).toBe(true);
   });
 });
+
+it("replaces only the legacy arena sources with the complete comic pair", () => {
+  const baseline = buildSharedIndexerManifest(environment);
+  const target = buildSharedIndexerManifest({
+    ...environment,
+    UNIFIED_COMIC_ARENA: address("89"),
+    UNIFIED_COMICS_COLLECTION: address("90"),
+    UNIFIED_COMIC_ARENA_START_BLOCK: "400"
+  });
+  expect(() => assertRetainedIndexerSources(baseline, target)).not.toThrow();
+  expect(target.sources.filter((s) => s.enabled && s.feature === "anime-registry")).toHaveLength(0);
+  expect(target.sources.filter((s) => s.enabled && s.feature === "arena").map((s) => s.contractName).sort()).toEqual(["ArenaComics", "YunipalsComicArena"]);
+  const missingCollection = structuredClone(target);
+  missingCollection.sources = missingCollection.sources.filter((s) => s.contractName !== "ArenaComics");
+  expect(() => assertRetainedIndexerSources(baseline, missingCollection)).toThrow();
+  const changedOwnership = structuredClone(target);
+  changedOwnership.sources.find((s) => s.id === "ownership:base")!.address = address("91");
+  expect(() => assertRetainedIndexerSources(baseline, changedOwnership)).toThrow("Retained source definition changed");
+  const changedCollection = structuredClone(target);
+  changedCollection.sources.find((s) => s.contractName === "ArenaComics")!.address = address("92");
+  expect(() => assertRetainedIndexerSources(target, changedCollection)).toThrow("Retained source definition changed");
+});

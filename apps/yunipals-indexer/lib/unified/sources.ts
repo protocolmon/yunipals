@@ -1,4 +1,8 @@
 import { evolutionSources } from "./evolution-sources.js";
+import {
+  comicArenaAbi,
+  arenaComicsAbi
+} from "../../../../packages/yunipals-market-core/src/comicArenaAbi.js";
 import { portalSources } from "./portal-sources.js";
 import { manifestDigest } from "../../../../packages/yunipals-indexer-server/src/identity.js";
 export {
@@ -66,6 +70,7 @@ export function ownershipDepthPolicies(env: Environment = process.env) {
 }
 
 export function sharedArenaSource(env: Environment = process.env) {
+  if (comicArenaSources(env)) return null;
   const address = env.UNIFIED_SHARED_ARENA?.toLowerCase();
   const start = env.UNIFIED_SHARED_ARENA_START_BLOCK;
   if (address === undefined && start === undefined) return null;
@@ -84,10 +89,40 @@ export function sharedArenaSource(env: Environment = process.env) {
   return { address: address as Address, startBlock: Number(start) };
 }
 
+export function comicArenaSources(env: Environment = process.env) {
+  const keys = [
+    "UNIFIED_COMIC_ARENA",
+    "UNIFIED_COMICS_COLLECTION",
+    "UNIFIED_COMIC_ARENA_START_BLOCK"
+  ];
+  if (keys.every((key) => env[key] === undefined)) return null;
+  const arena = env.UNIFIED_COMIC_ARENA?.toLowerCase(),
+    collection = env.UNIFIED_COMICS_COLLECTION?.toLowerCase(),
+    start = env.UNIFIED_COMIC_ARENA_START_BLOCK;
+  if (
+    !arena ||
+    !collection ||
+    ![arena, collection].every(
+      (v) => /^0x[0-9a-f]{40}$/.test(v) && !/^0x0{40}$/.test(v)
+    ) ||
+    arena === collection ||
+    !start ||
+    !/^[1-9][0-9]*$/.test(start) ||
+    !Number.isSafeInteger(Number(start))
+  )
+    throw new Error("Invalid comic arena source configuration.");
+  return {
+    arena: arena as Address,
+    collection: collection as Address,
+    startBlock: Number(start)
+  };
+}
+
 // Read-only configuration. Never import Arena's encryption/signing runtime.
 export function arenaSourceDeployments(
   env: Environment = process.env
 ): ArenaSourceDeployment[] {
+  if (comicArenaSources(env)) return [];
   if (
     env.UNIFIED_ARENA_DEPLOYMENTS &&
     (env.ARENA_CONTRACT || env.ARENA_DEPLOYMENT_BLOCK)
@@ -140,6 +175,7 @@ export function arenaSourceDeployments(
 }
 
 export function animeRegistrySource(env: Environment = process.env) {
+  if (comicArenaSources(env)) return null;
   const address = env.UNIFIED_ANIME_REGISTRY?.toLowerCase();
   const start = env.UNIFIED_ANIME_REGISTRY_START_BLOCK;
   if (address === undefined && start === undefined) return null;
@@ -368,6 +404,33 @@ export function buildSourceManifest(
       "full"
     )
   );
+  const comic = comicArenaSources(env);
+  if (comic) {
+    sources.push(
+      source(
+        `arena:8453:${comic.arena}`,
+        "arena",
+        8453,
+        "YunipalsComicArena",
+        comicArenaAbi,
+        comic.arena,
+        comic.startBlock,
+        arenaPolicies
+      )
+    );
+    sources.push(
+      source(
+        `arena-comics:8453:${comic.collection}`,
+        "arena",
+        8453,
+        "ArenaComics",
+        arenaComicsAbi,
+        comic.collection,
+        comic.startBlock,
+        arenaPolicies
+      )
+    );
+  }
   sources.push(...portalSources(env));
   const progression = evolutionSources(env);
   if (progression.length) {

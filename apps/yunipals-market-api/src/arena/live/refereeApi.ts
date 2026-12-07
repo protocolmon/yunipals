@@ -1,3 +1,4 @@
+import { estimatedRefereeMicrousd } from "./providerCost";
 import { randomUUID } from "node:crypto";
 import { withArenaSourceLease } from "./sourceSelection";
 import type { Pool } from "pg";
@@ -29,11 +30,11 @@ export function refereeRequest(
 ) {
   const request = {
     model: "gpt-6.1-sol",
-    reasoning: { effort: "xhigh" },
+    reasoning: { effort: "high" },
     service_tier: "default",
     background: true,
     store: true,
-    max_output_tokens: 32000,
+    max_output_tokens: 24000,
     instructions,
     input: canonicalJson(input),
     tools: [],
@@ -47,8 +48,8 @@ export function refereeRequest(
     }
   };
   // Conservative byte ceiling keeps even the worst tokenization under short-context pricing.
-  // Reserve $0.70 including cache-write pricing; the caller enforces its combined generation cap.
-  if (Buffer.byteLength(JSON.stringify(request), "utf8") > 120_000)
+  // Reserve $0.40 including cache-write pricing; the caller enforces its combined generation cap.
+  if (Buffer.byteLength(JSON.stringify(request), "utf8") > 60_000)
     throw new Error("Referee input exceeds the approved request envelope.");
   return request;
 }
@@ -95,7 +96,7 @@ export class ArenaRefereeApi {
       if (input.sourceInputSha256 !== current.proof.inputHash.slice(2))
         throw new Error("Referee request does not bind its native input.");
     }
-    if (!Number.isSafeInteger(budgetMicrousd) || budgetMicrousd < 700000)
+    if (!Number.isSafeInteger(budgetMicrousd) || budgetMicrousd < 400000)
       throw new Error("Insufficient referee budget.");
     await transaction(this.pool, async (db) => {
       await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
@@ -114,15 +115,15 @@ export class ArenaRefereeApi {
       }
       const cost = (
         await db.query<{ total: string }>(
-          "SELECT coalesce(sum(coalesce(actual_microusd,reserved_microusd)),0)::text AS total FROM yunipals_arena.provider_task WHERE deployment=$1 AND tournament_id=$2 AND incarnation=$3",
+          "SELECT coalesce(sum(greatest(reserved_microusd,coalesce(actual_microusd,0),coalesce((response->>'estimatedMicrousd')::numeric,0))),0)::text AS total FROM yunipals_arena.provider_task WHERE deployment=$1 AND tournament_id=$2 AND incarnation=$3",
           [deployment, id, incarnation]
         )
       ).rows[0]!;
-      if (BigInt(cost.total) + 700000n > BigInt(budgetMicrousd))
+      if (BigInt(cost.total) + 400000n > BigInt(budgetMicrousd))
         throw new Error("Combined generation budget exhausted.");
       await db.query(
         `INSERT INTO yunipals_arena.provider_task(deployment,tournament_id,kind,asset,request_id,request,reserved_microusd,incarnation)
-        VALUES($1,$2,'referee','candidate-1',$3,$4,700000,$5)`,
+        VALUES($1,$2,'referee','candidate-1',$3,$4,400000,$5)`,
         [deployment, id, randomUUID(), JSON.stringify(request), incarnation]
       );
     });
@@ -264,6 +265,9 @@ export class ArenaRefereeApi {
         "Referee response needs reconciliation; no replacement created."
       );
     }
+    Object.assign(value, {
+      estimatedMicrousd: estimatedRefereeMicrousd(value.usage)
+    });
     // Store token usage and a conservative pricing estimate separately from actual billing.
     // Cache writes can be $2.50/M input; $10/M output. Keep the reservation until billing reconciliation.
     await this.pool.query(

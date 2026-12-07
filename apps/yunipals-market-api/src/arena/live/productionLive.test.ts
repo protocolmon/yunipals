@@ -1218,7 +1218,7 @@ test("an ambiguous referee request is never resubmitted and reserves its full bu
       deployment
     ])
   ).rows[0]!;
-  assert.equal(saved.reserved_microusd, "700000");
+  assert.equal(saved.reserved_microusd, "400000");
   assert.equal(saved.actual_microusd, null);
 });
 

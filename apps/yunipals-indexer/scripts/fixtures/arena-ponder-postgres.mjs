@@ -5,6 +5,10 @@ import pg from "pg";
 import { and, eq, isTable } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { decodeEventLog } from "viem";
+import {
+  comicArenaAbi,
+  arenaComicsAbi
+} from "../../../../packages/yunipals-market-core/src/comicArenaAbi.ts";
 import { arenaAbi } from "../../../../packages/yunipals-market-core/src/arenaAbi.ts";
 import { buildSourceManifest } from "../../lib/unified/sources.ts";
 import { migrateIndexerControl } from "../../lib/unified/control-schema.ts";
@@ -19,7 +23,8 @@ export async function createArenaPonderFixture({
   connectionString,
   client,
   contract,
-  startBlock
+  startBlock,
+  comics
 }) {
   const url = new URL(connectionString);
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
@@ -32,7 +37,10 @@ export async function createArenaPonderFixture({
     PONDER_ISLANDS_ONLY: undefined,
     PONDER_BOOSTERS_ONLY: undefined,
     UNIFIED_ARENA_DEPLOYMENTS: undefined,
-    ARENA_CONTRACT: contract,
+    ARENA_CONTRACT: comics ? undefined : contract,
+    UNIFIED_COMIC_ARENA: comics ? contract : undefined,
+    UNIFIED_COMICS_COLLECTION: comics,
+    UNIFIED_COMIC_ARENA_START_BLOCK: comics ? String(startBlock) : undefined,
     ARENA_DEPLOYMENT_BLOCK: String(startBlock),
     UNIFIED_BASE_ISLANDS_V2_ENABLED: "false",
     MARKET_BNB_DISCOVERY_START_BLOCK: undefined,
@@ -142,7 +150,7 @@ export async function createArenaPonderFixture({
       preBuild,
       schemaBuild
     });
-    const buildId = "native-arena-anvil-v1";
+    const buildId = comics ? "comic-arena-anvil-v3" : "native-arena-anvil-v1";
     await database.migrateSync();
     await database.migrate({
       buildId,
@@ -283,16 +291,28 @@ export async function createArenaPonderFixture({
           const context = { db: adapter(tx), chain: { id: 8453 } };
           for (const receipt of receipts)
             for (const log of receipt.logs) {
-              if (log.address.toLowerCase() !== contract.toLowerCase())
-                continue;
+              const isArena =
+                log.address.toLowerCase() === contract.toLowerCase();
+              const isComic =
+                comics && log.address.toLowerCase() === comics.toLowerCase();
+              if (!isArena && !isComic) continue;
+              const contractName = isComic
+                ? "ArenaComics"
+                : comics
+                  ? "YunipalsComicArena"
+                  : "YunipalsArena";
               const event = decodeEventLog({
-                abi: arenaAbi,
+                abi: isComic
+                  ? arenaComicsAbi
+                  : comics
+                    ? comicArenaAbi
+                    : arenaAbi,
                 data: log.data,
                 topics: log.topics,
                 strict: true
               });
               const handler = handlers.find(
-                (h) => h.name === `YunipalsArena:${event.eventName}`
+                (h) => h.name === `${contractName}:${event.eventName}`
               );
               assert.ok(handler, event.eventName);
               await handler.fn({

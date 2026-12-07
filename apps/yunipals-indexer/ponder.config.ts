@@ -1,4 +1,9 @@
 import { evolutionPonderContracts } from "./lib/unified/evolution-sources.js";
+import {
+  comicArenaAbi,
+  arenaComicsAbi
+} from "../../packages/yunipals-market-core/src/comicArenaAbi.js";
+import { comicArenaSources } from "./lib/unified/sources.js";
 import { portalPonderContracts } from "./lib/unified/portal-sources.js";
 import { createConfig } from "ponder";
 import { collectionAbi, islandsAbi, baseIslandsAbi } from "./lib/abi.js";
@@ -45,6 +50,7 @@ await preflightUnifiedRpc(sourceManifest);
 const { video: arenas, anime: animeArena } = arenaContractSources();
 const animeRegistry = animeRegistrySource();
 const sharedArena = sharedArenaSource();
+const comicArena = comicArenaSources();
 const seaport = sourceManifest.sources.find(
   (source) => source.id === "marketplace:bnb:seaport"
 )!;
@@ -131,6 +137,18 @@ export default createConfig({
       abi: arenaAbi,
       address: animeArena ? animeArena.address : ([] as Address[]),
       startBlock: animeArena?.startBlock ?? 0
+    },
+    YunipalsComicArena: {
+      chain: "base",
+      abi: comicArenaAbi,
+      address: comicArena?.arena ?? [],
+      startBlock: comicArena?.startBlock ?? 0
+    },
+    ArenaComics: {
+      chain: "base",
+      abi: arenaComicsAbi,
+      address: comicArena?.collection ?? [],
+      startBlock: comicArena?.startBlock ?? 0
     },
     YunipalsArenaV2: {
       chain: "base",

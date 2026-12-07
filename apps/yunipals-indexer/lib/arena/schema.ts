@@ -1,6 +1,20 @@
 import { index, onchainTable } from "ponder";
 import type { ArenaTournament } from "../../../../packages/yunipals-market-core/src/arena.js";
 
+export const arenaComic = onchainTable(
+  "arena_comic",
+  (t) => ({
+    id: t.text().primaryKey(),
+    collection: t.hex().notNull(),
+    tokenId: t.text("token_id").notNull(),
+    owner: t.hex().notNull(),
+    lastEventId: t.text("last_event_id").notNull(),
+    blockNumber: t.bigint("block_number").notNull(),
+    blockHash: t.hex("block_hash").notNull()
+  }),
+  (t) => ({ owner: index().on(t.collection, t.owner, t.tokenId) })
+);
+
 export const arenaTournament = onchainTable(
   "arena_tournament",
   (t) => ({

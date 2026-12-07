@@ -1,42 +1,64 @@
-import type { PublicClient } from "viem";
-import { arenaV2Abi } from "@protopals/yunipals-market-core/arenaV2Abi";
-import { arenaMode } from "@protopals/yunipals-market-core/arenaProtocol";
 import type { ArenaConfig } from "./arenaLive";
 
+type PaymentObservation = {
+  state: "ready" | "updating";
+  contract: string;
+  tournamentId: string;
+  indexedBlock: string;
+  expiresAt: number;
+  allowance: string;
+  usdcBalance: string;
+  nativeBalance: string;
+  firstEntry: boolean;
+  value: string;
+  maxFeePerGas: string;
+  maxPriorityFeePerGas: string;
+};
+
+/** No RPC fallback. The server asynchronously observes prerequisites through the indexer. */
 export async function readArenaJoinPayment(
-  client: PublicClient,
+  request: <T>(path: string, body?: unknown) => Promise<T>,
   config: ArenaConfig,
-  id: string
+  id: string,
+  minimumBlock = "0"
 ) {
-  if (config.contractVersion !== 2)
-    return { firstEntry: false, value: 0n, fees: undefined };
-  if (
-    config.randomnessFunding !== "first-entrant" ||
-    !config.mediaKind ||
-    !/^[1-9][0-9]*$/.test(id) ||
-    BigInt(id) >= 2n ** 256n ||
-    Number((BigInt(id) - 1n) % 2n) !== arenaMode(config.mediaKind)
-  )
-    throw new Error(
-      "The battle mode or randomness funding configuration could not be verified."
-    );
-  const fees = await client.estimateFeesPerGas({
-    type: "eip1559",
-    chain: undefined
-  });
-  if (fees.maxFeePerGas <= 0n || fees.maxPriorityFeePerGas > fees.maxFeePerGas)
-    throw new Error(
-      "The current network fee could not be verified. Please try again."
-    );
-  const [firstEntry, value] = await client.readContract({
-    address: config.contract,
-    abi: arenaV2Abi,
-    functionName: "quoteJoin",
-    args: [BigInt(id), fees.maxFeePerGas]
-  });
-  if (value < 0n || (firstEntry ? value === 0n : value !== 0n))
-    throw new Error(
-      "The island draw quote could not be verified. Please refresh."
-    );
-  return { firstEntry, value, fees };
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const value = await request<PaymentObservation>("/payment", {
+      tournamentId: id,
+      minimumBlock
+    });
+    if (value.state === "ready" && value.expiresAt > Date.now()) {
+      if (
+        value.contract.toLowerCase() !== config.contract.toLowerCase() ||
+        value.tournamentId !== id ||
+        BigInt(value.indexedBlock) < BigInt(minimumBlock)
+      )
+        throw new Error("Payment observation belongs to another action.");
+      const numbers = [
+        value.allowance,
+        value.usdcBalance,
+        value.nativeBalance,
+        value.value,
+        value.maxFeePerGas,
+        value.maxPriorityFeePerGas
+      ];
+      if (numbers.some((number) => !/^(0|[1-9][0-9]*)$/.test(number)))
+        throw new Error("Invalid indexed payment observation.");
+      return {
+        firstEntry: value.firstEntry,
+        value: BigInt(value.value),
+        allowance: BigInt(value.allowance),
+        usdcBalance: BigInt(value.usdcBalance),
+        nativeBalance: BigInt(value.nativeBalance),
+        fees: {
+          maxFeePerGas: BigInt(value.maxFeePerGas),
+          maxPriorityFeePerGas: BigInt(value.maxPriorityFeePerGas)
+        }
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  throw new Error(
+    "The indexer is updating your payment details. Please try again; no new payment was submitted."
+  );
 }

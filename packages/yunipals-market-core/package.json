@@ -53,7 +53,9 @@
     "./crewAvailability": "./src/crewAvailability.ts",
     "./serums": "./src/serums.ts",
     "./evolutionAbi": "./src/evolutionAbi.ts",
-    "./gradingGifts": "./src/gradingGifts.ts"
+    "./gradingGifts": "./src/gradingGifts.ts",
+    "./comicArenaAbi": "./src/comicArenaAbi.ts",
+    "./arenaComic": "./src/arenaComic.ts"
   },
   "peerDependencies": {
     "viem": ">=2.38.0 <3"

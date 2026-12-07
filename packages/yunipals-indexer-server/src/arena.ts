@@ -7,14 +7,15 @@ import { arenaEconomics } from "../../yunipals-market-core/src/anime.js";
 import type { SourceDefinition } from "../../yunipals-indexer-client/src/sources.js";
 import type { PoolClient } from "pg";
 import type { IndexerReader, SourceStatus } from "./readers.js";
+import { readIndexerSourceStatus } from "./status.js";
 import { readBoundRuntime } from "./releases.js";
 import { sqlIdentifier } from "./database.js";
 import { manifestDigest } from "./identity.js";
 import { CanonicalSourceUnavailable } from "./paging.js";
 
 export type ArenaReadDefinition = {
-  contractVersion?: 1 | 2;
-  mediaKind?: "video" | "anime";
+  contractVersion?: 1 | 2 | 3;
+  mediaKind?: "video" | "anime" | "comic";
   contract: string;
   startBlock: string;
   abiHash: string;
@@ -42,8 +43,9 @@ function sourceOf(reader: IndexerReader, definition: ArenaReadDefinition) {
     /^0x0{40}$/.test(definition.contract) ||
     !decimal.test(definition.startBlock) ||
     !hash.test(definition.abiHash) ||
-    ![1, 2].includes(definition.contractVersion ?? 1) ||
-    (definition.contractVersion === 2 && !definition.mediaKind)
+    ![1, 2, 3].includes(definition.contractVersion ?? 1) ||
+    (definition.contractVersion === 2 && !definition.mediaKind) ||
+    (definition.contractVersion === 3 && definition.mediaKind !== "comic")
   )
     throw new Error("Invalid Arena read deployment.");
   const source = reader.release.manifest.sources.find(
@@ -57,7 +59,9 @@ function sourceOf(reader: IndexerReader, definition: ArenaReadDefinition) {
     source.startBlock !== definition.startBlock ||
     source.abiHash !== definition.abiHash ||
     (source.contractName === "YunipalsArenaV2") !==
-      (definition.contractVersion === 2)
+      (definition.contractVersion === 2) ||
+    (source.contractName === "YunipalsComicArena") !==
+      (definition.contractVersion === 3)
   )
     throw new Error(
       "Arena read deployment differs from the registered source."
@@ -1020,6 +1024,115 @@ export async function readArenaBrowse(
         });
       }
       return result;
+    }
+  );
+}
+
+export async function readArenaRandomnessRefund(
+  reader: IndexerReader,
+  definition: ArenaReadDefinition,
+  wallet: string
+) {
+  const source = sourceOf(reader, definition);
+  if (!/^0x[0-9a-f]{40}$/.test(wallet))
+    throw new Error("Invalid refund wallet.");
+  return reader.snapshot(
+    source.id,
+    { kind: "latest" },
+    async (db, { status }) => {
+      const { indexed, coverage } = await frame(db, reader, status, source);
+      const schema = sqlIdentifier(reader.release.schema);
+      const row = (
+        await db.query<{ amount: string }>(
+          `SELECT coalesce(sum(CASE WHEN name='RandomnessRefundCredited' THEN (args::jsonb->>'amount')::numeric ELSE -(args::jsonb->>'amount')::numeric END),0)::text AS amount
+      FROM ${schema}.canonical_event WHERE source_id=$1 AND block_number<=$2 AND lower(args::jsonb->>'player')=$3
+      AND name IN('RandomnessRefundCredited','RandomnessRefundClaimed')`,
+          [source.id, String(indexed), wallet]
+        )
+      ).rows[0]!;
+      if (BigInt(row.amount) < 0n)
+        throw new CanonicalSourceUnavailable(
+          "Refund projection is inconsistent."
+        );
+      return { ...coverage, amount: row.amount };
+    }
+  );
+}
+
+export async function readArenaComics(
+  reader: IndexerReader,
+  definition: ArenaReadDefinition,
+  owner?: string,
+  cursor?: string
+) {
+  const arena = sourceOf(reader, definition);
+  const source = reader.release.manifest.sources.find(
+    (s) => s.contractName === "ArenaComics" && s.enabled
+  );
+  if (!source || definition.contractVersion !== 3)
+    throw new CanonicalSourceUnavailable("Comic source unavailable.");
+  if (
+    (owner && !/^0x[0-9a-f]{40}$/.test(owner)) ||
+    (cursor && !/^[1-9][0-9]{0,77}$/.test(cursor))
+  )
+    throw new Error("Invalid comic collection filter.");
+  return reader.snapshot(
+    source.id,
+    { kind: "latest" },
+    async (db, { status }) => {
+      const { indexed, coverage } = await frame(db, reader, status, source);
+      const arenaStatus = await readIndexerSourceStatus(
+        db,
+        reader.release,
+        arena.id,
+        { kind: "latest" }
+      );
+      const arenaFrame = await frame(db, reader, arenaStatus, arena);
+      if (arenaFrame.indexed !== indexed)
+        throw new CanonicalSourceUnavailable(
+          "Comic and arena coverage differ."
+        );
+      const schema = sqlIdentifier(reader.release.schema);
+      const rows = (
+        await db.query<{
+          tokenId: string;
+          owner: string;
+          collection: string;
+          metadataURI: string;
+          manifestHash: string;
+          champion: string;
+        }>(
+          `
+      SELECT c.token_id AS "tokenId",c.owner,c.collection,p.args::jsonb->>'metadataURI' AS "metadataURI",
+        p.args::jsonb->>'comicHash' AS "manifestHash",p.args::jsonb->>'champion' AS champion
+      FROM ${schema}.arena_comic c
+      JOIN ${schema}.canonical_event e ON e.id=c.last_event_id AND e.block_hash=c.block_hash AND e.block_number=c.block_number AND e.source_id=$7 AND e.name='Transfer' AND e.abi_hash=$8
+        AND e.args::jsonb->>'tokenId'=c.token_id AND lower(e.args::jsonb->>'to')=c.owner
+      JOIN ${schema}.canonical_event p ON p.source_id=$1 AND p.name='ComicPublished' AND p.args::jsonb->>'tokenId'=c.token_id
+        AND lower(p.args::jsonb->>'collection')=c.collection
+      JOIN ${schema}.arena_tournament t ON t.deployment=$2 AND t.tournament_id=c.token_id
+        AND t.state->>'videoHash'=p.args::jsonb->>'comicHash'
+      WHERE c.collection=$3 AND c.owner<>'0x0000000000000000000000000000000000000000'
+        AND c.block_number<=$4 AND p.block_number<=$4 AND t.block_number<=$4
+        AND ($5::text IS NULL OR c.owner=$5) AND ($6::numeric IS NULL OR c.token_id::numeric<$6)
+      ORDER BY c.token_id::numeric DESC LIMIT 25`,
+          [
+            arena.id,
+            arenaReadDeployment(definition),
+            source.address,
+            String(indexed),
+            owner ?? null,
+            cursor ?? null,
+            source.id,
+            source.abiHash
+          ]
+        )
+      ).rows;
+      return {
+        ...coverage,
+        items: rows.slice(0, 24),
+        nextCursor: rows.length > 24 ? rows[23]!.tokenId : null
+      };
     }
   );
 }

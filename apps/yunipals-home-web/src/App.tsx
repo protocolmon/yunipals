@@ -1,7 +1,10 @@
+import {
+  ArenaComicPage,
+  ArenaComicsCollection
+} from "@/pages/arena/ComicPages";
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
-import { ArenaDeploymentProvider } from "@/lib/arenaDeployment";
 import { RouteMetadata } from "@/hooks/usePageMetadata";
 import { Footer } from "@/components/Footer";
 import { Nav } from "@/components/Nav";
@@ -119,21 +122,6 @@ const YpalWrapPage = lazy(() =>
   }))
 );
 const freshYpalLaunch = environment.boosterLaunchId === "base-ypal-v1";
-const ArenaHub = lazy(() =>
-  import("@/pages/arena/ArenaHub").then((module) => ({
-    default: module.ArenaHub
-  }))
-);
-const SharedArenaSetupPage = lazy(() =>
-  import("@/pages/arena/SharedArenaSetupPage").then((module) => ({
-    default: module.SharedArenaSetupPage
-  }))
-);
-const AnimeStudioPage = lazy(() =>
-  import("@/pages/arena/anime/AnimeStudioPage").then((module) => ({
-    default: module.AnimeStudioPage
-  }))
-);
 const LiveArenaPage = lazy(() =>
   import("@/pages/arena/live/LiveArenaPage").then((module) => ({
     default: module.LiveArenaPage
@@ -149,11 +137,6 @@ const ArenaRewardsPage = lazy(() =>
     default: m.ArenaRewardsPage
   }))
 );
-const ArenaWatchPage = lazy(() =>
-  import("@/pages/arena/live/ArenaWatchPage").then((m) => ({
-    default: m.ArenaWatchPage
-  }))
-);
 const ArenaDashboard = lazy(() =>
   import("@/pages/arena/live/ArenaDashboard").then((module) => ({
     default: module.ArenaDashboard
@@ -163,9 +146,6 @@ const ArenaRulesPage = lazy(() =>
   import("@/pages/arena/live/ArenaRulesPage").then((module) => ({
     default: module.ArenaRulesPage
   }))
-);
-const ArenaPage = lazy(() =>
-  import("@/pages/arena/page").then((module) => ({ default: module.ArenaPage }))
 );
 
 const ExomonCollectorPage = lazy(() =>
@@ -330,164 +310,13 @@ function AppContent() {
             path="/monsters/:collection/:tokenId"
             element={<BoosterMonsterPage />}
           />
-          <Route
-            path="/arena/anime"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaQueuePage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/rewards"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaRewardsPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/watch"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaWatchPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/me"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaDashboard role="entrant" />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/hosting"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaDashboard role="host" />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/rules"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <ArenaRulesPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/studio"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <AnimeStudioPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/anime/setup"
-            element={<Navigate to="/arena/setup" replace />}
-          />
-          <Route
-            path="/arena/anime/pilot"
-            element={<Navigate to="/arena/anime" replace />}
-          />
-          <Route
-            path="/arena/anime/:id"
-            element={
-              <ArenaDeploymentProvider kind="anime">
-                <LiveArenaPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route path="/arena" element={<ArenaHub />} />
-          <Route path="/arena/setup" element={<SharedArenaSetupPage />} />
-          <Route
-            path="/arena/history"
-            element={<Navigate to="/arena/video/watch" replace />}
-          />
-          <Route
-            path="/arena/watch"
-            element={<Navigate to="/arena/video/watch" replace />}
-          />
-          <Route
-            path="/arena/rewards"
-            element={<Navigate to="/arena/video/rewards" replace />}
-          />
-          <Route
-            path="/arena/video"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaQueuePage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/:id"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <LiveArenaPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/rewards"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaRewardsPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/watch"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaWatchPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/me"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaDashboard role="entrant" />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/hosting"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaDashboard role="host" />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/video/rules"
-            element={
-              <ArenaDeploymentProvider kind="video">
-                <ArenaRulesPage />
-              </ArenaDeploymentProvider>
-            }
-          />
-          <Route
-            path="/arena/me"
-            element={<Navigate to="/arena/video/me" replace />}
-          />
-          <Route
-            path="/arena/hosting"
-            element={<Navigate to="/arena/video/hosting" replace />}
-          />
-          <Route
-            path="/arena/rules"
-            element={<Navigate to="/arena/video/rules" replace />}
-          />
-          <Route path="/arena/:id" element={<Navigate to="/arena" replace />} />
-          {environment.arenaLab && (
-            <Route path="/arena-lab" element={<ArenaPage />} />
-          )}
+          <Route path="/arena" element={<ArenaQueuePage />} />
+          <Route path="/arena/me" element={<ArenaDashboard role="entrant" />} />
+          <Route path="/arena/rewards" element={<ArenaRewardsPage />} />
+          <Route path="/arena/rules" element={<ArenaRulesPage />} />
+          <Route path="/arena/comics" element={<ArenaComicsCollection />} />
+          <Route path="/arena/comics/:id" element={<ArenaComicPage />} />
+          <Route path="/arena/:id" element={<LiveArenaPage />} />
           {environment.exomonEnabled && (
             <Route path="/exomon" element={<ExomonCollectionRedirect />} />
           )}

@@ -4,6 +4,15 @@ import { basename, dirname, normalize } from "node:path";
 const credentialRoot = "/run/credentials";
 const encryptionKey = "strategy-encryption.key";
 const unitCredentials: Readonly<Record<string, readonly string[]>> = {
+  "yunipals-comic-arena-api.service": [encryptionKey, "admission.key"],
+  "yunipals-comic-arena-capacity.service": [encryptionKey],
+  "yunipals-comic-arena-client.service": [encryptionKey],
+  "yunipals-comic-arena-control.service": [encryptionKey],
+  "yunipals-comic-arena-lobby.service": [encryptionKey, "operator.key"],
+  "yunipals-comic-arena-media.service": [encryptionKey],
+  "yunipals-comic-arena-monitor.service": [encryptionKey],
+  "yunipals-comic-arena-referee.service": [encryptionKey],
+  "yunipals-comic-arena-settlement.service": [encryptionKey, "referee.key"],
   "yunipals-arena-api.service": [encryptionKey, "admission.key"],
   "yunipals-arena-capacity.service": [encryptionKey],
   "yunipals-arena-control.service": [encryptionKey, "referee.key"],

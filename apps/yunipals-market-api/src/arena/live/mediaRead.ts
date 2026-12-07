@@ -10,7 +10,7 @@ import {
   nativeMediaPublication,
   requireNativePublication,
   verifyPublicationFile,
-  publishedMediaTypes as files
+  publicationTypes
 } from "./mediaPublication";
 
 export type MediaSelector = { incarnation?: string; publication?: string };
@@ -22,6 +22,7 @@ export function arenaMediaRead(
 ) {
   if (native && (!native.nativeSource || native.deployment !== deployment))
     throw new Error("Native media reader requires matching native state.");
+  const files = publicationTypes(deployment);
   const selected = () => assertProviderMode(pool, deployment, !!native);
   const status = async (id: string) => {
     await selected();
@@ -101,10 +102,13 @@ export function arenaMediaRead(
       throw new ArenaRequestError(404, "Published video artifact not found.");
     let path: string;
     if (native) {
-      if (!selector.incarnation || !selector.publication)
+      if (
+        !selector.incarnation ||
+        (!deployment.endsWith(":comic") && !selector.publication)
+      )
         throw new ArenaRequestError(
           400,
-          "Select a published Arena video first."
+          "Select a published Arena comic first."
         );
       const current = await requireNativePublication(
         native,

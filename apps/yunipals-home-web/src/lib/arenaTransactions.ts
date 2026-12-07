@@ -19,15 +19,13 @@ export type PendingArenaTransaction = ArenaTransactionStatus & {
   wallet: Address;
   contract: Address;
   fighter?: ArenaEntryTarget;
-  mediaKind?: "video" | "anime";
-  // Receipt + live allowance checked on Base; this is not an indexer result.
-  approvalConfirmed?: boolean;
+  mediaKind?: "video" | "anime" | "comic";
 };
 
 export function arenaTransactionScope(
   wallet: Address,
   contract: Address,
-  kind?: "video" | "anime"
+  kind?: "video" | "anime" | "comic"
 ) {
   return `${contract.toLowerCase()}/${wallet.toLowerCase()}${kind ? `/${kind}` : ""}`;
 }
@@ -35,14 +33,14 @@ export function arenaTransactionScope(
 const storageKey = (
   wallet: Address,
   contract: Address,
-  kind?: "video" | "anime"
+  kind?: "video" | "anime" | "comic"
 ) =>
   `yunipals/arena/transaction/v1/8453/${arenaTransactionScope(wallet, contract, kind)}`;
 
 export function readArenaTransaction(
   wallet: Address,
   contract: Address,
-  kind?: "video" | "anime"
+  kind?: "video" | "anime" | "comic"
 ): PendingArenaTransaction | null {
   try {
     const value = JSON.parse(
@@ -61,7 +59,8 @@ export function readArenaTransaction(
         "indexing",
         "indexed",
         "failed",
-        "delayed"
+        "delayed",
+        "reorged"
       ].includes(value.state)
     )
       return null;
@@ -87,7 +86,7 @@ export function newArenaTransaction(
   contract: Address,
   hash: Hex,
   action: ArenaTransactionAction,
-  mediaKind?: "video" | "anime"
+  mediaKind?: "video" | "anime" | "comic"
 ): PendingArenaTransaction {
   return {
     wallet,
@@ -117,16 +116,10 @@ export function transactionFighter(value: PendingArenaTransaction | null) {
 }
 
 export function transactionPending(value: PendingArenaTransaction | null) {
-  return (
-    !!value &&
-    !(value.action.kind === "approval" && value.approvalConfirmed) &&
-    !["indexed", "failed"].includes(value.state)
-  );
+  return !!value && !["indexed", "failed"].includes(value.state);
 }
 
 export function transactionLabel(value: PendingArenaTransaction) {
-  if (value.action.kind === "approval" && value.approvalConfirmed)
-    return "USDC approval confirmed. Complete your fighter’s entry next.";
   const action =
     value.action.kind === "approval"
       ? "USDC approval"

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { arenaConfig, readPrivateFile } from "./config";
 
-test("anime entry follows NFT approval without a wallet pilot list", () => {
-  const directory = mkdtempSync(join(tmpdir(), "arena-entry-policy-"));
+test("comic deployment requires version 3 and a canonical indexer; legacy modes are rejected", () => {
+  const directory = mkdtempSync(join(tmpdir(), "comic-config-"));
   const keyFile = join(directory, "fixture.key");
   try {
     writeFileSync(keyFile, "a".repeat(64), { mode: 0o600 });
@@ -16,49 +16,24 @@ test("anime entry follows NFT approval without a wallet pilot list", () => {
       ARENA_ENCRYPTION_KEY_FILE: keyFile,
       ARENA_RULES_HASH: `0x${"2".repeat(64)}`,
       ARENA_DATABASE_URL: "postgres://localhost/arena_test",
-      ARENA_MEDIA_KIND: "anime",
       ARENA_INDEXER_MODE: "unified",
-      ARENA_ELIGIBILITY_REGISTRY: `0x${"3".repeat(40)}`,
-      ARENA_ENTRIES_ENABLED: "true"
+      ARENA_LAUNCH_MODE: "public"
     };
-    for (const mode of [undefined, "pilot", "public"]) {
-      const config = arenaConfig({ ...env, ARENA_LAUNCH_MODE: mode });
-      assert.equal(config.launchMode, "public");
-      assert.deepEqual(config.pilotWallets, []);
-      assert.equal(config.entriesEnabled, true);
-      assert.equal(config.eligibilityRegistry, env.ARENA_ELIGIBILITY_REGISTRY);
-    }
-    const previousPilot = arenaConfig({
-      ...env,
-      ARENA_LAUNCH_MODE: "pilot",
-      ARENA_PILOT_WALLETS: `0x${"4".repeat(40)}`
-    });
-    assert.equal(previousPilot.launchMode, "public");
-    assert.deepEqual(previousPilot.pilotWallets, []);
-    assert.equal(
-      arenaConfig({ ...env, ARENA_ENTRIES_ENABLED: "false" }).entriesEnabled,
-      false
+    const config = arenaConfig(env);
+    assert.equal(config.mediaKind, "comic");
+    assert.equal(config.contractVersion, 3);
+    for (const kind of ["video", "anime"])
+      assert.throws(() => arenaConfig({ ...env, ARENA_MEDIA_KIND: kind }));
+    for (const version of ["1", "2"])
+      assert.throws(() =>
+        arenaConfig({ ...env, ARENA_CONTRACT_VERSION: version })
+      );
+    assert.throws(() => arenaConfig({ ...env, ARENA_INDEXER_MODE: "legacy" }));
+    assert.throws(() =>
+      arenaConfig({ ...env, ARENA_INDEXER_SOURCE_KIND: "legacy_rollback" })
     );
-    assert.throws(
-      () => arenaConfig({ ...env, ARENA_ELIGIBILITY_REGISTRY: undefined }),
-      /requires an eligibility registry/
-    );
-
-    const video = {
-      ...env,
-      ARENA_MEDIA_KIND: "video",
-      ARENA_ELIGIBILITY_REGISTRY: undefined
-    };
-    assert.throws(() => arenaConfig(video), /requires explicit pilot wallets/);
-    const pilot = arenaConfig({
-      ...video,
-      ARENA_PILOT_WALLETS: `0x${"4".repeat(40)}`
-    });
-    assert.equal(pilot.launchMode, "pilot");
-    assert.deepEqual(pilot.pilotWallets, [`0x${"4".repeat(40)}`]);
-    assert.equal(
-      arenaConfig({ ...video, ARENA_LAUNCH_MODE: "public" }).launchMode,
-      "public"
+    assert.throws(() =>
+      arenaConfig({ ...env, ARENA_ELIGIBILITY_REGISTRY: `0x${"3".repeat(40)}` })
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
