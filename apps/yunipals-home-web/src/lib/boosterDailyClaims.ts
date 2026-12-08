@@ -1,4 +1,5 @@
 import {
+  BaseError,
   encodeFunctionData,
   parseAbi,
   type Address,
@@ -13,6 +14,38 @@ import {
   boosterBatchSize,
   type BoosterOriginal
 } from "@protopals/yunipals-market-core/boosters";
+
+// Some wallets accept at most ten calls, even when atomic batching is supported.
+export const dailyWalletCallLimit = 10;
+
+export function dailyWalletBatches<T>(calls: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  for (let offset = 0; offset < calls.length; offset += dailyWalletCallLimit)
+    groups.push(calls.slice(offset, offset + dailyWalletCallLimit));
+  return groups;
+}
+
+export function dailyClaimErrorMessage(cause: unknown): string {
+  let current = cause;
+  const seen = new Set<object>();
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if ("code" in current && current.code === 5740)
+      return "Your wallet rejected this bundle as too large (5740). Refresh remaining cards and choose Review one at a time. Submitted openings remain saved.";
+    if ("code" in current && current.code === 4001)
+      return "Cancelled in your wallet. Cards already submitted remain saved.";
+    current = "cause" in current ? current.cause : undefined;
+  }
+  const message =
+    cause instanceof BaseError
+      ? cause.shortMessage
+      : cause instanceof Error
+        ? cause.message
+        : "Could not open your daily cards.";
+  return /user rejected|user denied/i.test(message)
+    ? "Cancelled in your wallet. Cards already submitted remain saved."
+    : message.slice(0, 400);
+}
 
 export const dailyClaimManyAbi = parseAbi([
   "function MAX_CLAIM_ORIGINALS() view returns(uint32)",

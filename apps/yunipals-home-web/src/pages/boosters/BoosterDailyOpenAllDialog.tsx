@@ -1,10 +1,16 @@
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { DialogSurface, DialogHeader } from "@/components/ui/dialog";
+import {
+  DialogSurface,
+  DialogHeader,
+  dialogButtonVariants
+} from "@/components/ui/dialog";
+import { TransactionStatus } from "@/components/ui/transaction";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import type { useDailyClaimAll } from "@/hooks/useDailyClaimAll";
 import { cn } from "@/lib/utils";
 import { formatRoundedAmount } from "@/lib/format";
+import { dailyWalletCallLimit } from "@/lib/boosterDailyClaims";
 import { useBoosterOpening } from "@/providers/BoosterOpeningProvider";
 import { boosterButtonClass } from "./BoosterActionButton";
 import { BoosterOriginalThumbnail } from "./BoosterOriginalThumbnail";
@@ -33,7 +39,7 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
   const confirmations = native
     ? review!.nativeTransactions.length
     : review?.atomic
-      ? 1
+      ? Math.ceil(review.calls.length / dailyWalletCallLimit)
       : (review?.calls.length ?? 0);
   return createPortal(
     <DialogSurface
@@ -95,9 +101,9 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
             {native
               ? `The contract combines up to ${review.nativeLimit} Yunipals per transaction. No smart-account setup needed.`
               : review.atomic
-                ? "Your wallet will combine these openings for you."
+                ? `Your wallet combines up to ${dailyWalletCallLimit} Yunipals per bundle. Each bundle confirms before the next starts. Cancel in your wallet to stop; completed openings stay saved.`
                 : review.calls.length > 1
-                  ? "This wallet cannot bundle these openings. You’ll confirm each Yunipal in order. Cancel in your wallet to stop."
+                  ? "You’ll confirm each Yunipal in order. Cancel in your wallet to stop; completed openings stay saved."
                   : "Open these available cards together in one pack."}
             {review.atomic && review.upgrade
               ? " Your wallet may first ask you to enable its smart-account feature."
@@ -117,6 +123,12 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
               </dd>
             </div>
           </dl>
+          {review.atomic && (
+            <p className="mb-2 text-xs text-muted">
+              This estimate covers the individual openings. Your wallet sets the
+              bundle’s gas and final fee, including any account setup.
+            </p>
+          )}
           <p className="text-xs text-muted">
             No YPAL needed. Unused ETH is returned automatically. The wallet
             shows the final network fee
@@ -136,6 +148,19 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
               ? `Open ${quantity} cards in one bundle`
               : `Open ${quantity} cards`}
           </button>
+          {review.atomic && (
+            <button
+              type="button"
+              className={cn(
+                dialogButtonVariants({ variant: "secondary" }),
+                "mt-2 w-full"
+              )}
+              disabled={Boolean(phase)}
+              onClick={() => void actions.prepare("sequential")}
+            >
+              Review one at a time
+            </button>
+          )}
         </>
       ) : !phase &&
         !progress.pending &&
@@ -154,9 +179,12 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
         </div>
       )}
       {error && (
-        <p role="alert" className="my-4 text-sm text-muted">
-          {error}
-        </p>
+        <TransactionStatus
+          tone="error"
+          title="Opening needs attention"
+          status={<span role="alert">{error}</span>}
+          className="my-4"
+        />
       )}
       {progress.pending && !phase && (
         <>
