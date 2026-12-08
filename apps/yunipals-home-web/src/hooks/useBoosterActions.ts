@@ -714,7 +714,8 @@ export function useBoosterActions() {
         to: current.to,
         data: current.data,
         value: current.value,
-        gas: current.gas,
+        // Wallet-added protection changes the final execution gas requirement.
+        // Let the wallet estimate it; retain our estimate in the review.
         maxFeePerGas: current.maxFeePerGas,
         maxPriorityFeePerGas: current.maxPriorityFeePerGas
       });

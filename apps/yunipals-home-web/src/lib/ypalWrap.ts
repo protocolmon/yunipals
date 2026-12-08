@@ -15,6 +15,7 @@ import {
 } from "viem";
 
 import { assertPermitReceiptIdentity } from "./boosterPermitSetup";
+import { walletTransactionMatches } from "./walletTransactionIntent";
 
 export const ypalWrapToken = "0xCd3709E84fc817b46196FA2D5b7202710AB51346";
 export const ypalWrapPmon = "0x60edae6E86546428DA423b5FBe0fba46Ca552Fc7";
@@ -321,6 +322,12 @@ export async function resolveYpalWrapReceipt(
   }
   if (header.hash?.toLowerCase() !== receipt.blockHash.toLowerCase())
     return { status: "pending" as const, reason: "confirming" as const };
+  // Once this wallet's saved hash is canonically reverted, none of its calls
+  // took effect. Wallet-added protection may change the outer calldata; that
+  // must not prevent releasing the retry lock. Success still needs exact intent
+  // matching and the contract-scoped events below.
+  if (receipt.status === "reverted")
+    return { status: "failed" as const, cancelled: false };
   const action = ypalWrapTransaction(
     deployment,
     pending.kind,
@@ -331,17 +338,20 @@ export async function resolveYpalWrapReceipt(
     same(transaction.to, pending.owner) &&
     transaction.value === 0n &&
     transaction.input === "0x";
-  const exact =
-    transaction.to !== null &&
-    same(transaction.to, action.to) &&
-    transaction.value === 0n &&
-    same(transaction.input, action.data);
+  const exact = walletTransactionMatches(
+    {
+      chainId: 8453,
+      wallet: pending.owner,
+      ...action,
+      value: "0"
+    },
+    transaction
+  );
   if (!exact && !cancelled)
     throw Error(
       "The confirmed transaction differs from the exact reviewed wrapping action."
     );
-  if (cancelled || receipt.status === "reverted")
-    return { status: "failed" as const, cancelled };
+  if (cancelled) return { status: "failed" as const, cancelled };
   if (receipt.status !== "success")
     throw Error("The wrapping transaction is not confirmed successful.");
   const amount = BigInt(pending.amountRaw);

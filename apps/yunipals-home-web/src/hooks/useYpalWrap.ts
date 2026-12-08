@@ -16,6 +16,7 @@ import {
   type YpalWrapKind,
   type YpalWrapPending
 } from "@/lib/ypalWrap";
+import { walletTransactionMatches } from "@/lib/walletTransactionIntent";
 import { onchainAnalytics } from "@/lib/analytics/onchain";
 
 export type YpalWrapReview = {
@@ -281,7 +282,11 @@ export function useYpalWrap(deployment: YpalWrapDeployment) {
       setMessage("");
     });
   }
-  async function complete(record: YpalWrapPending, key: string) {
+  async function complete(
+    record: YpalWrapPending,
+    key: string,
+    unexpectedReplacement = false
+  ) {
     if (!mounted.current || latest.current.storageKey !== key) return;
     setNotFound(null);
     let result = await resolveYpalWrapReceipt(client!, deployment, record);
@@ -305,6 +310,10 @@ export function useYpalWrap(deployment: YpalWrapDeployment) {
       setMessage("");
       return result.status;
     }
+    if (result.status === "success" && unexpectedReplacement)
+      throw Error(
+        "The replacement differs from the reviewed action. Its hash is retained for checking."
+      );
     if (result.status === "failed")
       onchainAnalytics.failed(8453, record.hash, "reverted");
     else onchainAnalytics.confirmed(8453, record.hash);
@@ -366,7 +375,12 @@ export function useYpalWrap(deployment: YpalWrapDeployment) {
         throw Error("The signing wallet changed after review.");
       // Final synchronous ownership/lifecycle fence; no await before wallet entry.
       let hash = await finalSigner.sendTransaction({
-        ...transaction,
+        account: captured.owner,
+        ...action,
+        // The wallet may add smart-account protection with additional gas.
+        // Keep our estimate for review/simulation, not as its final gas limit.
+        maxFeePerGas: captured.maxFeePerGas,
+        maxPriorityFeePerGas: captured.maxPriorityFeePerGas,
         chain: base
       });
       onchainAnalytics.submitted(
@@ -394,14 +408,14 @@ export function useYpalWrap(deployment: YpalWrapDeployment) {
             prior.from.toLowerCase() === captured.owner.toLowerCase() &&
             next.from.toLowerCase() === captured.owner.toLowerCase() &&
             prior.nonce === next.nonce;
-          const originalExact =
-            prior.to?.toLowerCase() === action.to.toLowerCase() &&
-            prior.input.toLowerCase() === action.data.toLowerCase() &&
-            prior.value === 0n;
-          const nextExact =
-            next.to?.toLowerCase() === action.to.toLowerCase() &&
-            next.input.toLowerCase() === action.data.toLowerCase() &&
-            next.value === 0n;
+          const intent = {
+            chainId: 8453,
+            wallet: captured.owner,
+            ...action,
+            value: "0"
+          };
+          const originalExact = walletTransactionMatches(intent, prior);
+          const nextExact = walletTransactionMatches(intent, next);
           const cancelled =
             next.to?.toLowerCase() === captured.owner.toLowerCase() &&
             next.input === "0x" &&
@@ -419,11 +433,8 @@ export function useYpalWrap(deployment: YpalWrapDeployment) {
       });
       if (foreignReplacement)
         onchainAnalytics.failed(8453, hash, "unexpected-replacement");
-      if (foreignReplacement)
-        throw Error(
-          "The replacement differs from the reviewed action. Its hash is retained for checking."
-        );
-      await complete(record, captured.storageKey);
+      // Even an unexpected replacement can be safely released once reverted.
+      await complete(record, captured.storageKey, foreignReplacement);
     });
   }
   function resolvePending() {
