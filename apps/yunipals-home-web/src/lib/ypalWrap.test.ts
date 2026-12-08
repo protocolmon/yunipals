@@ -5,6 +5,10 @@ import {
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
+  encodeFunctionData,
+  encodePacked,
+  parseAbi,
+  zeroHash,
   erc20Abi,
   formatUnits,
   hashDomain,
@@ -503,5 +507,95 @@ test("only proven reverts or canonical owner self-cancels clear a failed action"
   assert.deepEqual(
     await resolveYpalWrapReceipt(c.client, wrapFixtureDeployment, c.record),
     { status: "failed", cancelled: true }
+  );
+});
+
+const redemptionAbi = parseAbi([
+  "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)"
+]);
+function protect(f: ReturnType<typeof fixture>) {
+  const action = ypalWrapTransaction(
+    wrapFixtureDeployment,
+    f.record.kind,
+    f.amount
+  );
+  f.transaction.to = "0xdb9b1e94b5b69df7e401ddbede43491141047db3";
+  f.transaction.input = encodeFunctionData({
+    abi: redemptionAbi,
+    functionName: "redeemDelegations",
+    args: [
+      [encodeAbiParameters(parseAbiParameters("bytes[]"), [[]])],
+      [zeroHash],
+      [
+        encodePacked(
+          ["address", "uint256", "bytes"],
+          [action.to, 0n, action.data]
+        )
+      ]
+    ]
+  });
+}
+test("protected approvals and wraps still require the exact call and events", async () => {
+  for (const kind of ["approve", "wrap"] as const) {
+    const f = fixture(kind);
+    protect(f);
+    assert.equal(
+      (await resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record))
+        .status,
+      "success"
+    );
+    f.receipt.logs = [];
+    await assert.rejects(
+      resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+      /receipt does not prove/
+    );
+    f.record.amountRaw = String(f.amount + 1n);
+    await assert.rejects(
+      resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+      /differs from/
+    );
+  }
+});
+test("a canonical reverted wallet wrapper releases both approval and wrap locks", async () => {
+  for (const kind of ["approve", "wrap"] as const) {
+    const f = fixture(kind);
+    protect(f);
+    f.receipt.status = "reverted";
+    f.receipt.logs = [];
+    assert.deepEqual(
+      await resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+      { status: "failed", cancelled: false }
+    );
+    // Unknown wallet envelopes also cannot have committed an inner action.
+    f.transaction.input = "0x1234";
+    assert.deepEqual(
+      await resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+      { status: "failed", cancelled: false }
+    );
+  }
+});
+test("reverted wrappers still require the saved hash, owner, chain and canonical block", async () => {
+  for (const change of [{ from: other }, { chainId: 1 }, { hash: blockHash }]) {
+    const f = fixture();
+    protect(f);
+    f.receipt.status = "reverted";
+    Object.assign(f.transaction, change);
+    await assert.rejects(
+      resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record)
+    );
+  }
+  const f = fixture();
+  protect(f);
+  f.receipt.status = "reverted";
+  f.options.canonical = false;
+  assert.deepEqual(
+    await resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+    { status: "pending", reason: "confirming" }
+  );
+  f.options.canonical = true;
+  f.transaction.blockHash = null;
+  assert.deepEqual(
+    await resolveYpalWrapReceipt(f.client, wrapFixtureDeployment, f.record),
+    { status: "pending", reason: "confirming" }
   );
 });

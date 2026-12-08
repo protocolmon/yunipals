@@ -85,7 +85,7 @@ let identity={address:scenario==='foreign'?'0x9999999999999999999999999999999999
 let wallet;const listeners=new Set();const sends=[];let deferred=null;window.__ypalSends=sends;
 function refreshWallet(){wallet={account:{address:identity.address},chain:{id:identity.chainId},
  getChainId:async()=>identity.chainId,getAddresses:async()=>[identity.address],
- async sendTransaction(input){sends.push({step:ypalLaunchSteps[through],data:input.data,to:input.to||null});
+ async sendTransaction(input){if(input.gas!==undefined)throw Error("Wallet must estimate final gas");sends.push({step:ypalLaunchSteps[through],data:input.data,to:input.to||null});
   const step=ypalLaunchSteps[through],expected=ypalLaunchAction(f.b,step,{completed:through,addresses:f.addresses,typeId:through>=9?1n:undefined});
   if(input.data!==expected.data||input.value!==0n||input.nonce!==undefined)throw Error('Synthetic wallet input differs');
   const result=hash(through+1);if(scenario!=='pending'){through++;sessionStorage.setItem('ypal-through',String(through));f.options.count=through>=9?1n:0n;f.options.active=through===10;}
@@ -380,7 +380,16 @@ try {
             "&stored=" +
             stored
         );
-        await page.selectOption("#ypal-recovery-step", step);
+        await page.locator("#ypal-recovery-step").click();
+        await page
+          .getByRole("option", {
+            name:
+              step === "configure"
+                ? "9. Configure public pack"
+                : "10. Activate public pack",
+            exact: true
+          })
+          .click();
         await page.fill(
           "#ypal-receipt",
           "0x" + n.toString(16).padStart(64, "0")

@@ -52,7 +52,7 @@ export const wallet={
  async getCapabilities(){return {atomic:{status:window.__capability||'supported'}};},
  async sendCalls({calls,forceAtomic}){window.__batchCalls=calls;window.__atomic=forceAtomic;if(window.__rejectBatch)throw Error('User rejected');return {id:'daily-batch'};},
  async waitForCallsStatus(){if(window.__timeout)throw Error('Timed out');return {status:'success',receipts:[{transactionHash:hash}]};},
- async sendTransaction({data}){window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;return hash;}
+ async sendTransaction({data,gas,maxFeePerGas,maxPriorityFeePerGas}){if(gas!==undefined)throw Error("Wallet must estimate final gas");if(maxFeePerGas!==1n||maxPriorityFeePerGas!==1n)throw Error("Reviewed fee caps changed");window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;return hash;}
 };
 export const fetchBoosterClaimPolicy=async()=>false;
 export const fetchBoosterOriginal=async()=>({item:original()});

@@ -210,6 +210,7 @@ function rpc(method, params = []) {
     return "0x";
   }
   if (method === "eth_sendTransaction") {
+    assert.equal(params[0].gas, undefined, "Wallet must estimate final gas");
     const tx = params[0];
     sends.push(tx);
     assert.equal(tx.from.toLowerCase(), p.owner.toLowerCase());

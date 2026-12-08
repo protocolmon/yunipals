@@ -51,18 +51,20 @@ const ids = {
   environment: "virtual:ypal-wrap-environment.ts"
 };
 const fixture = `
-import {encodeAbiParameters,encodeEventTopics,encodeFunctionData,decodeFunctionData,erc20Abi,hashDomain,parseAbiParameters} from 'viem';
+import {encodeAbiParameters,encodeEventTopics,encodeFunctionData,decodeFunctionData,encodePacked,parseAbi,zeroHash,erc20Abi,hashDomain,parseAbiParameters} from 'viem';
 import {validateYpalLaunchPackage,ypalRuntime} from '/src/lib/boosterYpalDeployment';
 import {ypalWrapAbi,ypalWrapManifestSha256,ypalWrapPmon,ypalWrapToken} from '/src/lib/ypalWrap';
 const bundle=validateYpalLaunchPackage(${JSON.stringify(pkg)});
 export const deployment={confirmed:true,manifestSha256:ypalWrapManifestSha256,chainId:8453,ypal:ypalWrapToken,pmon:ypalWrapPmon};
 export const scenario=new URLSearchParams(location.search).get('scenario')||'normal';
 const missingScenario=scenario.startsWith('missing-');
+const protectedScenario=scenario.startsWith('protected-');
+const redemptionAbi=parseAbi(['function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)']);
 const owner='0x1111111111111111111111111111111111111111',zero='0x0000000000000000000000000000000000000000';
 const blockHash='0x'+'cd'.repeat(32),runtime=ypalRuntime(bundle.artifacts.ypal,ypalWrapToken,ypalWrapPmon);
 const types={EIP712Domain:[{name:'name',type:'string'},{name:'version',type:'string'},{name:'chainId',type:'uint256'},{name:'verifyingContract',type:'address'}]};
 const saved=JSON.parse(sessionStorage.getItem('wrap-fixture')||'null');
-const state=saved||{allowance:scenario==='allowance'||scenario==='missing-wrap'||scenario.startsWith('defer')?'100000000000000000000':'0',pmon:'100000000000000000000',ypal:'0',records:[],sequence:0,settled:false};
+const state=saved||{allowance:protectedScenario||scenario==='allowance'||scenario==='missing-wrap'||scenario.startsWith('defer')?'100000000000000000000':'0',pmon:'100000000000000000000',ypal:'0',records:[],sequence:0,settled:false};
 const save=()=>sessionStorage.setItem('wrap-fixture',JSON.stringify(state));
 let identity={address:owner,chainId:8453},wallet;const listeners=new Set();let deferred=null;
 window.__wrapSends=[];window.__wrapReads=0;window.__wrapHooks=0;window.__wrapContextReads=0;
@@ -73,12 +75,13 @@ function apply(record){if(record.applied||record.cancel||record.revert)return;re
 async function barrier(kind){if(window.__wrapDefer===kind){window.__wrapReached=true;await new Promise(resolve=>deferred=resolve);}}
 function refreshWallet(){wallet={account:{address:identity.address},chain:{id:identity.chainId},getChainId:async()=>identity.chainId,getAddresses:async()=>{await barrier('provider');return[identity.address];},
  async sendTransaction(input){window.__wrapSends.push({to:input.to,data:input.data,value:String(input.value)});
+  if(input.gas!==undefined)throw Error('Wallet must estimate protected transaction gas');
   if(input.value!==0n||input.nonce!==undefined||input.account!==owner)throw Error('Invalid synthetic wallet entry');
   const approval=input.to.toLowerCase()===ypalWrapPmon.toLowerCase(),decoded=decodeFunctionData({abi:approval?erc20Abi:ypalWrapAbi,data:input.data});
   if(decoded.functionName!==(approval?'approve':'wrap'))throw Error('Unexpected function');
   if(approval&&decoded.args[0].toLowerCase()!==ypalWrapToken.toLowerCase())throw Error('Wrong spender');
   let amount=decoded.args[approval?1:0],sentData=input.data;if(scenario==='approval-edited'&&approval){amount=577402578661881770328n;sentData=encodeFunctionData({abi:erc20Abi,functionName:'approve',args:[ypalWrapToken,amount]});}const hash='0x'+(++state.sequence).toString(16).padStart(64,'0');
-  const record={hash,kind:approval?'approve':'wrap',amount:String(amount),input:sentData,to:input.to,cancel:scenario==='cancel',revert:scenario==='revert'};
+  const record={hash,kind:approval?'approve':'wrap',amount:String(amount),input:sentData,to:input.to,cancel:scenario==='cancel',revert:scenario==='revert'||(scenario.includes('protected-revert')&&state.sequence===1)};
   persistRecord(record);if(scenario!=='pending'&&(!missingScenario||state.settled))apply(record);return hash;
  }};}
 refreshWallet();
@@ -91,7 +94,7 @@ window.__wrapSettle=()=>{state.settled=true;for(const record of state.records)ap
 window.__wrapResume=()=>{state.settled=true;save();};
 window.__wrapSetAllowance=value=>{state.allowance=value;save();};
 function record(hash){const value=state.records.find(x=>x.hash===hash);if(!value)throw Error('Unknown synthetic transaction');return value;}
-function transaction(value){return{hash:value.hash,blockHash,blockNumber:100n,chainId:8453,from:owner,to:value.cancel?owner:value.to,input:value.cancel?'0x':value.input,value:0n,nonce:5};}
+function transaction(value){if(protectedScenario)return{hash:value.hash,blockHash,blockNumber:100n,chainId:8453,from:owner,to:'0xdb9b1e94b5b69df7e401ddbede43491141047db3',input:encodeFunctionData({abi:redemptionAbi,functionName:'redeemDelegations',args:[[encodeAbiParameters(parseAbiParameters('bytes[]'),[[]])],[zeroHash],[encodePacked(['address','uint256','bytes'],[value.to,0n,value.input])]]}),value:0n,nonce:5};return{hash:value.hash,blockHash,blockNumber:100n,chainId:8453,from:owner,to:value.cancel?owner:value.to,input:value.cancel?'0x':value.input,value:0n,nonce:5};}
 function receipt(value){const amount=BigInt(value.amount);let n=0;const log=(address,topics)=>({address,topics,data:encodeAbiParameters(parseAbiParameters('uint256'),[amount]),blockHash,blockNumber:100n,transactionHash:value.hash,transactionIndex:0,logIndex:n++,removed:false});
  const logs=value.cancel||value.revert?[]:value.kind==='approve'?[log(ypalWrapPmon,encodeEventTopics({abi:erc20Abi,eventName:'Approval',args:{owner,spender:ypalWrapToken}}))]:[
   log(ypalWrapToken,encodeEventTopics({abi:ypalWrapAbi,eventName:'Wrap',args:{user:owner}})),log(ypalWrapToken,encodeEventTopics({abi:erc20Abi,eventName:'Transfer',args:{from:zero,to:owner}})),log(ypalWrapPmon,encodeEventTopics({abi:erc20Abi,eventName:'Transfer',args:{from:owner,to:ypalWrapToken}}))];
@@ -115,8 +118,9 @@ export const client={
  getTransactionReceipt:async({hash})=>{await barrier('receipt');if(window.__wrapRpcFailure)throw Error('Base connection unavailable');if((scenario==='pending'||missingScenario)&&!state.settled){const e=Error('Pending');e.name='TransactionReceiptNotFoundError';throw e;}return receipt(record(hash));},
  waitForTransactionReceipt:async({hash,onReplaced})=>{
   if((scenario==='pending'||missingScenario)&&!state.settled)throw Error('Synthetic timeout; hash retained');
-  if(scenario==='repriced'||scenario==='cancel'){const prior=record(hash),next={...prior,hash:'0x'+(++state.sequence).toString(16).padStart(64,'0')};persistRecord(next);
-   onReplaced?.({reason:scenario==='cancel'?'cancelled':'repriced',replacedTransaction:{...transaction(prior),to:prior.to,input:prior.input},transaction:transaction(next),transactionReceipt:receipt(next)});return receipt(next);}
+  if(scenario==='protected-revert-saved'&&!state.settled)throw Error('Synthetic timeout; hash retained');
+  if(scenario==='repriced'||scenario==='protected-repriced'||scenario==='cancel'){const prior=record(hash),next={...prior,hash:'0x'+(++state.sequence).toString(16).padStart(64,'0')};persistRecord(next);
+   onReplaced?.({reason:scenario==='cancel'?'cancelled':'repriced',replacedTransaction:scenario==='cancel'?{...transaction(prior),to:prior.to,input:prior.input}:transaction(prior),transaction:transaction(next),transactionReceipt:receipt(next)});return receipt(next);}
   return receipt(record(hash));}
 };
 `;
@@ -920,6 +924,69 @@ try {
       await context.close();
     }
   );
+  for (const scenario of [
+    "protected-success",
+    "protected-repriced",
+    "protected-revert",
+    "protected-revert-saved"
+  ])
+    await check(
+      "Protected wrap " + scenario + " resolves and permits a fresh review",
+      async () => {
+        const { page, context } = await visit(scenario);
+        await review(page, "wrap").click();
+        await confirm(page, "wrap").click();
+        if (scenario === "protected-revert-saved") {
+          await page
+            .getByText("Synthetic timeout; hash retained", { exact: true })
+            .waitFor();
+          await page.reload();
+          await page
+            .getByRole("button", {
+              name: "Check pending transaction",
+              exact: true
+            })
+            .click();
+        }
+        if (scenario.includes("revert")) {
+          await page
+            .getByText(
+              "The transaction is confirmed cancelled or reverted. Review a fresh action when ready.",
+              { exact: true }
+            )
+            .waitFor();
+          assert.equal(
+            await page.evaluate(() =>
+              Object.keys(localStorage).some((key) =>
+                key.startsWith("yunipals/ypal-wrap/v1/")
+              )
+            ),
+            false
+          );
+          if (scenario === "protected-revert-saved")
+            await page.evaluate(() => window.__wrapResume());
+          await review(page, "wrap").click();
+          await confirm(page, "wrap").click();
+        }
+        await page
+          .getByText("Wrapped 1 PMON into 1 YPAL.", { exact: true })
+          .waitFor();
+        assert.equal(
+          await page
+            .getByRole("button", {
+              name: "Check pending transaction",
+              exact: true
+            })
+            .count(),
+          0
+        );
+        assert.equal(
+          await page.evaluate(() => window.__wrapSends.length),
+          scenario === "protected-revert" ? 2 : 1
+        );
+        await context.close();
+      }
+    );
   for (const scenario of ["repriced", "cancel", "revert"])
     await check(
       "Canonical " +

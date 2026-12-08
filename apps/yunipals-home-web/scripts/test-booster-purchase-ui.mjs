@@ -95,14 +95,14 @@ export const wallet={
   if(scenario==='permit-front-run'){window.__permitNonce++;allowance=typed.message.value;}
   return signature;
  },
- async sendTransaction(tx){window.__purchase.sendAttempts++;const d=decoded(tx.data);await simulatePermit(tx);window.__purchase.sends.push(log({...safeDecoded(d),value:tx.value,to:tx.to}));if(d?.functionName==='approve')allowance=d.args[1];return '0x'+String(window.__purchase.sends.length).repeat(64);}
+ async sendTransaction(tx){if(tx.gas!==undefined)throw Error("Wallet must estimate protected transaction gas");window.__purchase.sendAttempts++;const d=decoded(tx.data);await simulatePermit(tx);window.__purchase.sends.push(log({...safeDecoded(d),value:tx.value,to:tx.to}));if(d?.functionName==='approve')allowance=d.args[1];return '0x'+String(window.__purchase.sends.length).repeat(64);}
 };
 export const save=(wallet,engine,row)=>window.__purchase.saved.push(row);
 `;
 const modules = {
   [ids.fixture]: fixture,
   [ids.wagmi]: `import {account,client,wallet} from '${ids.fixture}';export const useAccount=()=>({address:account,isConnected:true,chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});export const useSwitchChain=()=>({isPending:false});`,
-  [ids.boosters]: `import {pack,engine,save} from '${ids.fixture}';export const boosterQueryKey=['local-purchase-fixture'];export const boosterAddresses=()=>({registry:pack.registry,engine,monsters:'0x105319be2182018c31fb10b1be198c3cf238a146'});export const saveBoosterTransaction=save;export const boosterAssetUrl=uri=>uri;export const fetchBoosterMonster=async()=>{throw Error("Unexpected artwork lookup");};export const fetchMonsterArtwork=async()=>{throw Error("Unexpected artwork lookup");};`,
+  [ids.boosters]: `import {pack,engine,save} from '${ids.fixture}';export const boosterQueryKey=['local-purchase-fixture'];export const boosterAddresses=()=>({registry:pack.registry,engine,monsters:'0x105319be2182018c31fb10b1be198c3cf238a146'});export const saveBoosterTransaction=save;export const fetchBoosterClaimPolicy=async()=>false;export const boosterAssetUrl=uri=>uri;export const fetchBoosterMonster=async()=>{throw Error("Unexpected artwork lookup");};export const fetchMonsterArtwork=async()=>{throw Error("Unexpected artwork lookup");};`,
   [ids.rainbow]: `export const useConnectModal=()=>({});export const useAccountModal=()=>({});`,
   [ids.entry]: `import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{BoosterPurchaseOptions}from'/src/pages/boosters/BoosterPurchaseOptions';import{WalletCollectionButton}from'/src/components/WalletCollectionButton';import{MemoryRouter}from'react-router-dom';import{useBoosterActions}from'/src/hooks/useBoosterActions';import{pack}from'${ids.fixture}';import'/src/globals.css';function HookProbe(){window.__purchaseHook=useBoosterActions();return null;}const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});const app=createRoot(document.getElementById('root'));window.__unmountPurchase=()=>app.unmount();app.render(<MemoryRouter><QueryClientProvider client={query}><HookProbe/><div className="p-6"><WalletCollectionButton/></div><main className="mx-auto max-w-xl p-6"><BoosterPurchaseOptions pack={pack} paused={false} onConfirmed={hash=>window.__purchase.confirmed.push(hash)} onSubmitted={new URLSearchParams(location.search).get("handoff")?hash=>window.__purchase.submitted.push(hash):undefined} onPreview={quantity=>window.__preview=quantity}/></main></QueryClientProvider></MemoryRouter>);`
 };
@@ -249,8 +249,8 @@ try {
   // Keyboard users can reveal exact amounts without signing or sending.
   await dialog.getByText("Payment details", { exact: true }).focus();
   await page.keyboard.press("Enter");
-  await dialog.getByText("Total pack price", { exact: true }).waitFor();
-  assert.match(await dialog.innerText(), /Originals requested\s+3/);
+  await dialog.getByText("Network gas estimate", { exact: true }).waitFor();
+  assert.match(await dialog.innerText(), /3 packs · Base/);
   assert.match(await dialog.innerText(), /3 PROTO/);
   async function openPaymentDetails() {
     const details = dialog
@@ -261,14 +261,6 @@ try {
   }
   const reviewValue = (label) =>
     dialog.getByText(label, { exact: true }).locator("..").locator("dd");
-  assert.equal(
-    await reviewValue("Your PROTO balance").innerText(),
-    "1,000,000,000,000 PROTO"
-  );
-  assert.equal(
-    await reviewValue("Your PROTO balance").getAttribute("title"),
-    "1000000000000 PROTO"
-  );
   assert.equal(
     await reviewValue("Network gas estimate").innerText(),
     "≈ 0.0000000000024 ETH"
@@ -301,10 +293,6 @@ try {
   await dialog.getByText("Payment details", { exact: true }).click();
   await reviewValue("Approval amount").waitFor();
   assert.equal(await reviewValue("Approval amount").innerText(), "1,000 PROTO");
-  assert.equal(
-    await reviewValue("Your PROTO balance").innerText(),
-    "1,000,000,000,000 PROTO"
-  );
   await dialog.getByRole("button", { name: "Approve payment" }).click();
   await dialog
     .getByRole("button", { name: "Open packs", exact: true })
@@ -314,7 +302,7 @@ try {
     0
   );
   await openPaymentDetails();
-  await reviewValue("Your PROTO balance").waitFor();
+  await reviewValue("Network gas estimate").waitFor();
   await dialog.getByRole("button", { name: "Open packs", exact: true }).click();
   await page.waitForFunction(() => window.__purchase.confirmed.length === 1);
   result = await page.evaluate(() => window.__purchase);
@@ -367,7 +355,7 @@ try {
     assert.equal(await page.evaluate(() => window.__purchase.sends.length), 0);
   }
   report.checks.push(
-    "Actual review hook exposes current PROTO balance, 1000 default or exact larger approval, existing allowance and finite gas without sending"
+    "Actual review hook exposes 1000 default or exact larger approval, existing allowance and finite gas without sending"
   );
 
   for (const scenario of ["insufficient", "soldout"]) {
