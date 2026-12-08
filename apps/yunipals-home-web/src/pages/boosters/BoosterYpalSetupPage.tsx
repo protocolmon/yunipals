@@ -272,11 +272,11 @@ function BoosterYpalLaunchPage() {
       const transaction = {
         account: boosterSetupOwner,
         ...action,
-        gas: captured.gas,
         maxFeePerGas: captured.maxFeePerGas,
         maxPriorityFeePerGas: captured.maxPriorityFeePerGas
       };
-      await client!.call(transaction);
+      // The wallet estimates its final execution; retain our gas limit for simulation.
+      await client!.call({ ...transaction, gas: captured.gas });
       const signer = currentReview(captured);
       const [signerChain, accounts] = await Promise.all([
         signer.getChainId(),

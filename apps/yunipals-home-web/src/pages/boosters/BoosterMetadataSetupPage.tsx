@@ -327,11 +327,11 @@ export function BoosterMetadataSetupPage() {
         ...(current.to ? { to: current.to } : {}),
         data: current.data,
         value: 0n,
-        gas: current.gas,
         maxFeePerGas: current.maxFeePerGas,
         maxPriorityFeePerGas: current.maxPriorityFeePerGas
       };
-      await client!.call(transaction);
+      // The wallet estimates its final execution; retain our gas limit for simulation.
+      await client!.call({ ...transaction, gas: current.gas });
       setMessage("Confirm this step in your wallet…");
       const signingWallet = assertCurrentWallet();
       const [signingChain, signingAddresses] = await Promise.all([

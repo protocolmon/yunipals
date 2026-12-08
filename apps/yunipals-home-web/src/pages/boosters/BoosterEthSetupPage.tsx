@@ -162,11 +162,11 @@ export function BoosterEthSetupPage() {
       to: current.to,
       data: current.data,
       value: 0n,
-      gas: current.gas,
       maxFeePerGas: current.maxFeePerGas,
       maxPriorityFeePerGas: current.maxPriorityFeePerGas
     };
-    await client!.call(tx);
+    // The wallet estimates its final execution; retain our gas limit for simulation.
+    await client!.call({ ...tx, gas: current.gas });
     if (
       (await client!.getBalance({ address: ethSetupBundle.owner as Address })) <
       current.networkFee

@@ -323,7 +323,7 @@ export function useDailyClaimAll() {
             to: call.to,
             data: call.data,
             value: call.value,
-            gas: call.gas,
+            // Wallet-added protection can increase the final execution gas.
             ...review.fees
           });
           next.pending = { kind: "transaction", hash };
