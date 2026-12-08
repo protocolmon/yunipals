@@ -1,7 +1,43 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoosterOriginal } from "@protopals/yunipals-market-core/boosters";
-import { allDailyOriginals, dailyClaimPlan } from "./boosterDailyClaims";
+import { BaseError } from "viem";
+import {
+  allDailyOriginals,
+  dailyClaimErrorMessage,
+  dailyClaimPlan,
+  dailyWalletBatches
+} from "./boosterDailyClaims";
+
+test("wallet bundles preserve every call once, in order, within the ten-call limit", () => {
+  for (const count of [0, 1, 10, 11, 99]) {
+    const calls = Array.from({ length: count }, (_, id) => ({ id }));
+    const groups = dailyWalletBatches(calls);
+    assert.deepEqual(groups.flat(), calls);
+    assert.equal(groups.length, Math.ceil(count / 10));
+    assert(groups.every((group) => group.length > 0 && group.length <= 10));
+  }
+});
+
+test("nested wallet size errors explain explicit recovery without hiding cancellations", () => {
+  const nested = new BaseError("Wallet request failed", {
+    cause: Object.assign(new Error("Batch size cannot exceed 10. got: 99"), {
+      code: 5740
+    })
+  });
+  assert.match(dailyClaimErrorMessage(nested), /too large \(5740\)/);
+  assert.match(dailyClaimErrorMessage(nested), /Review one at a time/);
+  assert.match(
+    dailyClaimErrorMessage(
+      new Error("Request failed", { cause: { code: 4001 } })
+    ),
+    /Cancelled in your wallet/
+  );
+  assert.equal(dailyClaimErrorMessage(new Error("Timed out")), "Timed out");
+  const cyclic = new Error("Unrecognized wallet error");
+  cyclic.cause = cyclic;
+  assert.equal(dailyClaimErrorMessage(cyclic), cyclic.message);
+});
 
 const account = "0x1111111111111111111111111111111111111111";
 const deployment = {

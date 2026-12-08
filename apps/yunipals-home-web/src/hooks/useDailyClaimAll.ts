@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
-import { BaseError, type Hex } from "viem";
+import type { Hex } from "viem";
 import type { BoosterOriginal } from "@protopals/yunipals-market-core/boosters";
 
 import {
   allDailyOriginals,
+  dailyClaimErrorMessage,
   dailyClaimPlan,
+  dailyWalletBatches,
   quoteDailyClaims
 } from "@/lib/boosterDailyClaims";
 import { confirmedBoosterDailyRequests } from "@/lib/boosterReveal";
@@ -111,17 +113,7 @@ export function useDailyClaimAll() {
     return { account: address, wallet, client, deployment };
   }
   function fail(cause: unknown) {
-    const message =
-      cause instanceof BaseError
-        ? cause.shortMessage
-        : cause instanceof Error
-          ? cause.message
-          : "Could not open your daily cards.";
-    setError(
-      /user rejected|user denied/i.test(message)
-        ? "Cancelled in your wallet. Cards already submitted remain saved."
-        : message.slice(0, 400)
-    );
+    setError(dailyClaimErrorMessage(cause));
   }
   async function run(work: () => Promise<void>) {
     if (lock.current) return;
@@ -221,7 +213,7 @@ export function useDailyClaimAll() {
     await queries.invalidateQueries({ queryKey: boosterQueryKey });
     return confirmed;
   }
-  const prepare = () =>
+  const prepare = (mode: "automatic" | "sequential" = "automatic") =>
     run(async () => {
       setVisible(true);
       setReview(null);
@@ -263,6 +255,7 @@ export function useDailyClaimAll() {
       setReview({
         ...quote,
         atomic:
+          mode !== "sequential" &&
           quote.nativeTransactions.length === 0 &&
           quote.calls.length > 1 &&
           (status === "supported" || status === "ready"),
@@ -287,14 +280,14 @@ export function useDailyClaimAll() {
       const groups = review.nativeTransactions.length
         ? review.nativeTransactions.map((transaction) => [transaction])
         : review.atomic
-          ? [review.calls]
+          ? dailyWalletBatches(review.calls)
           : review.calls.map((call) => [call]);
       for (const [index, calls] of groups.entries()) {
         await checked();
         assertFresh();
         setPhase(
           review.atomic
-            ? "Confirm the bundle in your wallet…"
+            ? `Confirm bundle ${index + 1} of ${groups.length} in your wallet…`
             : `Confirm ${index + 1} of ${groups.length} in your wallet…`
         );
         for (const call of calls)

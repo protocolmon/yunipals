@@ -21,7 +21,7 @@ const { values } = parseArgs({
 const root = fileURLToPath(new URL("..", import.meta.url));
 const modules = {
   "virtual:daily-fixture.ts": `
-import {decodeFunctionData,encodeEventTopics,encodeAbiParameters,encodeFunctionData,parseAbiParameters} from 'viem';
+import {BaseError,decodeFunctionData,encodeEventTopics,encodeAbiParameters,encodeFunctionData,parseAbiParameters} from 'viem';
 import {boosterPacksAbi} from '@protopals/yunipals-market-core/boosterAbi';
 import {dailyClaimManyAbi} from '/src/lib/boosterDailyClaims';
 export const owner='0x1111111111111111111111111111111111111111';
@@ -40,7 +40,7 @@ export const original=()=>({id:'8453:'+monsters+':7',tokenId:'7',collection:mons
  revealedAt:String(1792740601-2*86400),dailyCommitted:window.__spent?'2':'0',minted:'1',remaining:'263',
  pendingRequest:window.__pending?'8453:'+engine+':9':null,burned:false,
  pack:{packTypeId:'2',intervalSeconds:'86400',mintsPerInterval:1,totalVariants:264,maxBatch:7}});
-export const fetchBoosterOwner=async(_,__,cursor)=>({items:cursor?Array.from({length:window.__many?20:1},(_,i)=>({...original(),id:'second'+i,tokenId:String(8+i)})):[original()],nextCursor:cursor?null:'page2'});
+export const fetchBoosterOwner=async(_,__,cursor)=>({items:cursor?Array.from({length:window.__count?window.__count-1:window.__many?20:1},(_,i)=>({...original(),id:'second'+i,tokenId:String(8+i)})):[original()],nextCursor:cursor?null:'page2'});
 const receipt=(txHash, ids)=>({status:'success',transactionHash:txHash,blockHash,blockNumber:1n,logs:ids.map((id,index)=>({
  address:engine,transactionHash:txHash,blockHash,blockNumber:1n,logIndex:index,removed:false,
  topics:encodeEventTopics({abi:boosterPacksAbi,eventName:'RequestCreated',args:{requestId:BigInt(id)+2n,originalId:BigInt(id),packTypeId:2n}}),
@@ -50,8 +50,25 @@ const idFrom=data=>decodeFunctionData({abi:boosterPacksAbi,data}).args[0].toStri
 export const wallet={
  async getChainId(){return 8453;},async getAddresses(){return [owner];},
  async getCapabilities(){return {atomic:{status:window.__capability||'supported'}};},
- async sendCalls({calls,forceAtomic}){window.__batchCalls=calls;window.__atomic=forceAtomic;if(window.__rejectBatch)throw Error('User rejected');return {id:'daily-batch'};},
- async waitForCallsStatus(){if(window.__timeout)throw Error('Timed out');return {status:'success',receipts:[{transactionHash:hash}]};},
+ async sendCalls({calls,forceAtomic}){
+  window.__batchCalls=calls;window.__atomic=forceAtomic;
+  const attempt=window.__batchAttempts=(window.__batchAttempts||0)+1;
+  window.__bundleGroups=[...(window.__bundleGroups||[]),calls.map(call=>idFrom(call.data))];
+  if(calls.length>10||window.__bundleTooLarge)throw new BaseError('Wallet request failed',{cause:Object.assign(Error('Batch size cannot exceed 10. got: '+calls.length),{code:5740})});
+  if(window.__rejectBatch||attempt===window.__rejectBatchAt)throw Error('User rejected');
+  const id=attempt===1?'daily-batch':'daily-batch-'+attempt,txHash='0x'+(BigInt(hash)+BigInt(attempt-1)).toString(16);
+  const ids=calls.map(call=>idFrom(call.data));
+  localStorage.setItem('fixture:batch:'+id,JSON.stringify({hash:txHash,ids}));
+  localStorage.setItem('fixture:receipt:'+txHash,JSON.stringify(ids));
+  return {id};
+ },
+ async waitForCallsStatus({id}){
+  if(window.__timeout||id==='daily-batch-'+window.__timeoutBatchAt)throw Error('Timed out');
+  if(window.__holdBundle)await new Promise(resolve=>{window.__releaseBundle=()=>{window.__holdBundle=false;resolve();};});
+  const saved=JSON.parse(localStorage.getItem('fixture:batch:'+id));
+  window.__claimed=[...(window.__claimed||[]),...(saved?.ids||[])];
+  return {status:'success',receipts:[{transactionHash:saved?.hash||hash}]};
+ },
  async sendTransaction({data,gas,maxFeePerGas,maxPriorityFeePerGas}){if(gas!==undefined)throw Error("Wallet must estimate final gas");if(maxFeePerGas!==1n||maxPriorityFeePerGas!==1n)throw Error("Reviewed fee caps changed");window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;return hash;}
 };
 export const fetchBoosterClaimPolicy=async()=>false;
@@ -71,15 +88,15 @@ export const client={
  async estimateGas(){return 21000n;},async getBalance(){return 10n**18n;},async call(){return {};},
  async waitForTransactionReceipt(){return receipt(hash,window.__receiptIds||['7']);},
  async getBlock(){return {timestamp:1792740601n};},
- async readContract({functionName}){
+ async readContract({functionName,args}){
   if(functionName==='MAX_CLAIM_ORIGINALS'){if(window.__native)return 20;throw Error('Unsupported');}
   if(functionName==='getPack')return {active:true,rules:{engine,maxBatch:7}};
-  if(functionName==='claimable')return 2;
+  if(functionName==='claimable')return window.__claimed?.includes(String(args[0]))?0:2;
   if(functionName==='quote')return [100n];
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:window.__native?engine:owner,input:window.__lastData||encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
- async getTransactionReceipt({hash:txHash}){return receipt(txHash,window.__receiptIds||['7','8']);}
+ async getTransactionReceipt({hash:txHash}){return receipt(txHash,JSON.parse(localStorage.getItem('fixture:receipt:'+txHash))||window.__receiptIds||['7','8']);}
 
 };`,
   "virtual:daily-wagmi.ts": `
@@ -407,6 +424,119 @@ try {
   );
   console.log(
     "PASS: collections larger than twenty originals split into the minimum number of native transactions"
+  );
+
+  await visit({ __count: 99, __holdBundle: true });
+  await page.getByText("198 available cards", { exact: true }).waitFor();
+  await page.getByText("10 wallet confirmations", { exact: true }).waitFor();
+  await page.getByText(/up to 10 Yunipals per bundle/).waitFor();
+  await page
+    .getByText(/This estimate covers the individual openings/)
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Open 198 cards", exact: true })
+    .click();
+  await page.waitForFunction(() => Boolean(window.__releaseBundle));
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 1);
+  await page.evaluate(() => window.__releaseBundle());
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  const groups = await page.evaluate(() => window.__bundleGroups);
+  assert.deepEqual(
+    groups.map((group) => group.length),
+    [...Array(9).fill(10), 9]
+  );
+  assert.deepEqual(
+    groups.flat(),
+    Array.from({ length: 99 }, (_, index) => String(index + 7))
+  );
+  assert.equal(
+    await page.getByRole("button", { name: /View daily opening/ }).count(),
+    10
+  );
+  assert.equal(await page.evaluate(() => window.__sends || 0), 0);
+  console.log(
+    "PASS: 99 originals use ten bounded bundles, wait for confirmation, and retain every receipt"
+  );
+
+  await visit({ __count: 21, __rejectBatchAt: 2 });
+  await page
+    .getByRole("button", { name: "Open 42 cards", exact: true })
+    .click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Cancelled in your wallet" })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 2);
+  assert.equal(await page.evaluate(() => window.__sends || 0), 0);
+  await page.getByRole("button", { name: "View daily opening 1" }).waitFor();
+  await page.getByRole("button", { name: "Refresh remaining cards" }).click();
+  await page.getByText("22 available cards", { exact: true }).waitFor();
+  assert.equal(await contributors.getByRole("listitem").count(), 11);
+  console.log(
+    "PASS: cancelling a later bundle preserves earlier receipts and rechecks only unclaimed originals"
+  );
+
+  await visit({ __count: 21, __timeoutBatchAt: 2 });
+  await page
+    .getByRole("button", { name: "Open 42 cards", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Check opening status", exact: true })
+    .last()
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 2);
+  assert.equal(
+    await page.getByRole("button", { name: "Review one at a time" }).count(),
+    0
+  );
+  await page.reload();
+  await page
+    .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+    .click();
+  await page
+    .getByRole("button", { name: "Check opening status", exact: true })
+    .click();
+  await page.getByRole("button", { name: "View daily opening 2" }).waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  console.log(
+    "PASS: a later bundle timeout resumes after reload without another submission"
+  );
+
+  await visit({ __bundleTooLarge: true });
+  await page
+    .getByRole("button", { name: "Open 4 cards in one bundle" })
+    .click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /too large \(5740\)/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sends || 0), 0);
+  await page.getByRole("button", { name: "Review one at a time" }).click();
+  await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.__sends || 0), 0);
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 1);
+  assert.equal(await page.evaluate(() => window.__sends), 2);
+  console.log(
+    "PASS: a smaller-bundle size rejection explains recovery and requires explicit review and confirmation for individual transactions"
+  );
+
+  await visit();
+  await page.getByRole("button", { name: "Review one at a time" }).click();
+  await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  assert.equal(await page.evaluate(() => window.__sends), 2);
+  console.log(
+    "PASS: wallets that advertise atomic support can still choose individual confirmations before sending"
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
