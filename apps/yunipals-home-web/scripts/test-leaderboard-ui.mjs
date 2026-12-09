@@ -323,6 +323,12 @@ try {
     .getByText("7 Base monsters · 4 Base types", { exact: true })
     .waitFor();
   await page.getByText("321", { exact: true }).waitFor();
+  const freshness = page
+    .getByText("Published rankings", { exact: true })
+    .locator("..");
+  assert.match(await freshness.innerText(), /2026/);
+  assert.match(await freshness.innerText(), /latest published rankings/);
+  assert.equal(await page.getByText("60 seconds", { exact: true }).count(), 0);
   assert.equal(await page.getByLabel("Rank 1", { exact: true }).count(), 2);
   assert.equal(
     await position.getByRole("link").getAttribute("href"),

@@ -1,19 +1,30 @@
-import { metadataReadRelation, metadataSearchReadRelation, metadataTraitReadRelation } from "../metadata/read-source.js";
+import {
+  metadataReadRelation,
+  metadataSearchReadRelation,
+  metadataTraitReadRelation,
+  metadataRawTraitReadRelationAt,
+  metadataTraitReadRelationAt
+} from "../metadata/read-source.js";
 import { createHash } from "node:crypto";
 import { collectionSlugs, type CollectionSlug } from "../constants.js";
 import type { ResolvedOwner } from "../ens/resolver.js";
-import { ownershipBnbSchema as bnbSchema, ownershipPonderSchema as physicalPonderSchema, ownershipReadConfig } from "../offchain/sql.js";
+import {
+  ownershipBnbSchema as bnbSchema,
+  ownershipPonderSchema as physicalPonderSchema,
+  ownershipReadConfig
+} from "../offchain/sql.js";
 import { activeVisibilityPredicate } from "./visibility-query.js";
+import { cachedSearchReadRelation } from "../metadata/read-cache.js";
 import {
   collectorFiltersKey,
   parseCollectorFilters,
-  type CollectorFilters,
+  type CollectorFilters
 } from "./collector-filters.js";
 
 export class CollectorQueryError extends Error {
   constructor(
     public code: "invalid_collector_query" | "invalid_collector_cursor",
-    message: string,
+    message: string
   ) {
     super(message);
   }
@@ -37,7 +48,7 @@ export type CollectorRequest = {
   rawCursor: string | null;
 };
 export function parseCollectorRequest(
-  params: URLSearchParams,
+  params: URLSearchParams
 ): CollectorRequest {
   try {
     const allowed = new Set([
@@ -50,7 +61,7 @@ export function parseCollectorRequest(
       "q",
       "visibility",
       "limit",
-      "cursor",
+      "cursor"
     ]);
     for (const key of params.keys())
       if (!allowed.has(key)) throw new Error(`Unsupported filter: ${key}`);
@@ -72,12 +83,12 @@ export function parseCollectorRequest(
       chains: filters.chains.length ? filters.chains : [...collectionSlugs],
       visibility,
       limit,
-      rawCursor: params.get("cursor"),
+      rawCursor: params.get("cursor")
     };
   } catch (error) {
     throw new CollectorQueryError(
       "invalid_collector_query",
-      error instanceof Error ? error.message : "Invalid filters.",
+      error instanceof Error ? error.message : "Invalid filters."
     );
   }
 }
@@ -93,16 +104,23 @@ export function collectorQuery(
   request: CollectorRequest,
   owner: ResolvedOwner,
   now = Date.now(),
+  projectionId?: string
 ) {
   const { filters, chains, visibility, limit } = request;
   const query = collectorFiltersKey(filters);
   const owners = chains.flatMap((chain) =>
     owner.addresses[chain]
       ? [[chain, owner.addresses[chain]!.toLowerCase()]]
-      : [],
+      : []
   );
   const config = createHash("sha256")
-    .update(JSON.stringify(ownershipReadConfig.releaseId?[1, owners, visibility, query, limit, ownershipReadConfig.releaseId]:[1, owners, visibility, query, limit]))
+    .update(
+      JSON.stringify(
+        ownershipReadConfig.releaseId
+          ? [1, owners, visibility, query, limit, ownershipReadConfig.releaseId]
+          : [1, owners, visibility, query, limit]
+      )
+    )
     .digest("hex");
   let cursor: Cursor | undefined;
   if (request.rawCursor !== null) {
@@ -114,7 +132,7 @@ export function collectorQuery(
       )
         throw new Error();
       const value = JSON.parse(
-        Buffer.from(request.rawCursor, "base64url").toString(),
+        Buffer.from(request.rawCursor, "base64url").toString()
       ) as Cursor;
       if (
         value.v !== 1 ||
@@ -136,11 +154,24 @@ export function collectorQuery(
     } catch {
       throw new CollectorQueryError(
         "invalid_collector_cursor",
-        "This page has expired or belongs to different filters. Start from the first page.",
+        "This page has expired or belongs to different filters. Start from the first page."
       );
     }
   }
   const previous = cursor?.direction === "previous";
+  const searchRelation = projectionId
+    ? cachedSearchReadRelation(chains, projectionId, { pointRead: true })
+    : metadataSearchReadRelation;
+  const traitRelation = projectionId
+    ? metadataRawTraitReadRelationAt(projectionId)
+    : metadataTraitReadRelation;
+  // The validated search row already proves this lifecycle's publication and
+  // revision. Traits without a search row still need their own canonical proof.
+  const traitProof = projectionId
+    ? `AND (s.token_id IS NOT NULL OR EXISTS (SELECT 1 FROM ${metadataTraitReadRelationAt(projectionId)} validated
+        WHERE validated.collection=f.collection AND validated.token_id=f.token_id AND validated.lifecycle=f.lifecycle
+          AND validated.trait_type=f.trait_type AND validated.value=f.value OFFSET 0))`
+    : "";
   const values: unknown[] = [];
   const bind = (value: unknown) => {
     values.push(value);
@@ -160,7 +191,7 @@ export function collectorQuery(
   if (!branches.length)
     throw new CollectorQueryError(
       "invalid_collector_query",
-      "No resolved owner on the selected chains.",
+      "No resolved owner on the selected chains."
     );
   const rarity = "COALESCE(s.rarity_points_capped,s.rarity_points)";
   // OFFSET 0 keeps rarity and page enrichment correlated with owned tokens.
@@ -171,17 +202,17 @@ export function collectorQuery(
   const visibleWhere = visibility === "visible" ? `NOT ${hidden}` : hidden;
   for (const [trait, selected] of [
     ["Type", filters.types],
-    ["Color", filters.colors],
+    ["Color", filters.colors]
   ] as const) {
     if (selected.length)
       where.push(
-        `EXISTS (SELECT 1 FROM ${metadataTraitReadRelation} f WHERE f.collection=t.collection AND f.token_id=t.token_id::numeric AND f.lifecycle=t.lifecycle AND f.trait_type=${bind(trait)} AND f.value=ANY(${bind(selected)}::text[]) AND f.collection=ANY(${bind(chains)}::text[]))`,
+        `EXISTS (SELECT 1 FROM ${traitRelation} f WHERE f.collection=t.collection AND f.token_id=t.token_id::numeric AND f.lifecycle=t.lifecycle AND f.trait_type=${bind(trait)} AND f.value=ANY(${bind(selected)}::text[]) ${traitProof} OFFSET 0)`
       );
   }
   if (filters.search && !/^\d+$/.test(filters.search)) {
     const prefix = filters.search.replace(/[\\%_]/g, "\\$&") + "%";
     where.push(
-      `EXISTS (SELECT 1 FROM ${metadataReadRelation} n WHERE n.collection=t.collection AND n.token_id=t.token_id::numeric AND n.lifecycle=t.lifecycle AND lower(n.name) LIKE ${bind(prefix)} ESCAPE E'\\\\' AND n.collection=ANY(${bind(chains)}::text[]))`,
+      `EXISTS (SELECT 1 FROM ${metadataReadRelation} n WHERE n.collection=t.collection AND n.token_id=t.token_id::numeric AND n.lifecycle=t.lifecycle AND lower(n.name) LIKE ${bind(prefix)} ESCAPE E'\\\\' AND n.collection=ANY(${bind(chains)}::text[]))`
     );
   }
   if (filters.rarityMin)
@@ -197,13 +228,13 @@ export function collectorQuery(
       where.push(
         previous
           ? `(${rarity} IS NOT NULL OR (${rarity} IS NULL AND ${tie}))`
-          : `(${rarity} IS NULL AND ${tie})`,
+          : `(${rarity} IS NULL AND ${tie})`
       );
     } else {
       const score = bind(cursor.rarity);
       const op = ascending !== previous ? ">" : "<";
       where.push(
-        `(${rarity} ${op} ${score}::numeric OR (${rarity}=${score}::numeric AND ${tie})${previous ? "" : ` OR ${rarity} IS NULL`})`,
+        `(${rarity} ${op} ${score}::numeric OR (${rarity}=${score}::numeric AND ${tie})${previous ? "" : ` OR ${rarity} IS NULL`})`
       );
     }
   }
@@ -214,12 +245,13 @@ export function collectorQuery(
   // Counting those small rows (including stale ones) gives a safe overfetch bound,
   // allowing a top-N sort without walking or sorting the whole wallet's tail.
   const candidateLimit = bind(limit + 1);
-  const overfetch = visibility === "visible"
-    ? `${candidateLimit} + (SELECT count(*) FROM metadata.token_visibility WHERE owner=ANY(${bind(owners.map(([, address]) => address))}::text[]))`
-    : candidateLimit;
+  const overfetch =
+    visibility === "visible"
+      ? `${candidateLimit} + (SELECT count(*) FROM metadata.token_visibility WHERE owner=ANY(${bind(owners.map(([, address]) => address))}::text[]))`
+      : candidateLimit;
   const text = `WITH owned AS MATERIALIZED (${branches.join(" UNION ALL ")}), ranked AS (
     SELECT t.*,s.metadata_available,s.rarity_points,s.rarity_points_capped,${rarity} AS effective_rarity
-    FROM owned t LEFT JOIN LATERAL (SELECT s.metadata_available,s.rarity_points,s.rarity_points_capped FROM ${metadataSearchReadRelation} s WHERE s.collection=t.collection AND s.token_id=t.token_id::numeric AND s.lifecycle=t.lifecycle OFFSET 0) s ON true
+    FROM owned t LEFT JOIN LATERAL (SELECT s.token_id,s.metadata_available,s.rarity_points,s.rarity_points_capped FROM ${searchRelation} s WHERE s.collection=t.collection AND s.token_id=t.token_id::numeric AND s.lifecycle=t.lifecycle OFFSET 0) s ON true
     ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
   ), candidates AS MATERIALIZED (
     SELECT t.* FROM (SELECT * FROM ranked ORDER BY effective_rarity ${rarityDirection} NULLS ${nulls},token_id::numeric ${tieDirection},collection ${tieDirection} LIMIT ${visibility === "visible" ? overfetch : "ALL"} OFFSET 0) t WHERE ${visibleWhere} LIMIT ${candidateLimit}
@@ -238,8 +270,8 @@ export function collectorQuery(
         expires: cursor?.expires ?? now + 15 * 60_000,
         chain: row.chain,
         tokenId: row.tokenId,
-        rarity: row.rarityPointsCapped ?? row.rarityPoints,
-      } satisfies Cursor),
+        rarity: row.rarityPointsCapped ?? row.rarityPoints
+      } satisfies Cursor)
     ).toString("base64url");
   return {
     text,
@@ -259,8 +291,8 @@ export function collectorQuery(
         previousCursor:
           items.length && (previous ? more : Boolean(cursor))
             ? encode(items[0]!, "previous")
-            : null,
+            : null
       };
-    },
+    }
   };
 }

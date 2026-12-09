@@ -102,7 +102,7 @@ function collectorErrorMessage(error: unknown) {
     case "ens_resolution_unavailable":
       return "ENS resolution is temporarily unavailable. Please try again.";
     case "database_unavailable":
-      return "The Yunipals indexer is temporarily unavailable. Please try again.";
+      return "We couldn’t load this collection right now. Please try again.";
     default:
       return "The collector profile could not be loaded. Please try again.";
   }
@@ -236,15 +236,15 @@ function YunipalsCollectorPage({
   const profileResolvedAddresses = identity.data?.resolvedAddresses;
   const isOwnCollection = Boolean(
     validOwner &&
-      isConnected &&
-      connectedAddressNormalized &&
-      ((profileOwner &&
-        connectedAddressNormalized === profileOwner.toLowerCase()) ||
-        indexedChains.some(
-          (chain) =>
-            profileResolvedAddresses?.[chain]?.toLowerCase() ===
-            connectedAddressNormalized
-        ))
+    isConnected &&
+    connectedAddressNormalized &&
+    ((profileOwner &&
+      connectedAddressNormalized === profileOwner.toLowerCase()) ||
+      indexedChains.some(
+        (chain) =>
+          profileResolvedAddresses?.[chain]?.toLowerCase() ===
+          connectedAddressNormalized
+      ))
   );
   const activeVisibility: VisibilityView = isOwnCollection
     ? visibilityView
@@ -354,9 +354,9 @@ function YunipalsCollectorPage({
     const tokenOwner = resolvedAddresses?.[token.chain] ?? canonicalOwner;
     return Boolean(
       isOwnCollection &&
-        connectedAddressNormalized &&
-        tokenOwner &&
-        connectedAddressNormalized === tokenOwner.toLowerCase()
+      connectedAddressNormalized &&
+      tokenOwner &&
+      connectedAddressNormalized === tokenOwner.toLowerCase()
     );
   }
 
@@ -512,13 +512,17 @@ function YunipalsCollectorPage({
                     ? `Your ${definition.label}`
                     : definition.label}
               </h2>
-              <p className="text-sm font-medium text-muted">
-                Showing {formatInteger(tokens.length)} {activeVisibility}{" "}
-                results on this page
-                {isOwnCollection && activeVisibility === "visible" && (
-                  <> · Hidden NFTs still count toward your score</>
+              {!collection.loading &&
+                !collection.viewError &&
+                tokensQuery.isSuccess && (
+                  <p className="text-sm font-medium text-muted">
+                    Showing {formatInteger(tokens.length)} {activeVisibility}{" "}
+                    results on this page
+                    {isOwnCollection && activeVisibility === "visible" && (
+                      <> · Hidden NFTs still count toward your score</>
+                    )}
+                  </p>
                 )}
-              </p>
             </div>
 
             {isOwnCollection && (

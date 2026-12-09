@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { Pool } from "pg";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerCollectorRoutes } from "../lib/api/collector-routes.js";
+import * as readSource from "../lib/metadata/read-source.js";
 
 const owner = "0x0000000000000000000000000000000000000001" as const;
 function fixture(
@@ -35,6 +36,45 @@ function fixture(
 }
 
 describe("collector API routes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+  it("selects the active cache generation inside the page transaction", async () => {
+    vi.stubEnv("YUNIPALS_READ_CACHE", "1");
+    const projection = vi
+      .spyOn(readSource, "readActiveProjectionId")
+      .mockResolvedValue("2");
+    const { app, query, release } = fixture();
+    expect(
+      (await app.request(`/v2/owners/${owner}/tokens?chain=base`)).status
+    ).toBe(200);
+    expect(projection).toHaveBeenCalledWith(
+      expect.objectContaining({ query, release })
+    );
+    expect(query.mock.calls[0]![0]).toBe("BEGIN READ ONLY");
+    expect(
+      query.mock.calls.some(([sql]) =>
+        sql.includes("metadata_projection.read_member")
+      )
+    ).toBe(true);
+    expect(query.mock.calls.at(-1)![0]).toBe("COMMIT");
+  });
+  it("rejects an unavailable cache generation without reading an unproven page", async () => {
+    vi.stubEnv("YUNIPALS_READ_CACHE", "1");
+    vi.spyOn(readSource, "readActiveProjectionId").mockRejectedValue(
+      new Error("projection_generation_unavailable")
+    );
+    const { app, query, release } = fixture();
+    expect(
+      (await app.request(`/v2/owners/${owner}/tokens?chain=base`)).status
+    ).toBe(503);
+    expect(query.mock.calls.some(([sql]) => sql.startsWith("WITH"))).toBe(
+      false
+    );
+    expect(query.mock.calls.at(-1)![0]).toBe("ROLLBACK");
+    expect(release).toHaveBeenCalledOnce();
+  });
   it("resolves a TCG owner without filters, ranked holdings, or ownership readiness", async () => {
     const { app, connect } = fixture(false, false, false, false);
     const response = await app.request(
@@ -108,7 +148,7 @@ describe("collector API routes", () => {
       visibility: "visible"
     });
     expect(query.mock.calls[0]![0]).toBe("BEGIN READ ONLY");
-    expect(query.mock.calls[1]![0]).toContain("statement_timeout = '1000ms'");
+    expect(query.mock.calls[1]![0]).toContain("statement_timeout = '3000ms'");
     expect(
       query.mock.calls.some(([sql]) => sql === "SET LOCAL jit = off")
     ).toBe(true);

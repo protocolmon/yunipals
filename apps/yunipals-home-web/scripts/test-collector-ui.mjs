@@ -207,6 +207,10 @@ try {
   const colorTab = dialog.getByRole("tab", { name: "Color", exact: true });
   await typeTab.click();
   const traitPanel = dialog.getByRole("tabpanel");
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('[role="tabpanel"]');
+    return panel && panel.scrollHeight - panel.clientHeight >= 120;
+  });
   await traitPanel.evaluate((element) => {
     element.scrollTop = 120;
   });
@@ -214,6 +218,9 @@ try {
   assert.equal(await colorTab.getAttribute("aria-selected"), "true");
   await colorTab.press("ArrowLeft");
   assert.equal(await typeTab.getAttribute("aria-selected"), "true");
+  await page.waitForFunction(
+    () => document.querySelector('[role="tabpanel"]')?.scrollTop === 120
+  );
   assert.equal(await traitPanel.evaluate((element) => element.scrollTop), 120);
   const scrollLayout = await dialog.evaluate((element) => ({
     dialogOverflow: getComputedStyle(element).overflowY,
