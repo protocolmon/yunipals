@@ -381,9 +381,14 @@ export function LeaderboardPage() {
                 className="text-ethereum"
                 size={17}
               />
-              <p className="mt-4 text-sm font-black text-ink">60 seconds</p>
+              <p className="mt-4 text-sm font-black text-ink">
+                {formatUpdatedAt(updatedAt)}
+              </p>
               <p className="mt-1 text-xs font-bold uppercase tracking-wide text-muted">
-                Snapshot refresh
+                Published rankings
+              </p>
+              <p className="mt-2 text-xs text-muted">
+                Refresh checks for the latest published rankings.
               </p>
             </div>
           </div>

@@ -41,6 +41,9 @@ const {
 const { activeVisibilityPredicate } = await import(
   "../lib/api/visibility-query.ts"
 );
+const { collectorQuery, parseCollectorRequest } = await import(
+  "../lib/api/collector-query.ts"
+);
 const db = new pg.Pool({
   connectionString: url.toString(),
   statement_timeout: 5000,
@@ -239,7 +242,8 @@ try {
               filter === "trait-values"
                 ? "ARRAY['Blue','Red']"
                 : "ARRAY['Blue']";
-            const selective = filter === "owner" || (isTrait && filter !== "trait-ranked");
+            const selective =
+              filter === "owner" || (isTrait && filter !== "trait-ranked");
             const relations =
               selected.length === 1
                 ? ["rarity_bnb.token"]
@@ -396,8 +400,71 @@ try {
           }
   // Every proof dependency must invalidate in the writer's transaction. The
   // independent canonical relation verifies that stale sets really fall back.
+  // Collector enrichment uses the same documents, plus these display fields.
+  for (const schema of ["rarity_physical", "rarity_bnb"])
+    await db.query(`ALTER TABLE ${schema}.token
+      ADD COLUMN chain_id int DEFAULT 1, ADD COLUMN contract_address text DEFAULT 'fixture',
+      ADD COLUMN mint_block bigint DEFAULT 10, ADD COLUMN last_transfer_block bigint DEFAULT 10`);
+  await db.query(`ALTER TABLE metadata.token_metadata
+    ADD COLUMN name text DEFAULT 'Fixture', ADD COLUMN image text,
+    ADD COLUMN attributes jsonb DEFAULT '[]', ADD COLUMN token_uri text`);
+  let collectorCases = 0;
+  const resolvedOwner = {
+    input: owner,
+    normalizedName: null,
+    addresses: Object.fromEntries(chains.map((chain) => [chain, owner]))
+  };
+  const collectorPage = async (client, params, cached) => {
+    const statement = collectorQuery(
+      parseCollectorRequest(new URLSearchParams(params)),
+      resolvedOwner,
+      1000,
+      cached ? "2" : undefined
+    );
+    return statement.page(
+      (await client.query(statement.text, statement.values)).rows
+    );
+  };
+  const verifyCollector = async (client) => {
+    for (const filters of [
+      "",
+      "chain=base",
+      "chain=bnb",
+      "visibility=hidden",
+      "t.Color=Red",
+      "rarityMin=0&rarityMax=2",
+      "q=fixture",
+      "q=12",
+      "sort=rarity-capped-asc"
+    ]) {
+      const params = `limit=3&${filters}`;
+      const first = await collectorPage(client, params, true);
+      assert.deepEqual(
+        first,
+        await collectorPage(client, params, false),
+        `collector: ${filters}`
+      );
+      if (first.nextCursor) {
+        const nextParams = `${params}&cursor=${first.nextCursor}`;
+        const next = await collectorPage(client, nextParams, true);
+        assert.deepEqual(next, await collectorPage(client, nextParams, false));
+        if (next.previousCursor)
+          assert.deepEqual(
+            await collectorPage(
+              client,
+              `${params}&cursor=${next.previousCursor}`,
+              true
+            ),
+            first
+          );
+      }
+      collectorCases++;
+    }
+  };
+  await verifyCollector(db);
   let invalidatedRankCases = 0;
   const verifyProofs = async (client) => {
+    await verifyCollector(client);
     // A page must still validate each token against current proofs while cache
     // guards are invalid, including the Base event and publication checks.
     for (const sort of ["rarity-desc", "rarity-capped-desc"]) {
@@ -543,7 +610,10 @@ try {
     ["base", "UPDATE metadata_source.chain_metadata_scan SET next_block=20"],
     ["base", "UPDATE metadata_source.chain_metadata_scan SET next_block=1006"],
     ["base", "UPDATE metadata_source.chain_metadata_scan SET chain_id=999"],
-    ["base", "UPDATE metadata_source.chain_metadata_scan SET contract_address='different'"],
+    [
+      "base",
+      "UPDATE metadata_source.chain_metadata_scan SET contract_address='different'"
+    ],
     ["base", "UPDATE metadata_source.chain_metadata_scan SET name='different'"],
     [
       "base",
@@ -570,7 +640,11 @@ try {
       try {
         await writer.query(mutation);
         assert.equal(
-          (await writer.query(`SELECT ${readCacheFreshSql("2", ["base"])} AS fresh`)).rows[0].fresh,
+          (
+            await writer.query(
+              `SELECT ${readCacheFreshSql("2", ["base"])} AS fresh`
+            )
+          ).rows[0].fresh,
           true,
           mutation
         );
@@ -693,6 +767,7 @@ try {
       cases,
       invalidationCases: mutations.length + 3,
       invalidatedRankCases,
+      collectorCases,
       checks: [
         "null ranks",
         "missing search",

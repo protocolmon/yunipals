@@ -22,6 +22,7 @@ import { unifiedOwnershipStatus } from "../ownership/readiness.js";
 import { nativeBaseMetadataReads } from "./base-mode.js";
 import {
   metadataSearchReadRelationFor,
+  metadataSearchReadRelationAt,
   metadataRawSearchReadRelationAt,
   metadataRawTraitReadRelationAt,
   metadataTraitReadRelationFor,
@@ -148,15 +149,20 @@ export function preparedReadCacheFreshSql(
 export function cachedSearchReadRelationFor(
   schema: string,
   chains: readonly CollectionSlug[],
-  id: string
+  id: string,
+  options: { pointRead?: boolean } = {}
 ) {
   const chosen = selected(chains, schema);
-  const original = metadataSearchReadRelationFor(
-    schema,
-    !ownershipBnbOnlySchema(schema),
-    chosen,
-    id
-  );
+  // Correlated owner reads must retain point validation when the cache is dirty;
+  // the bulk fallback would scan Base event history for each owned token.
+  const original = options.pointRead
+    ? `(SELECT scoped.* FROM ${metadataSearchReadRelationAt(id)} scoped WHERE scoped.collection=ANY(${chainsSql(chosen)}))`
+    : metadataSearchReadRelationFor(
+        schema,
+        !ownershipBnbOnlySchema(schema),
+        chosen,
+        id
+      );
   if (!chosen.length) return original;
   const fresh = readCacheFreshSql(id, chosen);
   return `(SELECT m.generation_id,m.collection,m.token_id,m.lifecycle,m.metadata_available,
@@ -169,16 +175,22 @@ export function cachedSearchReadRelationFor(
 }
 export function cachedSearchReadRelation(
   chains: readonly CollectionSlug[],
-  id: string
+  id: string,
+  options: { pointRead?: boolean } = {}
 ) {
   if (unifiedOwnershipReads)
-    return cachedSearchReadRelationFor(physicalPonderSchema, chains, id);
+    return cachedSearchReadRelationFor(
+      physicalPonderSchema,
+      chains,
+      id,
+      options
+    );
   const relations = [
     ...(chains.some((chain) => chain !== "bnb")
-      ? [cachedSearchReadRelationFor(physicalPonderSchema, chains, id)]
+      ? [cachedSearchReadRelationFor(physicalPonderSchema, chains, id, options)]
       : []),
     ...(chains.includes("bnb")
-      ? [cachedSearchReadRelationFor(bnbSchema, chains, id)]
+      ? [cachedSearchReadRelationFor(bnbSchema, chains, id, options)]
       : [])
   ];
   return `(${relations.map((relation) => `SELECT * FROM ${relation} cached`).join(" UNION ALL ")})`;

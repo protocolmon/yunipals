@@ -1,5 +1,6 @@
 import { apiReadTransaction } from "../ownership/request-snapshot.js";
 import { assertOwnershipAvailable } from "../ownership/readiness.js";
+import { readActiveProjectionId } from "../metadata/read-source.js";
 import type { Hono } from "hono";
 import type { Pool } from "pg";
 import type { CollectionSlug } from "../constants.js";
@@ -101,16 +102,24 @@ export function registerCollectorRoutes(
           503
         );
 
-      const statement = collectorQuery(request, owner);
+      // Validate cursors before acquiring a connection, then select the cache
+      // generation inside the same read snapshot as ownership and the page.
+      const now = Date.now();
+      let statement = collectorQuery(request, owner, now);
       const started = performance.now();
       const rows = await apiReadTransaction(
         dependencies.pool,
         async (client) => {
-          await client.query("SET LOCAL statement_timeout = '1000ms'");
+          await client.query("SET LOCAL statement_timeout = '3000ms'");
           // Large owner estimates can trigger costly JIT compilation for a tiny page.
           await client.query("SET LOCAL jit = off");
           await client.query("SET LOCAL work_mem = '16MB'");
           await assertOwnershipAvailable(client, request.chains);
+          if (process.env.YUNIPALS_READ_CACHE === "1") {
+            const projectionId = await readActiveProjectionId(client);
+            if (projectionId)
+              statement = collectorQuery(request, owner, now, projectionId);
+          }
           return (
             await client.query<CollectorRow>(statement.text, statement.values)
           ).rows;
