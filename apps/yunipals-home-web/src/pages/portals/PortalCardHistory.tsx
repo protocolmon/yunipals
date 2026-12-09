@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Expand, ChevronDown, Sparkles } from "lucide-react";
 import { useParams, Link } from "react-router-dom";
+import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { CardLightbox } from "@/components/CardLightbox";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
 import { fetchPortalCard, portalImage } from "@/lib/portals";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { PortalGradingNotes } from "./PortalGradingNotes";
+import { PortalHistoryArtwork } from "./PortalHistoryArtwork";
 import { PortalSpellProgress } from "./PortalSpellProgress";
 
 export function PortalCardHistory() {
@@ -20,7 +22,15 @@ export function PortalCardHistory() {
     queryKey: ["portals", "card", tokenId, before],
     queryFn: () => fetchPortalCard(tokenId, before),
     enabled: /^[1-9][0-9]*$/.test(tokenId),
-    refetchInterval: 5000
+    staleTime: 60000,
+    retry: 1,
+    refetchInterval: ({ state }) =>
+      state.data &&
+      (state.data.historyCount === "0" ||
+        state.data.pending !== "0" ||
+        state.data.publicationPending)
+        ? 5000
+        : false
   });
   const card = query.data;
   return (
@@ -38,13 +48,12 @@ export function PortalCardHistory() {
         Its original artwork and every completed spell stay with this NFT.
       </p>
       {query.isPending ? (
-        <div
-          role="status"
-          className="mt-8 h-64 animate-pulse rounded-card bg-lavender/25"
-        >
-          <span className="sr-only">Loading artwork history…</span>
-        </div>
-      ) : query.error ? (
+        <YunipalsLoader
+          label="Loading your graded card"
+          detail="Fetching artwork and scores…"
+          className="mt-8 min-h-64 justify-center rounded-card bg-lavender/25 p-6"
+        />
+      ) : query.error && !card ? (
         <p role="alert" className="mt-8 text-muted">
           {query.error.message}
         </p>
@@ -85,17 +94,19 @@ export function PortalCardHistory() {
                           className="block w-full max-w-72 rounded-2xl transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-safe:hover:-translate-y-1"
                           aria-label={`Open graded slab for artwork version ${publication.result.slab.version}`}
                         >
-                          <img
-                            className="h-auto w-full drop-shadow-xl"
-                            src={portalImage(
+                          <PortalHistoryArtwork
+                            image={portalImage(
                               (!before && index === 0
                                 ? card.promoImage
                                 : undefined) ?? publication.result.slab.uri
                             )}
-                            alt={`Graded Yunipals card #${tokenId}, artwork version ${publication.result.slab.version}`}
-                            width={720}
-                            height={1360}
-                            loading={index === 0 ? "eager" : "lazy"}
+                            thumbnail={
+                              !before && index === 0 && card.promoImage
+                                ? undefined
+                                : publication.result.slab.thumbnail?.uri
+                            }
+                            label={`Graded Yunipals card #${tokenId}, artwork version ${publication.result.slab.version}`}
+                            priority={index === 0}
                           />
                         </button>
                       ) : (

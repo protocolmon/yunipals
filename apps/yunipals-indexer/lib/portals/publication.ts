@@ -74,16 +74,12 @@ export async function canonicalPublication(
     publication.slab.rawArtworkHash !== indexed.artwork
   )
     return null;
-  const onchain = await runtime.chain.result(
-    BigInt(requestId),
-    BigInt(cursor.block)
-  );
+  const [onchain, matched] = await Promise.all([
+    runtime.chain.result(BigInt(requestId), BigInt(cursor.block)),
+    runtime.chain.matched?.(BigInt(requestId), BigInt(cursor.block))
+  ]);
   if (
-    (publication.slab.portalMatch ?? false) !==
-      ((await runtime.chain.matched?.(
-        BigInt(requestId),
-        BigInt(cursor.block)
-      )) ?? false) ||
+    (publication.slab.portalMatch ?? false) !== (matched ?? false) ||
     onchain.completedAt === 0n ||
     onchain.requestBinding !== publication.result.requestBinding ||
     onchain.artwork.hash !== indexed.artwork ||

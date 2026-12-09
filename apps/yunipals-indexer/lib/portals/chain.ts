@@ -867,36 +867,39 @@ export class PortalChain {
     const end =
       before !== undefined && before < historyCount ? before : historyCount;
     const first = end > BigInt(limit) ? end - BigInt(limit) : 0n;
-    const history = await Promise.all(
-      Array.from({ length: Number(end - first) }, async (_, index) => {
-        const id = await this.client.readContract({
-          address: this.deployment.grading,
-          abi: portalGradingAbi,
-          functionName: "historyAt",
-          args: [tokenId, first + BigInt(index)],
-          blockNumber
-        });
-        const [request, result, grader] = await Promise.all([
-          this.request(id, blockNumber),
-          this.result(id, blockNumber),
-          this.client.readContract({
+    // History and ancestry are independent reads at the same pinned block.
+    const [history, evolution] = await Promise.all([
+      Promise.all(
+        Array.from({ length: Number(end - first) }, async (_, index) => {
+          const id = await this.client.readContract({
             address: this.deployment.grading,
             abi: portalGradingAbi,
-            functionName: "completedBy",
-            args: [id],
+            functionName: "historyAt",
+            args: [tokenId, first + BigInt(index)],
             blockNumber
-          })
-        ]);
-        return {
-          id,
-          request,
-          result,
-          grader,
-          portalMatch: await this.matched(id, blockNumber)
-        };
-      })
-    );
-    const evolution = await this.evolutionState(tokenId, blockNumber);
+          });
+          const [request, result, grader] = await Promise.all([
+            this.request(id, blockNumber),
+            this.result(id, blockNumber),
+            this.client.readContract({
+              address: this.deployment.grading,
+              abi: portalGradingAbi,
+              functionName: "completedBy",
+              args: [id],
+              blockNumber
+            })
+          ]);
+          return {
+            id,
+            request,
+            result,
+            grader,
+            portalMatch: request.acceptedAt > 0n && request.roundId > 0n
+          };
+        })
+      ),
+      this.evolutionState(tokenId, blockNumber)
+    ]);
     const originalArtwork = evolution?.history.level
       ? (history[0]?.request.input ??
         (await this.input(tokenId, blockNumber))[0])
