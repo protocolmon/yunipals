@@ -2,11 +2,13 @@ import { environment } from "@/environment";
 import { fetchAdventureCard } from "@/lib/evolution";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { isAddress } from "viem";
-import { ArrowUpRight, UserRound } from "lucide-react";
+import { isAddress, type Address } from "viem";
+import { ArrowLeft, ArrowUpRight, UserRound } from "lucide-react";
 import { useAccount } from "wagmi";
 
 import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { NftTransferButton } from "@/components/NftTransferButton";
+import { useNftOwner } from "@/hooks/useNftTransfer";
 import { collectorHref } from "@/lib/collectionEdition";
 import {
   boosterAddresses,
@@ -68,10 +70,16 @@ export function BoosterMonsterPage() {
     retry: 1
   });
   const monster = query.data?.item;
-  const own = Boolean(
-    address && monster && address.toLowerCase() === monster.owner.toLowerCase()
-  );
   const artwork = useBoosterArtwork(monster?.metadataUri, monster);
+  const ownership = useNftOwner(
+    collection,
+    tokenId,
+    enabled && Boolean(address && monster && !monster.burned)
+  );
+  const owner = ownership.data ?? monster?.owner;
+  const own = Boolean(
+    address && owner && address.toLowerCase() === owner.toLowerCase()
+  );
   usePageMetadata(`${artwork.data?.name || `Yunipal #${tokenId}`} — Yunipals`);
   const original = useQuery({
     queryKey: [...boosterQueryKey, "original", collection, tokenId],
@@ -82,11 +90,12 @@ export function BoosterMonsterPage() {
   if (evolved.data?.card.level)
     return <Navigate to={`/adventures/cards/${tokenId}`} replace />;
   return (
-    <main className="mx-auto min-h-[65vh] max-w-5xl px-4 py-12">
+    <main className="mx-auto min-h-[65vh] max-w-6xl px-4 py-8 sm:py-12">
       <Link
         to="/collection?edition=tcg#collection"
-        className="text-sm font-bold underline"
+        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-bold hover:bg-lavender/20 focus-visible:ring-2 focus-visible:ring-grape"
       >
+        <ArrowLeft size={16} aria-hidden="true" />
         Back to collection
       </Link>
       {!enabled && (
@@ -110,26 +119,89 @@ export function BoosterMonsterPage() {
         </p>
       )}
       {monster && (
-        <div className="mt-7 grid gap-8 md:grid-cols-2">
-          <BoosterArtwork
-            uri={monster.metadataUri}
-            card={monster}
-            label={`Yunipal #${monster.tokenId}`}
-            interactive
-          />
+        <div className="mt-7 grid items-start gap-8 rounded-card bg-gradient-to-b from-lavender/40 via-lavender/10 to-white p-4 sm:p-7 md:grid-cols-2 md:gap-10">
+          <div className="overflow-hidden rounded-card border-4 border-white bg-white shadow-card md:sticky md:top-6">
+            <BoosterArtwork
+              uri={monster.metadataUri}
+              card={monster}
+              label={`Yunipal #${monster.tokenId}`}
+              interactive
+              eager
+            />
+          </div>
           <div>
-            <h1 className="font-display text-3xl">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-grape">
+              Pack collection · Base
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl">
               Yunipal #{monster.tokenId}
             </h1>
             {artwork.data?.name && (
               <p className="mt-2 font-bold">{artwork.data.name}</p>
             )}
             <p className="mt-2 text-muted">
-              Pack collection · Base ·{" "}
               {monster.isOriginal ? "Original" : "Offspring"}
               {monster.burned && " · Burned"}
             </p>
-            <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
+            {!monster.burned && owner && (
+              <section
+                aria-label="Ownership and transfer"
+                className="mt-5 border-y border-ink/10 py-4"
+              >
+                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                  {own ? "In your collection" : "Lives with"}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!own && (
+                    <Link
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-bold hover:bg-lavender/20 focus-visible:ring-2 focus-visible:ring-grape"
+                      to={collectorHref(owner, "tcg")}
+                      title={owner}
+                      aria-label={`View collection owned by ${owner}`}
+                    >
+                      <UserRound
+                        size={16}
+                        className="text-grape"
+                        aria-hidden="true"
+                      />
+                      {shortAddress(owner)}
+                      <ArrowUpRight
+                        size={16}
+                        className="text-muted"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  )}
+                  <NftTransferButton
+                    key={`${collection}:${tokenId}`}
+                    collection={collection as Address}
+                    tokenId={tokenId}
+                    owner={ownership.isError ? undefined : ownership.data}
+                    image={artwork.data?.image ?? undefined}
+                    isOriginal={monster.isOriginal}
+                  />
+                </div>
+                {address && ownership.isPending && (
+                  <p role="status" className="mt-2 text-xs text-muted">
+                    Checking current ownership…
+                  </p>
+                )}
+                {ownership.isError && (
+                  <p className="mt-2 text-xs text-muted">
+                    Live ownership is unavailable. Transfers are paused.{" "}
+                    <button
+                      type="button"
+                      className="font-bold underline"
+                      onClick={() => void ownership.refetch()}
+                    >
+                      Check again
+                    </button>
+                  </p>
+                )}
+              </section>
+            )}
+            <h2 className="mt-6 font-display text-xl">Meet your Yunipal</h2>
+            <dl className="mt-2 grid grid-cols-2 gap-x-5 text-sm">
               {[
                 ["Type", monster.monsterType],
                 ["Color", monster.color],
@@ -137,13 +209,13 @@ export function BoosterMonsterPage() {
                 ["Glitter", monster.glitter],
                 ["Variant", monster.variantId]
               ].map(([name, value]) => (
-                <div key={name}>
-                  <dt className="text-muted">{name}</dt>
-                  <dd className="font-bold">
+                <div key={name} className="min-w-0 border-b border-ink/10 py-3">
+                  <dt className="text-xs font-bold uppercase tracking-wide text-muted">
+                    {name}
+                  </dt>
+                  <dd className="mt-1 break-words font-bold">
                     {artwork.data?.attributes[name.toLowerCase()]
-                      ? `${
-                          artwork.data.attributes[name.toLowerCase()]
-                        } (${value})`
+                      ? artwork.data.attributes[name.toLowerCase()]
                       : value}
                   </dd>
                 </div>
@@ -153,31 +225,13 @@ export function BoosterMonsterPage() {
               collection={monster.collection}
               tokenId={monster.tokenId}
             />
-            {!monster.burned && !own && (
-              <div className="mt-5 text-sm">
-                <p className="mb-2 text-muted">Owner</p>
-                <Link
-                  className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 font-bold transition-colors hover:border-grape/30 hover:bg-lavender/20 focus-visible:ring-2 focus-visible:ring-grape"
-                  to={collectorHref(monster.owner, "tcg")}
-                  title={monster.owner}
-                  aria-label={`View collection owned by ${monster.owner}`}
-                >
-                  <UserRound
-                    size={16}
-                    className="text-grape"
-                    aria-hidden="true"
-                  />
-                  {shortAddress(monster.owner)}
-                  <ArrowUpRight
-                    size={16}
-                    className="text-muted"
-                    aria-hidden="true"
-                  />
-                </Link>
-              </div>
-            )}
             {original.data && (
-              <BoosterOriginalControls original={original.data.item} />
+              <BoosterOriginalControls
+                original={{
+                  ...original.data.item,
+                  owner: ownership.data ?? original.data.item.owner
+                }}
+              />
             )}
             {original.error && (
               <p role="alert" className="mt-4">

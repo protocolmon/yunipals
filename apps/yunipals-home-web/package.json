@@ -43,7 +43,7 @@
     "test:racing": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/racing/*.test.ts",
     "test:racing:ui": "node scripts/test-racing-ui.mjs",
     "build:www": "node --experimental-strip-types --import ./scripts/register-typescript.mjs scripts/boosters/build-www.mjs",
-    "test:boosters": "node --experimental-strip-types --import ./scripts/register-typescript.mjs src/lib/boosters.test.ts",
+    "test:boosters": "node --experimental-strip-types --import ./scripts/register-typescript.mjs src/lib/boosters.test.ts && pnpm test:nft-transfer",
     "test:boosters:ui": "node --experimental-strip-types scripts/test-boosters-ui.mjs",
     "test:boosters:storefront-ui": "node scripts/test-booster-storefront-ui.mjs",
     "test:boosters:recent-ui": "node scripts/test-recent-openings-ui.mjs",
@@ -63,7 +63,9 @@
     "test:gifts:ui": "node scripts/test-grading-gifts-ui.mjs",
     "test:arena": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/arenaTransactions.test.ts src/lib/arenaCalls.test.ts src/lib/arenaMedia.test.ts src/lib/sharedArenaDeployment.test.ts src/lib/arenaBoundary.test.ts",
     "test:arena:ui": "node scripts/test-comic-reader-ui.mjs",
-    "test:wallet": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/ypalWrap.test.ts src/lib/walletTransactionIntent.test.ts"
+    "test:wallet": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/ypalWrap.test.ts src/lib/walletTransactionIntent.test.ts src/lib/nftTransfer.test.ts",
+    "test:nft-transfer": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/nftTransfer.test.ts",
+    "test:nft-transfer:ui": "node scripts/test-nft-transfer-ui.mjs"
   },
   "dependencies": {
     "@protopals/yunipals-market-core": "workspace:*",
