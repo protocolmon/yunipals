@@ -246,10 +246,16 @@ export function registerEvolutionRoutes(
           await db.query<{ token: string }>(
             `SELECT token FROM (
         SELECT DISTINCT ON(args::jsonb->>'tokenId') args::jsonb->>'tokenId' AS token,lower(args::jsonb->>'to') AS owner
-        FROM ${ctx.schema}.canonical_event WHERE chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
+        FROM ${ctx.schema}.canonical_event WHERE source_id=$5 AND chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
         ORDER BY args::jsonb->>'tokenId',block_number DESC,transaction_index DESC,log_index DESC
       ) t WHERE owner=$3 AND token::numeric>$4 ORDER BY token::numeric LIMIT 13`,
-            [ctx.cards, ctx.block.toString(), owner, after]
+            [
+              ctx.cards,
+              ctx.block.toString(),
+              owner,
+              after,
+              ctx.ownershipSourceId
+            ]
           )
         ).rows;
         const candidates = await Promise.all(
@@ -422,10 +428,10 @@ export function registerEvolutionRoutes(
           await db.query<{ token: string }>(
             `SELECT token FROM (
           SELECT DISTINCT ON(args::jsonb->>'tokenId') args::jsonb->>'tokenId' AS token, lower(args::jsonb->>'to') AS owner
-          FROM ${ctx.schema}.canonical_event WHERE chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
+          FROM ${ctx.schema}.canonical_event WHERE source_id=$4 AND chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
           ORDER BY args::jsonb->>'tokenId',block_number DESC,transaction_index DESC,log_index DESC
         ) t WHERE owner=$3 ORDER BY token::numeric`,
-            [ctx.cards, ctx.block.toString(), owner]
+            [ctx.cards, ctx.block.toString(), owner, ctx.ownershipSourceId]
           )
         ).rows;
         // Birth facts are already indexed. When none of the owned cards was

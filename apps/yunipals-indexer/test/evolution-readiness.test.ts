@@ -166,6 +166,7 @@ it("reads a real registered evolution manifest and fails closed on missing cover
       block: 988n,
       hash: hash(988),
       cards: env.BOOSTER_MONSTERS,
+      ownershipSourceId: "boosters:boostermonsters",
       adventures: address("61"),
       evolution: address("62"),
       deployment: `8453:${address("62")}`

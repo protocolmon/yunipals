@@ -133,6 +133,7 @@ describe("crew availability API", () => {
             deployment: "fixture",
             schema: '"fixture"',
             cards: owner,
+            ownershipSourceId: "boosters:boostermonsters",
             adventures: owner,
             block: 100n,
             hash,
@@ -175,7 +176,12 @@ describe("crew availability API", () => {
     });
     expect(f.fullCard).not.toHaveBeenCalled();
     expect(f.candidate).toHaveBeenCalledWith(1n, 100n, day * 86400 + 100);
-    expect(f.db.query.mock.calls[0][1]).toEqual([owner, "100", owner]);
+    expect(f.db.query.mock.calls[0][1]).toEqual([
+      owner,
+      "100",
+      owner,
+      "boosters:boostermonsters"
+    ]);
   });
   it("reports a missing newborn from indexed facts without reading any cards", async () => {
     const f = fixture(true);

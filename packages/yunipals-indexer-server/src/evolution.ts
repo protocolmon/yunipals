@@ -17,6 +17,7 @@ export type EvolutionReadContext = {
   timestamp: number;
   schema: string;
   cards: string;
+  ownershipSourceId: string;
   adventures: string;
   evolution: string;
 };
@@ -164,6 +165,7 @@ export class EvolutionReader {
           schema: sqlIdentifier(release.schema),
           deployment: `8453:${address("evolution")}`,
           cards: address("cards"),
+          ownershipSourceId: ownership.id,
           adventures: address("adventures"),
           evolution: address("evolution"),
           block: BigInt(anchor.number),

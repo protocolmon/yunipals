@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
 import {
   ContractFunctionRevertedError,
@@ -26,6 +27,100 @@ const hash = `0x${"1".repeat(64)}`;
 const owner = `0x${"2".repeat(40)}`;
 
 describe("evolution owner pagination", () => {
+  it("pages ownership at the confirmed boundary using only its registered event source", async () => {
+    const db = new PGlite();
+    const source = "boosters:boostermonsters";
+    const otherOwner = `0x${"3".repeat(40)}`;
+    const current = [
+      "2",
+      "4",
+      "6",
+      ...Array.from({ length: 13 }, (_, i) => String(i + 10))
+    ];
+    try {
+      await db.exec(`CREATE SCHEMA fixture;
+        CREATE TABLE fixture.canonical_event(source_id text, chain_id integer, address text,
+          name text, args text, block_number bigint, transaction_index integer, log_index integer);`);
+      async function transfer(
+        token: string,
+        to: string,
+        block: number,
+        tx = 0,
+        log = 0,
+        sourceId = source
+      ) {
+        await db.query(
+          `INSERT INTO fixture.canonical_event VALUES($1,8453,$2,'Transfer',$3,$4,$5,$6)`,
+          [
+            sourceId,
+            owner,
+            JSON.stringify({ tokenId: token, to }),
+            block,
+            tx,
+            log
+          ]
+        );
+      }
+      for (const token of current)
+        await transfer(token, owner.toUpperCase().replace("0X", "0x"), 10);
+      await transfer("1", owner, 10);
+      await transfer("1", otherOwner, 20);
+      await transfer("3", owner, 101); // Not yet confirmed.
+      await transfer("4", otherOwner, 101); // Still belongs to the old owner at the boundary.
+      await transfer("5", owner, 10);
+      await transfer("5", zeroAddress, 20); // Burned.
+      await transfer("6", otherOwner, 20, 1, 0);
+      await transfer("6", otherOwner, 20, 0, 9);
+      await transfer("6", owner, 20, 1, 1); // Last log in the last transaction wins.
+      await transfer("2", otherOwner, 30, 0, 0, "unrelated-source");
+      await transfer("99", owner, 30, 0, 0, "unrelated-source");
+      const runtime = {
+        store: { deployment: "fixture" },
+        reader: {
+          snapshot: async (fn: (db: unknown, ctx: unknown) => unknown) =>
+            fn(db, {
+              deployment: "fixture",
+              schema: '"fixture"',
+              cards: owner,
+              ownershipSourceId: source,
+              release: { id: "fixture" },
+              block: 100n,
+              hash,
+              timestamp: 100
+            })
+        },
+        chain: {
+          card: async (id: bigint) => ({ tokenId: String(id), owner }),
+          client: {
+            getBlock: async () => ({ number: 100n, hash, timestamp: 100n })
+          }
+        }
+      } as unknown as EvolutionRuntime;
+      const app = new Hono();
+      registerEvolutionRoutes(app, {
+        enabled: () => true,
+        runtime: async () => runtime
+      });
+      const firstResponse = await app.request(`/v1/evolution/owners/${owner}`);
+      expect(firstResponse.status).toBe(200);
+      const first = await firstResponse.json();
+      expect(
+        first.cards.map((card: { tokenId: string }) => card.tokenId)
+      ).toEqual(current.slice(0, 12));
+      const secondResponse = await app.request(
+        `/v1/evolution/owners/${owner}?after=${first.nextAfter}`
+      );
+      expect(secondResponse.status).toBe(200);
+      const second = await secondResponse.json();
+      expect(
+        second.cards.map((card: { tokenId: string }) => card.tokenId)
+      ).toEqual(current.slice(12));
+      expect(second.nextAfter).toBeNull();
+    } finally {
+      await db.close();
+    }
+  });
+
   it("skips missing facts and unsupported artwork but never hides RPC failures", async () => {
     const revert = (reason: string) =>
       new ContractFunctionRevertedError({
@@ -62,6 +157,7 @@ describe("evolution owner pagination", () => {
       deployment: "fixture",
       schema: '"fixture"',
       cards: owner,
+      ownershipSourceId: "boosters:boostermonsters",
       release: { id: "fixture" },
       block: 100n,
       hash,
