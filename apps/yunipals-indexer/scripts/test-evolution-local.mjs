@@ -141,14 +141,17 @@ async function ingest(receipt) {
     }
     const args = portalJson(decoded.args ?? {});
     await db.query(
-      `INSERT INTO evolution_local.canonical_event VALUES(8453,$1,$2,$3,$4,$5,$6)`,
+      `INSERT INTO evolution_local.canonical_event VALUES(8453,$1,$2,$3,$4,$5,$6,$7)`,
       [
         log.address.toLowerCase(),
         decoded.eventName,
         JSON.stringify(args),
         receipt.blockNumber.toString(),
         receipt.transactionIndex,
-        log.logIndex
+        log.logIndex,
+        log.address.toLowerCase() === cards.toLowerCase()
+          ? "boosters:boostermonsters"
+          : "evolution:fixture"
       ]
     );
     const store = {
@@ -195,7 +198,7 @@ try {
     }
   }
   await db.exec(`CREATE SCHEMA evolution_local;
-    CREATE TABLE evolution_local.canonical_event(chain_id integer,address text,name text,args text,block_number bigint,transaction_index integer,log_index integer);
+    CREATE TABLE evolution_local.canonical_event(chain_id integer,address text,name text,args text,block_number bigint,transaction_index integer,log_index integer,source_id text);
     CREATE TABLE evolution_local.evolution_projection_version(deployment text,domain text,entity text,value jsonb,block_number bigint,transaction_index integer,log_index integer);${evolutionWorkerSchema}`);
   const { multicall3Bytecode } = await import(
     new URL("../node_modules/viem/_esm/constants/contracts.js", import.meta.url)
@@ -416,6 +419,7 @@ try {
       hash: block.hash,
       timestamp: Number(block.timestamp),
       cards: cards.toLowerCase(),
+      ownershipSourceId: "boosters:boostermonsters",
       evolution: evolution.toLowerCase(),
       adventures: adventures.toLowerCase()
     });
