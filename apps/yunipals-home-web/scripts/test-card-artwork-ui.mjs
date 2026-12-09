@@ -37,7 +37,7 @@ const q=new QueryClient({defaultOptions:{queries:{retryDelay:10}}});
 window.refresh=()=>q.invalidateQueries();
 function HistoryActions(){
  const artwork=useBoosterArtwork(location.origin+'/original.json',{collection:'0x2222222222222222222222222222222222222222',tokenId:'1'});
- return <MonsterActionCards tokenId="1" canAdventure={false} canGrade={false} hasHistory={artwork.hasHistory} loading={artwork.isActionsPending}/>;
+ return <MonsterActionCards tokenId="1" canAdventure={location.search==="?availability"} canGrade={location.search==="?availability" && artwork.canGrade} hasHistory={artwork.hasHistory} loading={artwork.isActionsPending} error={location.search==="?availability" && Boolean(artwork.actionsError)} onRetry={()=>void artwork.refetch()}/>;
 }
 function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
 function ArtworkExamples(){const[image,setImage]=React.useState('/loading-card.svg');window.__image=setImage;return <main className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6"><article id="full-card"><BoosterCardViewer artwork={{image,name:'Full card'}}/></article><article id="static-card"><ExpandableCardArtwork image={image} label="Static card"/></article></main>;}
@@ -188,7 +188,7 @@ try {
   });
   await page
     .getByRole("status")
-    .filter({ hasText: "Loading options for this Yunipal" })
+    .filter({ hasText: "Checking grading options" })
     .waitFor();
   assert.equal(await actionSection.getByRole("link").count(), 0);
   releaseStatus();
@@ -303,6 +303,81 @@ try {
   console.log(
     "PASS history cards require grading history or changed artwork; empty sections stay hidden"
   );
+  const availability = await browser.newPage();
+  let originalRequests = 0;
+  let allowGrade = false;
+  let releaseAvailability;
+  const availabilityGate = new Promise((resolve) => {
+    releaseAvailability = resolve;
+  });
+  await availability.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(origin).origin) return route.abort();
+    if (url.pathname === "/original.json") {
+      originalRequests++;
+      await availabilityGate;
+      return route.fulfill({
+        json: metadata("Original", origin + "original.svg")
+      });
+    }
+    if (url.pathname === "/status")
+      return route.fulfill({
+        json: {
+          enabled: true,
+          deployment: {
+            chainId: 8453,
+            grading: "0x1111111111111111111111111111111111111111",
+            cards: "0x2222222222222222222222222222222222222222"
+          }
+        }
+      });
+    if (url.pathname.startsWith("/v1/portals/cards/")) {
+      if (!allowGrade) await availabilityGate;
+      return route.fulfill({
+        json: metadata("Ungraded", origin + "original.svg", "0")
+      });
+    }
+    return route.continue();
+  });
+  await availability.goto(origin + "?availability");
+  const availableSection = availability.getByRole("region", {
+    name: "Explore this Yunipal"
+  });
+  await availableSection
+    .getByRole("link", { name: /Explore adventures/ })
+    .waitFor();
+  await availableSection.getByText("Checking grading options…").waitFor();
+  assert.equal(
+    await availableSection
+      .getByRole("link", { name: /Explore grading/ })
+      .count(),
+    0
+  );
+  await availableSection.getByRole("alert").waitFor({ timeout: 25000 });
+  assert.equal(
+    await availableSection
+      .getByRole("link", { name: /Explore adventures/ })
+      .count(),
+    1
+  );
+  allowGrade = true;
+  await availableSection.getByRole("button", { name: "Try again" }).click();
+  await availableSection
+    .getByRole("link", { name: /Explore grading/ })
+    .waitFor();
+  assert.equal(
+    originalRequests,
+    1,
+    "Grading must not re-fetch or await original metadata"
+  );
+  await availableSection
+    .getByText("Checking grading options…")
+    .waitFor({ state: "detached" });
+  releaseAvailability();
+  await availability.close();
+  console.log(
+    "PASS immediate adventures, bounded grading timeout, retry recovery and independent original metadata"
+  );
   let releaseActions;
   const actionGate = new Promise((resolve) => {
     releaseActions = resolve;
@@ -377,7 +452,7 @@ try {
     );
   });
   console.log(
-    "PASS action availability skeleton, delayed illustrations, stable layout, usable links, failed image fallback and reduced motion on desktop/mobile"
+    "PASS progressive action availability, delayed illustrations, stable layout, usable links, failed image fallback and reduced motion on desktop/mobile"
   );
   // Metadata is already available here; hold the image response itself.
   let releaseArtwork;
