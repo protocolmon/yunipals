@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { formatGwei } from "viem";
 import { createPortal } from "react-dom";
 import {
   DialogSurface,
@@ -125,8 +126,12 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
           </dl>
           {review.atomic && (
             <p className="mb-2 text-xs text-muted">
-              This estimate covers the individual openings. Your wallet sets the
-              bundle’s gas and final fee, including any account setup.
+              The randomness maximum includes a reserve for higher wallet fees,
+              covering gas prices up to {formatGwei(review.randomnessGasPrice)}{" "}
+              gwei. Raising your wallet’s gas price above this can make the
+              bundle fail. This network estimate covers the individual openings;
+              your wallet sets the bundle’s final fee, including any account
+              setup.
             </p>
           )}
           <p className="text-xs text-muted">
@@ -202,13 +207,27 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
         </>
       )}
       {!progress.pending && !phase && error && (
-        <button
-          type="button"
-          className={cn(boosterButtonClass, "mt-4 w-full")}
-          onClick={() => void actions.prepare()}
-        >
-          Refresh remaining cards
-        </button>
+        <>
+          <button
+            type="button"
+            className={cn(boosterButtonClass, "mt-4 w-full")}
+            onClick={() => void actions.prepare()}
+          >
+            Refresh remaining cards
+          </button>
+          {!review?.atomic && (
+            <button
+              type="button"
+              className={cn(
+                dialogButtonVariants({ variant: "secondary" }),
+                "mt-2 w-full"
+              )}
+              onClick={() => void actions.prepare("sequential")}
+            >
+              Review one at a time
+            </button>
+          )}
+        </>
       )}
       {progress.hashes.length > 0 && (
         <ul className="mt-5 space-y-2 border-t border-line pt-4">

@@ -6,7 +6,8 @@ import {
   allDailyOriginals,
   dailyClaimErrorMessage,
   dailyClaimPlan,
-  dailyWalletBatches
+  dailyWalletBatches,
+  dailyWalletGasPrice
 } from "./boosterDailyClaims";
 
 test("wallet bundles preserve every call once, in order, within the ten-call limit", () => {
@@ -37,6 +38,47 @@ test("nested wallet size errors explain explicit recovery without hiding cancell
   const cyclic = new Error("Unrecognized wallet error");
   cyclic.cause = cyclic;
   assert.equal(dailyClaimErrorMessage(cyclic), cyclic.message);
+  assert.match(
+    dailyClaimErrorMessage(
+      new BaseError("Execution reverted", {
+        cause: new Error("VRF price exceeds budget")
+      })
+    ),
+    /randomness fee increased beyond your reviewed maximum/
+  );
+});
+
+test("wallet randomness reserve covers observed wallet pricing without following an outlier", async () => {
+  const client = {
+    async getFeeHistory() {
+      return {
+        oldestBlock: 1n,
+        gasUsedRatio: [0.5, 0.5, 0.5, 0.5, 0.5],
+        baseFeePerGas: [2n, 2n, 2n, 2n, 2n, 2n],
+        reward: [[7n], [8n], [9n], [10n], [10000n]]
+      };
+    }
+  };
+  assert.equal(await dailyWalletGasPrice(client, 3n), 22n);
+  assert.equal(await dailyWalletGasPrice(client, 40n), 80n);
+});
+
+test("unavailable wallet fee history requires a new review instead of a low fallback", async () => {
+  const unavailable = {
+    async getFeeHistory(): Promise<never> {
+      throw new Error("RPC unavailable");
+    }
+  };
+  await assert.rejects(
+    dailyWalletGasPrice(unavailable, 1n),
+    /Could not check wallet bundle fees.*Review one at a time/
+  );
+  const empty = {
+    async getFeeHistory() {
+      return { oldestBlock: 1n, gasUsedRatio: [], baseFeePerGas: [] };
+    }
+  };
+  await assert.rejects(dailyWalletGasPrice(empty, 1n), /bundle fees/);
 });
 
 const account = "0x1111111111111111111111111111111111111111";
