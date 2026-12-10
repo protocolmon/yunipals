@@ -42,6 +42,18 @@ const batch = z
     ready: z.boolean(),
     pool: uint,
     theme,
+    entries: z
+      .array(
+        z.object({
+          entryId: uint,
+          requestId: uint,
+          submitter: z.string(),
+          score: z.number().nullable(),
+          rank: z.number().nullable(),
+          artwork: z.unknown().optional()
+        })
+      )
+      .optional(),
     leaders: z.array(
       z
         .object({
@@ -170,6 +182,7 @@ export async function indexCompetitions(
       !refreshMetadata &&
       previous?.source_key === source &&
       previous.publication_key === publicationKey &&
+      previous.snapshot.batches.every((batch) => batch.entries !== undefined) &&
       (await runtime.ledger.canonicalBoundary(previous.snapshot.cursor))
     ) {
       await runtime.store.db.query(
@@ -278,13 +291,37 @@ export async function indexCompetitions(
         throw new Error(
           "Competition theme does not match indexed publication."
         );
-      const ranked = row.entries
+      if (
+        row.entries.length !== row.funded ||
+        row.entries.filter((entry) => entry.score !== null).length !==
+          row.completed
+      )
+        throw new Error("Competition entry counts do not reconcile.");
+      const graded = row.entries
         .filter((e) => e.score !== null)
         .sort(
           (a, b) =>
             b.score! - a.score! || (BigInt(a.entry) < BigInt(b.entry) ? -1 : 1)
-        )
-        .slice(0, 3);
+        );
+      const ranked = graded.slice(0, 3);
+      const entries = [
+        ...graded.map((entry, index) => ({
+          entryId: entry.entry,
+          requestId: entry.request,
+          submitter: entry.submitter,
+          score: entry.score,
+          rank: index + 1
+        })),
+        ...row.entries
+          .filter((entry) => entry.score === null)
+          .map((entry) => ({
+            entryId: entry.entry,
+            requestId: entry.request,
+            submitter: entry.submitter,
+            score: null,
+            rank: null
+          }))
+      ];
       if (
         row.winners &&
         JSON.stringify(row.winners) !==
@@ -323,16 +360,22 @@ export async function indexCompetitions(
         ready: row.ready,
         settled: row.winners !== null,
         theme: batchTheme,
+        entries,
         leaders
       });
     }
     const requests = batches.flatMap((b) =>
-      b.leaders.flatMap((l) => (l ? [l.requestId] : []))
+      b
+        .entries!.filter((entry) => entry.score !== null)
+        .map((entry) => entry.requestId)
     );
     const artwork = await competitionArtwork(runtime, requests, cursor);
-    for (const value of batches)
+    for (const value of batches) {
+      for (const entry of value.entries!)
+        entry.artwork = artwork.get(entry.requestId) ?? null;
       for (const leader of value.leaders)
         if (leader) leader.artwork = artwork.get(leader.requestId) ?? null;
+    }
     const current = await cursorFor(runtime);
     if (
       current.generation !== cursor.generation ||

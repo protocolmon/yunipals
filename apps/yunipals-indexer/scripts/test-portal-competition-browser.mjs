@@ -158,6 +158,24 @@ export async function verifyCompetitionBrowser({
       exact: true
     })
     .waitFor();
+  await page
+    .getByRole("link", {
+      name: "View all 111 entries in competition 1",
+      exact: true
+    })
+    .click();
+  const pendingEntries = page.getByRole("list", {
+    name: "All entries in competition 1",
+    exact: true
+  });
+  await pendingEntries.waitFor();
+  const pendingEntry = pendingEntries.locator(":scope > li").last();
+  assert.match(await pendingEntry.innerText(), /Entry #111/);
+  assert.match(await pendingEntry.innerText(), /Awaiting grade/);
+  assert.doesNotMatch(await pendingEntry.innerText(), /\/ 100/);
+  await page
+    .getByRole("link", { name: "Back to standings", exact: true })
+    .click();
   await complete(111n, 100);
   await ledger.tick();
   await indexCompetitions({
@@ -296,6 +314,59 @@ export async function verifyCompetitionBrowser({
   );
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(`${origin}/grading`);
+  await page
+    .getByRole("button", { name: "Settle competition", exact: true })
+    .waitFor();
+  const entriesLink = page.getByRole("link", {
+    name: "View all 111 entries in competition 1",
+    exact: true
+  });
+  assert.equal(await entriesLink.locator("svg").count(), 1);
+  await entriesLink.click();
+  await page
+    .getByRole("heading", { name: "All entries", exact: true })
+    .waitFor();
+  const entriesList = page.getByRole("list", {
+    name: "All entries in competition 1",
+    exact: true
+  });
+  await entriesList.waitFor();
+  assert.equal(await entriesList.locator(":scope > li").count(), 111);
+  assert.match(
+    await entriesList.locator(":scope > li").first().innerText(),
+    /Entry #111/
+  );
+  const enlarge = entriesList
+    .getByRole("button", { name: /View .+ larger/ })
+    .first();
+  await enlarge.click();
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: "/tmp/yunipals-competition-entries-desktop.png"
+  });
+  await entriesList.getByText("#111", { exact: true }).scrollIntoViewIfNeeded();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    ),
+    true,
+    "Entries must fit mobile screens"
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: "/tmp/yunipals-competition-entries-mobile.png"
+  });
+  await page.reload();
+  await entriesList.waitFor();
+  assert.equal(await entriesList.locator(":scope > li").count(), 111);
+  await page
+    .getByRole("link", { name: "Back to standings", exact: true })
+    .click();
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await page
     .getByRole("button", { name: "Settle competition", exact: true })
     .waitFor();

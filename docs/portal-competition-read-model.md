@@ -13,6 +13,16 @@ theme text that the events do not contain are hydrated at the same indexed block
 in the background. Published slab references retain the existing provenance
 checks before being included in the persisted result.
 
+The entries endpoint, `GET /v1/portals/competitions/:id/entries`, returns the
+same coherent snapshot for one competition, including every submitted entry.
+Graded entries are ranked by score and submission order; pending entries follow
+with null scores and ranks. Published artwork is included for entries beyond the
+podium. List and summary endpoints omit this array to keep their responses small.
+The consumer automatically refreshes older snapshots that lack the entries array,
+without a schema migration or replay. Until that refresh completes, the entries
+endpoint returns 503 while the existing standings remain available. Deploy the
+updated consumer and API before the frontend entries link.
+
 The consumer checks for indexed event/publication changes every five seconds.
 Unchanged passes do not use RPC. It also refreshes contract metadata once a minute
 and on startup. RPC uses the usual free-first budget gateway, with the background
