@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Hono } from "hono";
+import { registerPortalRoutes } from "../lib/portals/routes.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -520,11 +522,34 @@ export async function verifyPortalBrowser(context) {
   assert.equal((await chain.request(1n)).completed, true);
   assert.equal((await chain.owner(1n)).toLowerCase(), bob.toLowerCase());
   assert.equal((await app.request("/v1/portals/cards/1.json")).status, 503);
-  const pendingHistory = await (
-    await app.request("/v1/portals/cards/1")
-  ).json();
-  assert.equal(pendingHistory.history.length, 0);
-  assert.equal(pendingHistory.publicationPending, true);
+  // Publication already committed after its assets were written. History is
+  // readable before the separate indexer catches up, even with RPC unavailable.
+  const archive = new Hono();
+  registerPortalRoutes(archive, {
+    enabled: () => false,
+    artifacts: async () => ({ store, assets }),
+    runtime: async () => {
+      throw new Error("Archive must not initialize RPC");
+    }
+  });
+  const publishedHistoryResponse = await archive.request("/v1/portals/cards/1");
+  assert.equal(publishedHistoryResponse.status, 200);
+  const publishedHistory = await publishedHistoryResponse.json();
+  assert.equal(publishedHistory.history.length, 1);
+  assert.equal(publishedHistory.publicationPending, false);
+  assert.equal(
+    publishedHistory.originalArtwork.uri,
+    (await chain.request(1n)).input.uri
+  );
+  assert.equal(
+    (await archive.request(publishedHistory.history[0].result.reportURI))
+      .status,
+    200
+  );
+  assert.equal(
+    (await (await app.request("/v1/portals/cards/1")).json()).history.length,
+    1
+  );
   await ledger.tick();
   const metadata = await (await app.request("/v1/portals/cards/1.json")).json();
   assert.notEqual(metadata.image, metadata.yunipals.rawArtworkURI);
