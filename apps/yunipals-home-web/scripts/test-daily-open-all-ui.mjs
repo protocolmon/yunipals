@@ -46,6 +46,7 @@ const receipt=(txHash, ids)=>({status:'success',transactionHash:txHash,blockHash
  topics:encodeEventTopics({abi:boosterPacksAbi,eventName:'RequestCreated',args:{requestId:BigInt(id)+2n,originalId:BigInt(id),packTypeId:2n}}),
  data:encodeAbiParameters(parseAbiParameters('address,uint32,bool,uint256,bytes32,uint32'),[owner,2,false,0n,zero,900000])
 }))});
+const vrfPrice=gasPrice=>100n*gasPrice;
 const idFrom=data=>decodeFunctionData({abi:boosterPacksAbi,data}).args[0].toString();
 export const wallet={
  async getChainId(){return 8453;},async getAddresses(){return [owner];},
@@ -58,7 +59,7 @@ export const wallet={
   if(window.__rejectBatch||attempt===window.__rejectBatchAt)throw Error('User rejected');
   const id=attempt===1?'daily-batch':'daily-batch-'+attempt,txHash='0x'+(BigInt(hash)+BigInt(attempt-1)).toString(16);
   const ids=calls.map(call=>idFrom(call.data));
-  localStorage.setItem('fixture:batch:'+id,JSON.stringify({hash:txHash,ids}));
+  localStorage.setItem('fixture:batch:'+id,JSON.stringify({hash:txHash,ids,failed:calls.some(call=>BigInt(call.value)<vrfPrice(BigInt(window.__walletGasPrice||9)))}));
   localStorage.setItem('fixture:receipt:'+txHash,JSON.stringify(ids));
   return {id};
  },
@@ -66,6 +67,7 @@ export const wallet={
   if(window.__timeout||id==='daily-batch-'+window.__timeoutBatchAt)throw Error('Timed out');
   if(window.__holdBundle)await new Promise(resolve=>{window.__releaseBundle=()=>{window.__holdBundle=false;resolve();};});
   const saved=JSON.parse(localStorage.getItem('fixture:batch:'+id));
+  if(saved?.failed)return {status:'failure',receipts:[{transactionHash:saved.hash}]};
   window.__claimed=[...(window.__claimed||[]),...(saved?.ids||[])];
   return {status:'success',receipts:[{transactionHash:saved?.hash||hash}]};
  },
@@ -85,14 +87,26 @@ export const fetchIndexedBoosterRequest=async(_engine,id)=>({chainId:8453,engine
 }});
 export const client={
  async estimateFeesPerGas(){return {maxFeePerGas:1n,maxPriorityFeePerGas:1n};},
- async estimateGas(){return 21000n;},async getBalance(){return 10n**18n;},async call(){return {};},
+ async getFeeHistory(){
+  if(window.__historyUnavailable)throw Error('Fee history unavailable');
+  return {baseFeePerGas:[1n,1n,1n,1n],reward:[[7n],[8n],[10000n]]};
+ },
+ async estimateGas(){return 21000n;},async getBalance(){return BigInt(window.__balance||10n**18n);},
+ async call({data,value,maxFeePerGas,maxPriorityFeePerGas}){
+  const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});
+  if(decoded.functionName==='claim'){
+   if(value!==decoded.args[2])throw Error('Reviewed budget differs from sent ETH');
+   if(value<vrfPrice(maxPriorityFeePerGas))throw Error('VRF price exceeds budget');
+  }
+  window.__simulatedGasPrice=String(maxPriorityFeePerGas);return {};
+ },
  async waitForTransactionReceipt(){return receipt(hash,window.__receiptIds||['7']);},
  async getBlock(){return {timestamp:1792740601n};},
  async readContract({functionName,args}){
   if(functionName==='MAX_CLAIM_ORIGINALS'){if(window.__native)return 20;throw Error('Unsupported');}
   if(functionName==='getPack')return {active:true,rules:{engine,maxBatch:7}};
   if(functionName==='claimable')return window.__claimed?.includes(String(args[0]))?0:2;
-  if(functionName==='quote')return [100n];
+  if(functionName==='quote')return [vrfPrice(args[2])];
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:window.__native?engine:owner,input:window.__lastData||encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
@@ -298,6 +312,13 @@ try {
   await page.getByRole("button", { name: "View daily opening 1" }).waitFor();
   assert.equal(await page.evaluate(() => window.__batchCalls.length), 2);
   assert.equal(await page.evaluate(() => window.__atomic), true);
+  assert.equal(await page.evaluate(() => window.__simulatedGasPrice), "18");
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.__batchCalls.map((call) => String(call.value))
+    ),
+    ["1981", "1981"]
+  );
   assert.equal(await page.evaluate(() => window.__sends || 0), 0);
   await page.getByRole("button", { name: "View daily opening 1" }).click();
   await page.getByRole("dialog", { name: "Your pack", exact: true }).waitFor();
@@ -309,7 +330,11 @@ try {
   await page.getByText(/may first ask you to enable/).waitFor();
   console.log("PASS: account setup is explained before submission");
 
-  await visit({ __capability: "unsupported", __rejectAt: 2 });
+  await visit({
+    __capability: "unsupported",
+    __historyUnavailable: true,
+    __rejectAt: 2
+  });
   await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
   await page
@@ -373,7 +398,7 @@ try {
     "PASS: switching wallets dismisses the old review without submission"
   );
 
-  await visit({ __native: true, __capability: "unsupported" });
+  await visit({ __native: true, __historyUnavailable: true });
   await page.getByText(/No smart-account setup needed/).waitFor();
   await page
     .getByRole("button", { name: "Open 4 cards in one bundle" })
@@ -431,7 +456,7 @@ try {
   await page.getByText("10 wallet confirmations", { exact: true }).waitFor();
   await page.getByText(/up to 10 Yunipals per bundle/).waitFor();
   await page
-    .getByText(/This estimate covers the individual openings/)
+    .getByText(/This network estimate covers the individual openings/)
     .waitFor();
   await page
     .getByRole("button", { name: "Open 198 cards", exact: true })
@@ -538,6 +563,51 @@ try {
   console.log(
     "PASS: wallets that advertise atomic support can still choose individual confirmations before sending"
   );
+  await visit({ __historyUnavailable: true });
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /Could not check wallet bundle fees/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  await page.getByRole("button", { name: "Review one at a time" }).click();
+  await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sends), 2);
+  console.log(
+    "PASS: unavailable fee history blocks an unpriced bundle and permits a separately reviewed individual flow"
+  );
+
+  await visit({ __walletGasPrice: 100 });
+  await page
+    .getByRole("button", { name: "Open 4 cards in one bundle" })
+    .click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /wallet bundle failed/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sends || 0), 0);
+  assert.equal(await page.evaluate(() => window.__claimed?.length || 0), 0);
+  await page.getByRole("button", { name: "Review one at a time" }).click();
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 1);
+  assert.equal(await page.evaluate(() => window.__sends), 2);
+  console.log(
+    "PASS: wallet fees above the reserve fail visibly with no automatic resubmission; explicit individual recovery succeeds"
+  );
+
+  await visit({ __balance: "100000" });
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /more ETH for randomness and network fees/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  console.log("PASS: balance checks include the reviewed wallet fee reserve");
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
 } catch (error) {

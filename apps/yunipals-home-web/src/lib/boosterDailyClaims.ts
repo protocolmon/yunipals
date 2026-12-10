@@ -30,6 +30,12 @@ export function dailyClaimErrorMessage(cause: unknown): string {
   const seen = new Set<object>();
   while (current && typeof current === "object" && !seen.has(current)) {
     seen.add(current);
+    if (
+      "message" in current &&
+      typeof current.message === "string" &&
+      /VRF price exceeds budget/i.test(current.message)
+    )
+      return "The randomness fee increased beyond your reviewed maximum. Refresh remaining cards for a new fee review, or choose Review one at a time.";
     if ("code" in current && current.code === 5740)
       return "Your wallet rejected this bundle as too large (5740). Refresh remaining cards and choose Review one at a time. Submitted openings remain saved.";
     if ("code" in current && current.code === 4001)
@@ -45,6 +51,40 @@ export function dailyClaimErrorMessage(cause: unknown): string {
   return /user rejected|user denied/i.test(message)
     ? "Cancelled in your wallet. Cards already submitted remain saved."
     : message.slice(0, 400);
+}
+
+// wallet_sendCalls does not accept our EIP-1559 fee caps. Wallets may use a
+// higher priority fee than the RPC estimate, and VRF is priced at tx.gasprice.
+// Use twice the larger of that estimate and the median recent 95th-percentile
+// gas price. The median avoids reserving excessive ETH for one outlier block.
+// This is a finite, reviewed reserve, not a guarantee for arbitrary wallet fees.
+export async function dailyWalletGasPrice(
+  client: Pick<PublicClient, "getFeeHistory">,
+  estimatedMaxFeePerGas: bigint
+) {
+  try {
+    const history = await client.getFeeHistory({
+      blockCount: 20,
+      blockTag: "latest",
+      rewardPercentiles: [95]
+    });
+    const prices = (history.reward ?? []).flatMap((reward, index) => {
+      const base = history.baseFeePerGas[index];
+      return base !== undefined && reward[0] !== undefined
+        ? [base + reward[0]]
+        : [];
+    });
+    if (!prices.length) throw new Error("Missing recent fees");
+    prices.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const recent = prices[Math.floor(prices.length / 2)];
+    return (
+      2n * (recent > estimatedMaxFeePerGas ? recent : estimatedMaxFeePerGas)
+    );
+  } catch {
+    throw new Error(
+      "Could not check wallet bundle fees. Refresh remaining cards or choose Review one at a time."
+    );
+  }
 }
 
 export const dailyClaimManyAbi = parseAbi([
@@ -105,7 +145,8 @@ export async function quoteDailyClaims(
   client: PublicClient,
   account: Address,
   deployment: DailyDeployment,
-  claims: DailyClaim[]
+  claims: DailyClaim[],
+  walletBatch = false
 ) {
   const expiresAt = Date.now() + 600_000;
   const [fees, block, nativeLimit] = await Promise.all([
@@ -119,6 +160,18 @@ export async function quoteDailyClaims(
       })
       .catch(() => 0)
   ]);
+  const native = nativeLimit > 0 && nativeLimit <= 20;
+  const atomic = walletBatch && !native && claims.length > 1;
+  const randomnessGasPrice = atomic
+    ? await dailyWalletGasPrice(client, fees.maxFeePerGas)
+    : fees.maxFeePerGas;
+  // Simulate at the reserve's full gas price, not the lower RPC suggestion.
+  const simulationFees = atomic
+    ? {
+        maxFeePerGas: randomnessGasPrice,
+        maxPriorityFeePerGas: randomnessGasPrice
+      }
+    : fees;
   const deadline = block.timestamp + 600n;
   const calls = [];
   // Bound RPC concurrency for large collections; simulate each claim as its
@@ -156,7 +209,7 @@ export async function quoteDailyClaims(
       address: deployment.engine,
       abi: boosterPacksAbi,
       functionName: "quote",
-      args: [packTypeId, quantity, fees.maxFeePerGas]
+      args: [packTypeId, quantity, randomnessGasPrice]
     });
     const value = vrfPrice + vrfPrice / 10n + 1n;
     const data = encodeFunctionData({
@@ -169,12 +222,12 @@ export async function quoteDailyClaims(
       to: deployment.engine,
       data,
       value,
-      ...fees
+      ...simulationFees
     };
     await client.call(transaction);
     const gas = ((await client.estimateGas(transaction)) * 120n) / 100n;
     const networkFee =
-      gas * fees.maxFeePerGas +
+      gas * randomnessGasPrice +
       (await estimateL1Fee(client, {
         ...transaction,
         gas,
@@ -198,7 +251,7 @@ export async function quoteDailyClaims(
   const value = calls.reduce((total, call) => total + call.value, 0n);
   let networkFee = calls.reduce((total, call) => total + call.networkFee, 0n);
   const nativeTransactions = [];
-  if (nativeLimit > 0 && nativeLimit <= 20) {
+  if (native) {
     for (let offset = 0; offset < calls.length; offset += nativeLimit) {
       const group = calls.slice(offset, offset + nativeLimit);
       const value = group.reduce((total, call) => total + call.value, 0n);
@@ -248,6 +301,9 @@ export async function quoteDailyClaims(
     value,
     networkFee,
     fees,
+    simulationFees,
+    randomnessGasPrice,
+    atomic,
     expiresAt,
     nativeTransactions,
     nativeLimit

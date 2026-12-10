@@ -24,7 +24,6 @@ type Pending =
   | { kind: "transaction"; hash: Hex };
 type Progress = { pending: Pending | null; hashes: Hex[] };
 type Review = Awaited<ReturnType<typeof quoteDailyClaims>> & {
-  atomic: boolean;
   upgrade: boolean;
 };
 const emptyProgress = (): Progress => ({ pending: null, hashes: [] });
@@ -149,7 +148,7 @@ export function useDailyClaimAll() {
           });
         save({ ...next, pending: null });
         throw new Error(
-          "The wallet batch failed. Refresh your daily cards before trying again."
+          "The wallet bundle failed. Refresh remaining cards for a new fee review, or choose Review one at a time. Submitted openings remain saved."
         );
       }
       hashes = [
@@ -243,22 +242,18 @@ export function useDailyClaimAll() {
         active.deployment,
         block.timestamp
       );
+      const status = capabilities?.atomic?.status;
       const quote = await quoteDailyClaims(
         active.client,
         active.account,
         active.deployment,
-        claims
+        claims,
+        mode !== "sequential" && (status === "supported" || status === "ready")
       );
       await checked();
       if (current !== generation.current) return;
-      const status = capabilities?.atomic?.status;
       setReview({
         ...quote,
-        atomic:
-          mode !== "sequential" &&
-          quote.nativeTransactions.length === 0 &&
-          quote.calls.length > 1 &&
-          (status === "supported" || status === "ready"),
         upgrade: status === "ready"
       });
     });
@@ -296,7 +291,7 @@ export function useDailyClaimAll() {
             to: call.to,
             data: call.data,
             value: call.value,
-            ...review.fees
+            ...review.simulationFees
           });
         await checked();
         assertFresh();
