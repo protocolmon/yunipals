@@ -141,6 +141,71 @@ describe("indexed competition HTTP reads", () => {
     expect(getBlock).not.toHaveBeenCalled();
     readContract.mockReset();
   });
+  it("lists every entry, including zero scores and pending grades, without request-time RPC", async () => {
+    header.entries = 6n;
+    await db.exec(
+      "UPDATE portal_v3_competition_batch SET funded=6,completed=5,pool=3000000"
+    );
+    for (const [id, score] of [
+      [4, 100],
+      [5, null],
+      [6, 0]
+    ])
+      await db.query(
+        "INSERT INTO portal_v3_competition_entry(deployment,entry_id,batch_id,request_id,submitter,amount,score) VALUES('test',$1,1,$1,$2,500000,$3)",
+        [id, addr("4"), score]
+      );
+    await indexCompetitions(runtime);
+    vi.clearAllMocks();
+    const response = await app().request("/v1/portals/competitions/1/entries");
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(
+      data.batch.entries.map(
+        (entry: {
+          entryId: string;
+          rank: number | null;
+          score: number | null;
+        }) => [entry.entryId, entry.rank, entry.score]
+      )
+    ).toEqual([
+      ["3", 1, 380],
+      ["1", 2, 360],
+      ["2", 3, 360],
+      ["4", 4, 100],
+      ["6", 5, 0],
+      ["5", null, null]
+    ]);
+    expect(
+      data.batch.entries.every(
+        (entry: { artwork: unknown }) => entry.artwork === null
+      )
+    ).toBe(true);
+    const list = await (await app().request("/v1/portals/competitions")).json();
+    expect(list.batches[0]).not.toHaveProperty("entries");
+    expect(
+      (await app().request("/v1/portals/competitions/9/entries")).status
+    ).toBe(404);
+    expect(
+      (await app().request("/v1/portals/competitions/invalid/entries")).status
+    ).toBe(400);
+    expect(readContract).not.toHaveBeenCalled();
+    expect(getBlock).not.toHaveBeenCalled();
+  });
+  it("refreshes older snapshots to include entries even without new events", async () => {
+    await indexCompetitions(runtime);
+    await db.exec(
+      "UPDATE portal_v7_competition_read SET snapshot = snapshot #- '{batches,0,entries}'"
+    );
+    expect(
+      (await app().request("/v1/portals/competitions/1/entries")).status
+    ).toBe(503);
+    expect((await app().request("/v1/portals/competitions")).status).toBe(200);
+    expect((await indexCompetitions(runtime)).changed).toBe(true);
+    const response = await app().request("/v1/portals/competitions/1/entries");
+    expect(response.status).toBe(200);
+    expect((await response.json()).batch.entries).toHaveLength(3);
+  });
   it("fails closed before initial indexing without falling back to RPC", async () => {
     expect((await app().request("/v1/portals/competitions")).status).toBe(503);
     expect(readContract).not.toHaveBeenCalled();
@@ -235,6 +300,11 @@ describe("indexed competition HTTP reads", () => {
     expect((await indexCompetitions(runtime)).changed).toBe(true);
     const model = await indexedCompetitions(runtime);
     expect(model.batches[0].leaders[1]?.artwork).toMatchObject({
+      name: "Glass Dreamweaver",
+      image: asset.uri,
+      tokenId: "509"
+    });
+    expect(model.batches[0].entries?.[1]?.artwork).toMatchObject({
       name: "Glass Dreamweaver",
       image: asset.uri,
       tokenId: "509"

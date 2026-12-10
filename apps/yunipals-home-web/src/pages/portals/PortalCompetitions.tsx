@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
 import {
@@ -383,15 +383,26 @@ export function PortalCompetitions() {
                       {batch.theme.title}
                     </h2>
                   </div>
-                  <p className="rounded-full bg-lavender/20 px-4 py-2 text-sm">
-                    <strong>
-                      {batch.funded} / {batchSize ?? "—"}
-                    </strong>{" "}
-                    entries{" "}
-                    <span className="ml-2 text-muted">
-                      · {portalPrice(batch.pool)} USDC funded
+                  <Link
+                    to={`/grading/competitions/${batch.id}`}
+                    aria-label={`View all ${batch.funded} entries in competition ${batch.id}`}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full bg-lavender/20 px-4 py-2 text-sm transition-colors hover:bg-lavender/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"
+                  >
+                    <span>
+                      <strong>
+                        {batch.funded} / {batchSize ?? "—"}
+                      </strong>{" "}
+                      entries{" "}
+                      <span className="ml-2 text-muted">
+                        · {portalPrice(batch.pool)} USDC funded
+                      </span>
                     </span>
-                  </p>
+                    <ArrowRight
+                      size={16}
+                      className="shrink-0 text-grape"
+                      aria-hidden="true"
+                    />
+                  </Link>
                 </div>
                 <div className="mt-4 flex items-center gap-4">
                   <progress

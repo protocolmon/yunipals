@@ -311,7 +311,7 @@ export function registerPortalRoutes(
     const batches = eligible.slice(0, 6);
     return json({
       ...snapshot,
-      batches,
+      batches: batches.map(({ entries, ...batch }) => batch),
       nextBefore: eligible.length > batches.length ? batches.at(-1)!.id : null
     });
   });
@@ -320,6 +320,19 @@ export function registerPortalRoutes(
     const { batches, ...snapshot } = await indexedCompetitions(await get());
     const batch = batches.find((batch) => batch.id === id);
     if (!batch) throw new PortalUserError("Competition not found.", 404);
+    const { entries, ...summary } = batch;
+    return json({ ...snapshot, batch: summary });
+  });
+  router.get("/v1/portals/competitions/:id/entries", async (c) => {
+    const id = uint.parse(c.req.param("id"));
+    const { batches, ...snapshot } = await indexedCompetitions(await get());
+    const batch = batches.find((batch) => batch.id === id);
+    if (!batch) throw new PortalUserError("Competition not found.", 404);
+    if (!batch.entries)
+      throw new PortalUserError(
+        "Competition entries are being indexed. Please try again shortly.",
+        503
+      );
     return json({ ...snapshot, batch });
   });
   router.get("/v1/portals", async (c) => {

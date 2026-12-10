@@ -46,6 +46,11 @@ const GradingGiftPage = lazy(() =>
     default: module.GradingGiftPage
   }))
 );
+const PortalCompetitionEntriesPage = lazy(() =>
+  import("@/pages/portals/PortalCompetitionEntriesPage").then((module) => ({
+    default: module.PortalCompetitionEntriesPage
+  }))
+);
 const PortalPage = lazy(() =>
   import("@/pages/portals/PortalPage").then((module) => ({
     default: module.PortalPage
@@ -340,6 +345,10 @@ function AppContent() {
           <Route path="/grading/gifts" element={<GradingGiftPage />} />
           <Route path="/grading/gifts/:giftId" element={<GradingGiftPage />} />
           <Route path="/grading" element={<PortalPage />} />
+          <Route
+            path="/grading/competitions/:id"
+            element={<PortalCompetitionEntriesPage />}
+          />
           <Route path="/grading/mine" element={<PortalOwnerPage />} />
           <Route
             path="/grading/tokens/:portalId"
