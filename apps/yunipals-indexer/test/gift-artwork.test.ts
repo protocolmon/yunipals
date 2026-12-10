@@ -34,6 +34,11 @@ function fixture({ promo = true, graded = false } = {}) {
     );
     return image.asPng();
   });
+  // These cases exercise ungraded/pending fallback after the archive lookup
+  // finds no published card. Completed archive reads are covered separately.
+  const query = vi.fn(async () => ({
+    rows: [{ total: "0", first: null, page: [] }]
+  }));
   const runtime = {
     chain: {
       deployment: { cards: address(1), usdc: address(2), grading: address(3) },
@@ -50,7 +55,8 @@ function fixture({ promo = true, graded = false } = {}) {
       snapshot: (next: () => Promise<void>) => next(),
       cursor: async () => null
     },
-    assets: { input: source }
+    store: { deployment: "test", db: { query } },
+    assets: { origin: "https://example.test", input: source }
   } as unknown as PortalRuntime;
   const app = new Hono();
   registerPortalRoutes(app, {
@@ -59,7 +65,7 @@ function fixture({ promo = true, graded = false } = {}) {
   });
   const request = (filename = "506.png") =>
     app.request(`/v1/portals/gifts/promo/${filename}`);
-  return { request, readContract, owner, input, source };
+  return { request, readContract, owner, input, source, query };
 }
 
 describe("gift PROMO artwork HTTP endpoint", () => {
@@ -85,6 +91,7 @@ describe("gift PROMO artwork HTTP endpoint", () => {
     async (filename) => {
       const f = fixture();
       expect((await f.request(filename)).status).toBe(400);
+      expect(f.query).not.toHaveBeenCalled();
       expect(f.readContract).not.toHaveBeenCalled();
       expect(f.source).not.toHaveBeenCalled();
     }
@@ -96,7 +103,13 @@ describe("gift PROMO artwork HTTP endpoint", () => {
   });
   it("does not replace a completed grade with ungraded artwork while publication is pending", async () => {
     const f = fixture({ graded: true });
-    expect((await f.request()).status).toBe(503);
+    const response = await f.request();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "The grade is being published."
+    });
+    expect(f.query).toHaveBeenCalledOnce();
+    expect(f.owner).toHaveBeenCalledWith(506n);
     expect(f.input).not.toHaveBeenCalled();
     expect(f.source).not.toHaveBeenCalled();
   });
