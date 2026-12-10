@@ -251,13 +251,15 @@ export function BoosterMonsterPage() {
           </div>
         </div>
       )}
-      {monster && (artwork.portalCard || artwork.isActionsPending) && (
+      {monster && (
         <MonsterActionCards
           tokenId={monster.tokenId}
           canAdventure={!monster.burned && environment.evolutionEnabled}
           canGrade={!monster.burned && artwork.canGrade}
           hasHistory={artwork.hasHistory}
           loading={artwork.isActionsPending}
+          error={Boolean(artwork.actionsError)}
+          onRetry={() => void artwork.refetch()}
         />
       )}
     </main>

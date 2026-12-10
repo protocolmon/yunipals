@@ -42,17 +42,11 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
   const source = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
-    queryFn: async ({ signal }) => {
-      const artwork = await fetchMonsterArtwork(source, signal);
-      // Preserve original foil layers before the first grade.
-      return artwork.portalVersion === "0"
-        ? {
-            ...(await fetchMonsterArtwork(uri!, signal)),
-            portalVersion: artwork.portalVersion,
-            completedGrade: artwork.completedGrade
-          }
-        : artwork;
-    },
+    queryFn: ({ signal }) =>
+      fetchMonsterArtwork(
+        source,
+        AbortSignal.any([signal, AbortSignal.timeout(10000)])
+      ),
     enabled: Boolean(portalCard),
     staleTime: 5000,
     retry: 1,
@@ -80,6 +74,9 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
         ((!status.data && status.isPending) ||
           (portalCard && !query.data && query.isPending))
     ),
+    actionsError: inspect
+      ? status.error || (portalCard ? query.error : null)
+      : null,
     hasHistory: Boolean(
       portalCard &&
         (query.data?.completedGrade || Number(query.data?.portalVersion) > 0)

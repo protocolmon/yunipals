@@ -11,6 +11,8 @@ type MonsterActionCardsProps = {
   canGrade: boolean;
   hasHistory: boolean;
   loading?: boolean;
+  error?: boolean;
+  onRetry?: () => void;
 };
 
 function ActionIllustration({
@@ -66,7 +68,9 @@ export function MonsterActionCards({
   canAdventure,
   canGrade,
   hasHistory,
-  loading = false
+  loading = false,
+  error = false,
+  onRetry
 }: MonsterActionCardsProps) {
   const cards = [
     {
@@ -99,7 +103,7 @@ export function MonsterActionCards({
     }
   ].filter((card) => card.visible);
 
-  if (cards.length === 0 && !loading) return null;
+  if (cards.length === 0 && !loading && !error) return null;
 
   return (
     <section
@@ -115,59 +119,55 @@ export function MonsterActionCards({
       <div
         className={cn(
           "grid gap-5",
-          !loading && cards.length === 1 ? "max-w-sm" : "sm:grid-cols-2",
-          !loading && cards.length === 3 && "lg:grid-cols-3"
+          cards.length === 1 ? "max-w-sm" : "sm:grid-cols-2",
+          cards.length === 3 && "lg:grid-cols-3"
         )}
       >
-        {loading ? (
-          <>
-            <p role="status" className="sr-only">
-              Loading options for this Yunipal…
-            </p>
-            {[0, 1].map((index) => (
-              <div
-                key={index}
-                aria-hidden="true"
-                className="overflow-hidden rounded-card border border-line bg-surface shadow-card"
-              >
-                <div className="aspect-[3/2] bg-lavender/30 motion-safe:animate-pulse" />
-                <div className="space-y-3 p-5 motion-safe:animate-pulse">
-                  <div className="h-6 w-3/4 rounded bg-line" />
-                  <div className="h-4 w-full rounded bg-line/60" />
-                  <div className="h-4 w-2/3 rounded bg-line/60" />
-                  <div className="h-5 w-1/3 rounded bg-lavender/40" />
-                </div>
-              </div>
-            ))}
-          </>
-        ) : (
-          cards.map((card) => (
-            <Link
-              key={card.image}
-              to={card.href}
-              className="group flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition-shadow hover:shadow-cardHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-reduce:transition-none"
-            >
-              <ActionIllustration
-                image={card.image}
-                alt={card.alt}
-                title={card.title}
-              />
-              <div className="flex flex-1 flex-col p-5">
-                <h3 className="text-lg font-bold leading-snug text-ink">
-                  {card.title}
-                </h3>
-                <p className="mb-5 mt-2 text-sm leading-relaxed text-muted">
-                  {card.description}
-                </p>
-                <span className="mt-auto flex items-center justify-between gap-3 text-sm font-bold text-grape">
-                  {card.action}
-                  <ArrowRight size={18} aria-hidden="true" />
-                </span>
-              </div>
-            </Link>
-          ))
-        )}
+        {cards.map((card) => (
+          <Link
+            key={card.image}
+            to={card.href}
+            className="group flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card transition-shadow hover:shadow-cardHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape motion-reduce:transition-none"
+          >
+            <ActionIllustration
+              image={card.image}
+              alt={card.alt}
+              title={card.title}
+            />
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="text-lg font-bold leading-snug text-ink">
+                {card.title}
+              </h3>
+              <p className="mb-5 mt-2 text-sm leading-relaxed text-muted">
+                {card.description}
+              </p>
+              <span className="mt-auto flex items-center justify-between gap-3 text-sm font-bold text-grape">
+                {card.action}
+                <ArrowRight size={18} aria-hidden="true" />
+              </span>
+            </div>
+          </Link>
+        ))}
       </div>
+      {loading && (
+        <p role="status" className="mt-4 text-sm text-muted">
+          Checking grading options…
+        </p>
+      )}
+      {error && !loading && (
+        <p role="alert" className="mt-4 text-sm text-muted">
+          Grading options are temporarily unavailable.{" "}
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded font-bold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-grape"
+            >
+              Try again
+            </button>
+          )}
+        </p>
+      )}
     </section>
   );
 }
