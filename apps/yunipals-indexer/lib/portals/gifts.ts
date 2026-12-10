@@ -2,7 +2,7 @@ import { confirmedGiftHistory } from "./gift-ledger.js";
 import type { Hono } from "hono";
 import type { Pool } from "pg";
 import { z } from "zod";
-import { renderAsync } from "@resvg/resvg-js";
+import { promoArtworkResponse } from "./promo-artwork.js";
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -25,7 +25,6 @@ import {
   giftLinkEscrowAbi,
   cardPromoRegistryAbi
 } from "@protopals/yunipals-market-core/portalAbi";
-import { renderPromoArtwork } from "@protopals/yunipals-market-core/portalSlab";
 import {
   PortalTransactionSender,
   PgPortalTransactionJournal
@@ -443,26 +442,6 @@ export function registerGiftRoutes(
     if (card.historyCount && !slab)
       throw new PortalUserError("The grade is being published.", 503);
     const asset = slab ?? (await runtime.chain.input(tokenId))[0];
-    const source = await runtime.assets.input(asset.uri, asset.hash as Hex);
-    const png = await renderAsync(
-      renderPromoArtwork(
-        `data:image/png;base64,${Buffer.from(source).toString("base64")}`,
-        !!slab
-      ),
-      {
-        font: {
-          loadSystemFonts: false,
-          fontFiles: [
-            new URL("./fonts/DejaVuSans-Bold.ttf", import.meta.url).pathname
-          ]
-        }
-      }
-    );
-    return new Response(new Uint8Array(png.asPng()), {
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control": "public,max-age=60"
-      }
-    });
+    return promoArtworkResponse(runtime.assets, asset, !!slab);
   });
 }

@@ -272,7 +272,8 @@ const history = z.object({
               manifest: asset,
               rawArtworkHash: hash,
               cardName: z.string().min(3).max(32).optional(),
-              namedArtwork: asset.optional()
+              namedArtwork: asset.optional(),
+              thumbnail: asset.optional()
             })
             .optional(),
           gradingReason: z.string().nullable().optional(),

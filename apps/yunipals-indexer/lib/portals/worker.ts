@@ -1,3 +1,4 @@
+import { publishedOriginalArtwork } from "./published-card.js";
 import { portalCardNameSchema } from "./naming.js";
 import type { PortalJobSource } from "./indexed-jobs.js";
 import { publishPortalSlab } from "./slab.js";
@@ -443,6 +444,11 @@ export class PortalWorker {
           ]
         : [])
     ];
+    const originalArtwork = await publishedOriginalArtwork(
+      this.chain,
+      request,
+      safeBlock
+    );
     await this.store.publish(job, {
       tokenId: request.tokenId.toString(),
       submitter: request.submitter,
@@ -452,6 +458,7 @@ export class PortalWorker {
       block: head.number.toString(),
       timestamp: Number(head.timestamp),
       result: portalJson({
+        originalArtwork,
         slab: { ...slab, thumbnail },
         request,
         result,

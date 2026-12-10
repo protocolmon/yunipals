@@ -268,3 +268,27 @@ source-log pools as well as legacy pools. Endpoint identities are positions only
 so credential-bearing URLs are not exposed. Roll out the API/worker transport and
 proxy bundle through the operator's release tooling. No contract, schema or
 historical indexing migration is required.
+
+## Completed card display reads
+
+`GET /v1/portals/cards/:tokenId` serves completed card history directly from
+`portal_v1_publication`. Publication is the release boundary: the worker confirms
+the result, writes the slab/report/preview, then commits the public record with
+the job's lease fence. Viewing that record does not recheck block hashes, grading
+results, ownership or indexer readiness. Published reports and completed PROMO
+artwork also bypass the live-chain middleware. Promo provenance comes from the
+confirmed gift ledger, so a newly opened gift appears after its indexer catches up.
+
+New publications retain their original-art reference. Existing version-zero
+records already contain it in their grading input. Before rolling out the reader
+for older serum/fusion cards, run
+`pnpm --filter @protopals/yunipals-indexer portals:card-artwork` with the worker's
+authorized environment and shared RPC gateway. This resumable backfill adds only
+the original-art reference; it does not regenerate or regrade artwork. Until a
+legacy record has that reference, it uses the previous reader. The script uses
+historical RPC only for records whose artwork changed before grading.
+
+Unpublished cards and NFT metadata (`:tokenId.json`) retain their existing live
+read path. Completed history counts describe published grades; current admission
+rules allow one grade per card. Reconciliation belongs to the background workers:
+a viewer may see an existing publication until a worker removes or repairs it.

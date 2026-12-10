@@ -1,3 +1,5 @@
+import { promoArtworkResponse } from "./promo-artwork.js";
+import { publishedCard } from "./published-card.js";
 import { indexedPortalStatus } from "./status-index.js";
 import {
   cardFinishes,
@@ -44,7 +46,7 @@ import { evolutionCardsAbi } from "@protopals/yunipals-market-core/evolutionAbi"
 const uint = z
   .string()
   .regex(/^(0|[1-9][0-9]{0,77})$/)
-  .refine((s) => BigInt(s) < 2n ** 256n);
+  .refine((s) => /^[0-9]+$/.test(s) && BigInt(s) < 2n ** 256n);
 const uint64 = uint.refine((s) => BigInt(s) < 2n ** 64n);
 const address = z.string().refine((s) => isAddress(s));
 const hash = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
@@ -81,6 +83,7 @@ export function registerPortalRoutes(
   app: Hono,
   options: {
     runtime?: () => Promise<PortalRuntime>;
+    artifacts?: () => Promise<Pick<PortalRuntime, "store" | "assets">>;
     enabled?: () => boolean;
   } = {}
 ) {
@@ -121,7 +124,11 @@ export function registerPortalRoutes(
     }));
   let artifacts: ReturnType<typeof createPortalArtifactRuntime> | undefined;
   const getArtifacts = () =>
-    options.runtime ? get() : (artifacts ??= createPortalArtifactRuntime());
+    options.artifacts
+      ? options.artifacts()
+      : options.runtime
+        ? get()
+        : (artifacts ??= createPortalArtifactRuntime());
   router.use(
     "/v1/portals/*",
     bodyLimit({
@@ -129,6 +136,44 @@ export function registerPortalRoutes(
       onError: (c) => c.json({ error: "Spell upload is too large." }, 413)
     })
   );
+  // Completed card views and their reports are published SQL/files. Register
+  // before source-readiness and promo middleware so these reads never start RPC.
+  router.get("/v1/portals/cards/:file", async (c, next) => {
+    const file = c.req.param("file");
+    if (!/^(0|[1-9][0-9]{0,77})$/.test(file)) return next();
+    const tokenId = uint.parse(file);
+    const before = c.req.query("before");
+    const cursor =
+      before === undefined ? undefined : BigInt(uint.parse(before));
+    const { store, assets } = await getArtifacts();
+    const card = await publishedCard(store, assets.origin, tokenId, cursor);
+    if (card) return json(card);
+    return next();
+  });
+  router.get("/v1/portals/gifts/promo/:filename", async (c, next) => {
+    const match = /^(0|[1-9][0-9]{0,77})\.png$/.exec(c.req.param("filename"));
+    if (!match) return next();
+    const tokenId = uint.parse(match[1]);
+    const { store, assets } = await getArtifacts();
+    const card = await publishedCard(store, assets.origin, tokenId);
+    if (!card?.promo) return next();
+    const slab = card.publication.at(-1)?.result.slab;
+    if (!slab) return next();
+    return promoArtworkResponse(assets, slab, true);
+  });
+  router.get("/v1/portals/assets/:file", async (c, next) => {
+    const match = /^([0-9a-f]{64})\.json$/.exec(c.req.param("file"));
+    if (!match) return next();
+    const { store, assets } = await getArtifacts();
+    if (!(await store.isPublishedArtifact(match[1]))) return next();
+    return new Response(Uint8Array.from(await assets.read(match[1], "json")), {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  });
   router.use("/v1/portals/*", async (c, next) => {
     const readMethod = c.req.method === "GET" || c.req.method === "HEAD";
     if (readMethod && c.req.path === "/v1/portals") return next();
