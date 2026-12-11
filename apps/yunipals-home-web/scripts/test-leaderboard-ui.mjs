@@ -54,6 +54,7 @@ const metrics = [
 ];
 const baseProfile = {
   ...profile,
+  scoreVersion: "base-score-v2",
   collectorScore: "987.4321",
   collectorScoreRank: 37,
   monsterCount: 7,
@@ -97,8 +98,9 @@ await page.route("**/*", async (route) => {
             wallets: 321,
             updatedAt: profile.updatedAt,
             collectorScore: {
-              version: "fixture-v1",
-              formula: "Base sample formula"
+              version: baseProfile.scoreVersion,
+              formula:
+                "25*sqrt(totalRarity) + 50*sqrt(monsterCount) + 500*uniqueTypes + 750*sqrt(specialCount) + 250*sqrt(glitterCount)"
             },
             items: metrics.map(([slug, label]) => ({ slug, label }))
           }
@@ -122,7 +124,8 @@ await page.route("**/*", async (route) => {
         json: {
           chain: "base",
           metric: "collector-score",
-          label: "Collector score",
+          label: "Base Score",
+          scoreVersion: baseProfile.scoreVersion,
           items: cursor
             ? [baseEntry("3", 2)]
             : [baseEntry("1", 1), baseEntry("2", 1)],
@@ -323,6 +326,9 @@ try {
     .getByText("7 Base monsters · 4 Base types", { exact: true })
     .waitFor();
   await page.getByText("321", { exact: true }).waitFor();
+  await page.getByText("base-score-v2", { exact: true }).waitFor();
+  await page.getByText(/25\*sqrt\(totalRarity\)/).waitFor();
+  await page.getByText(/Each new type adds 500 points/).waitFor();
   const freshness = page
     .getByText("Published rankings", { exact: true })
     .locator("..");
