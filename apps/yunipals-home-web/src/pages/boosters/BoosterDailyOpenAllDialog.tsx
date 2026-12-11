@@ -112,18 +112,31 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
           </p>
           <dl className="my-4 space-y-2 text-sm">
             <div className="flex justify-between gap-4">
-              <dt>Maximum randomness fees</dt>
+              <dt>Maximum randomness fees for all openings</dt>
               <dd className="text-right font-bold">
                 {formatRoundedAmount(review.value, 18, "ETH")}
               </dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt>Estimated network fees</dt>
+              <dt>Estimated network fees for all openings</dt>
               <dd className="text-right font-bold">
                 {formatRoundedAmount(review.networkFee, 18, "ETH")}
               </dd>
             </div>
+            <div className="flex justify-between gap-4">
+              <dt>Estimated ETH needed to start</dt>
+              <dd className="text-right font-bold">
+                {formatRoundedAmount(review.requiredBalance, 18, "ETH")}
+              </dd>
+            </div>
           </dl>
+          {confirmations > 1 && (
+            <p className="mb-2 text-xs text-muted">
+              You only need to fund the next transaction upfront. We recheck
+              your balance after each confirmation and stop if it cannot cover
+              the next one. You may need more ETH to finish every opening.
+            </p>
+          )}
           {review.atomic && (
             <p className="mb-2 text-xs text-muted">
               The randomness maximum includes a reserve for higher wallet fees,
