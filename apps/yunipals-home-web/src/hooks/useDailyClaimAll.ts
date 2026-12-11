@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
-import type { Hex } from "viem";
+import type { Hex, TransactionReceipt } from "viem";
 import type { BoosterOriginal } from "@protopals/yunipals-market-core/boosters";
 
 import {
   allDailyOriginals,
+  assertDailyOpeningBalance,
   dailyClaimErrorMessage,
   dailyClaimPlan,
-  dailyWalletBatches,
+  dailyOpeningGroups,
+  dailyOpeningRequiredBalance,
   quoteDailyClaims
 } from "@/lib/boosterDailyClaims";
 import { confirmedBoosterDailyRequests } from "@/lib/boosterReveal";
@@ -134,9 +136,11 @@ export function useDailyClaimAll() {
     if (!pending) return next;
     setPhase("Waiting for confirmation…");
     let hashes: Hex[];
+    let confirmedReceipt: TransactionReceipt | undefined;
     if (pending.kind === "batch") {
       const status = await active.wallet.waitForCallsStatus({
         id: pending.id,
+        pollingInterval: 1_000,
         timeout: 120_000
       });
       if (status.status !== "success") {
@@ -164,6 +168,7 @@ export function useDailyClaimAll() {
       let cancelled = false;
       const receipt = await active.client.waitForTransactionReceipt({
         hash: pending.hash,
+        pollingInterval: 1_000,
         onReplaced: ({ transaction, reason }) => {
           cancelled = reason === "cancelled";
           saveBoosterTransaction(
@@ -191,9 +196,13 @@ export function useDailyClaimAll() {
         );
       }
       hashes = [receipt.transactionHash];
+      confirmedReceipt = receipt;
     }
     for (const hash of hashes) {
-      const receipt = await active.client.getTransactionReceipt({ hash });
+      const receipt =
+        confirmedReceipt?.transactionHash === hash
+          ? confirmedReceipt
+          : await active.client.getTransactionReceipt({ hash });
       confirmedBoosterDailyRequests(
         receipt,
         active.deployment.engine,
@@ -209,7 +218,11 @@ export function useDailyClaimAll() {
       hashes: [...new Set([...next.hashes, ...hashes])]
     };
     save(confirmed);
-    await queries.invalidateQueries({ queryKey: boosterQueryKey });
+    // The verified chain receipt is enough to advance. Indexer/UI refreshes may
+    // lag; never hold the next wallet prompt behind those background requests.
+    void queries
+      .invalidateQueries({ queryKey: boosterQueryKey })
+      .catch(() => undefined);
     return confirmed;
   }
   const prepare = (mode: "automatic" | "sequential" = "automatic") =>
@@ -272,14 +285,14 @@ export function useDailyClaimAll() {
       let next = { ...progress };
       // No automatic fallback after wallet_sendCalls: a rejection or ambiguous
       // response must never trigger another spending request.
-      const groups = review.nativeTransactions.length
-        ? review.nativeTransactions.map((transaction) => [transaction])
-        : review.atomic
-          ? dailyWalletBatches(review.calls)
-          : review.calls.map((call) => [call]);
+      const groups = dailyOpeningGroups(review);
       for (const [index, calls] of groups.entries()) {
         await checked();
         assertFresh();
+        assertDailyOpeningBalance(
+          await active.client.getBalance({ address: active.account }),
+          dailyOpeningRequiredBalance(calls)
+        );
         setPhase(
           review.atomic
             ? `Confirm bundle ${index + 1} of ${groups.length} in your wallet…`

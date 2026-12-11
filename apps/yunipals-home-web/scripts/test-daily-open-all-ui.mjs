@@ -47,6 +47,12 @@ const receipt=(txHash, ids)=>({status:'success',transactionHash:txHash,blockHash
  data:encodeAbiParameters(parseAbiParameters('address,uint32,bool,uint256,bytes32,uint32'),[owner,2,false,0n,zero,900000])
 }))});
 const vrfPrice=gasPrice=>100n*gasPrice;
+const settle=(ids,gasPrice,bundled=false)=>{
+ if(window.__balance!==undefined){
+  const spent=BigInt(ids.length)*vrfPrice(gasPrice)+21000n*gasPrice*BigInt(bundled?1:ids.length);
+  window.__balance=String(BigInt(window.__balance)-spent);
+ }
+};
 const idFrom=data=>decodeFunctionData({abi:boosterPacksAbi,data}).args[0].toString();
 export const wallet={
  async getChainId(){return 8453;},async getAddresses(){return [owner];},
@@ -63,15 +69,21 @@ export const wallet={
   localStorage.setItem('fixture:receipt:'+txHash,JSON.stringify(ids));
   return {id};
  },
- async waitForCallsStatus({id}){
+ async waitForCallsStatus({id,pollingInterval}){
+  if(pollingInterval!==1000)throw Error('Slow bundle polling');
   if(window.__timeout||id==='daily-batch-'+window.__timeoutBatchAt)throw Error('Timed out');
   if(window.__holdBundle)await new Promise(resolve=>{window.__releaseBundle=()=>{window.__holdBundle=false;resolve();};});
   const saved=JSON.parse(localStorage.getItem('fixture:batch:'+id));
   if(saved?.failed)return {status:'failure',receipts:[{transactionHash:saved.hash}]};
+  if(!saved.settled){settle(saved.ids,BigInt(window.__walletGasPrice||9));saved.settled=true;localStorage.setItem('fixture:batch:'+id,JSON.stringify(saved));}
   window.__claimed=[...(window.__claimed||[]),...(saved?.ids||[])];
   return {status:'success',receipts:[{transactionHash:saved?.hash||hash}]};
  },
- async sendTransaction({data,gas,maxFeePerGas,maxPriorityFeePerGas}){if(gas!==undefined)throw Error("Wallet must estimate final gas");if(maxFeePerGas!==1n||maxPriorityFeePerGas!==1n)throw Error("Reviewed fee caps changed");window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;return hash;}
+ async sendTransaction({data,gas,maxFeePerGas,maxPriorityFeePerGas}){if(gas!==undefined)throw Error("Wallet must estimate final gas");if(maxFeePerGas!==1n||maxPriorityFeePerGas!==1n)throw Error("Reviewed fee caps changed");window.__sends=(window.__sends||0)+1;if(window.__sends===window.__rejectAt)throw Error('User rejected');const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});window.__receiptIds=decoded.functionName==='claimMany'?decoded.args[0].map(String):[String(decoded.args[0])];window.__sentGroups=[...(window.__sentGroups||[]),window.__receiptIds];window.__lastData=data;
+  const txHash='0x'+(BigInt(hash)+BigInt(window.__sends-1)).toString(16);
+  localStorage.setItem('fixture:receipt:'+txHash,JSON.stringify(window.__receiptIds));
+  return txHash;}
+
 };
 export const fetchBoosterClaimPolicy=async()=>false;
 export const fetchBoosterOriginal=async()=>({item:original()});
@@ -91,7 +103,7 @@ export const client={
   if(window.__historyUnavailable)throw Error('Fee history unavailable');
   return {baseFeePerGas:[1n,1n,1n,1n],reward:[[7n],[8n],[10000n]]};
  },
- async estimateGas(){return 21000n;},async getBalance(){return BigInt(window.__balance||10n**18n);},
+ async estimateGas(){return 21000n;},async getBalance(){window.__balanceReads=(window.__balanceReads||0)+1;return BigInt(window.__balance??10n**18n);},
  async call({data,value,maxFeePerGas,maxPriorityFeePerGas}){
   const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});
   if(decoded.functionName==='claim'){
@@ -100,7 +112,14 @@ export const client={
   }
   window.__simulatedGasPrice=String(maxPriorityFeePerGas);return {};
  },
- async waitForTransactionReceipt(){return receipt(hash,window.__receiptIds||['7']);},
+ async waitForTransactionReceipt({hash:txHash,pollingInterval}){
+  if(pollingInterval!==1000)throw Error('Slow receipt polling');
+  if(window.__holdReceipt)await new Promise(resolve=>{window.__releaseReceipt=()=>{window.__holdReceipt=false;resolve();};});
+  const ids=JSON.parse(localStorage.getItem('fixture:receipt:'+txHash))||window.__receiptIds||['7'];
+  settle(ids,1n,Boolean(window.__native));
+  window.__claimed=[...(window.__claimed||[]),...ids];
+  return receipt(txHash,ids);
+ },
  async getBlock(){return {timestamp:1792740601n};},
  async readContract({functionName,args}){
   if(functionName==='MAX_CLAIM_ORIGINALS'){if(window.__native)return 20;throw Error('Unsupported');}
@@ -110,7 +129,7 @@ export const client={
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:window.__native?engine:owner,input:window.__lastData||encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
- async getTransactionReceipt({hash:txHash}){return receipt(txHash,JSON.parse(localStorage.getItem('fixture:receipt:'+txHash))||window.__receiptIds||['7','8']);}
+ async getTransactionReceipt({hash:txHash}){window.__receiptReads=(window.__receiptReads||0)+1;return receipt(txHash,JSON.parse(localStorage.getItem('fixture:receipt:'+txHash))||window.__receiptIds||['7','8']);}
 
 };`,
   "virtual:daily-wagmi.ts": `
@@ -143,7 +162,13 @@ const queries=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWin
 window.__refresh=()=>queries.invalidateQueries();
 window.__refreshOriginals=()=>queries.invalidateQueries({queryKey:[...boosterQueryKey,'originals']});
 function Collection(){
- const cards=useQuery({queryKey:[...boosterQueryKey,'normal-collection','all'],queryFn:async()=>window.__indexed?'17,41':'none',staleTime:Infinity});
+ const cards=useQuery({queryKey:[...boosterQueryKey,'normal-collection','all'],queryFn:async()=>{
+  if(window.__holdCollectionRefresh&&window.__sends){
+   window.__blockedRefreshes=(window.__blockedRefreshes||0)+1;
+   await new Promise(resolve=>{window.__releaseRefresh=resolve;});
+  }
+  return window.__indexed?'17,41':'none';
+ },staleTime:Infinity});
  return <output aria-label="Collection cards">{cards.data}</output>;
 }
 function App(){
@@ -604,10 +629,135 @@ try {
   await visit({ __balance: "100000" });
   await page
     .getByRole("alert")
-    .filter({ hasText: /more ETH for randomness and network fees/ })
+    .filter({ hasText: /next transaction needs an estimated/ })
     .waitFor();
   assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
   console.log("PASS: balance checks include the reviewed wallet fee reserve");
+  await visit({ __count: 111, __balance: "30000000" });
+  await page.getByText("222 available cards", { exact: true }).waitFor();
+  await page.getByText("12 wallet confirmations", { exact: true }).waitFor();
+  await page
+    .getByText("Estimated ETH needed to start", { exact: true })
+    .waitFor();
+  await page
+    .getByText(/You only need to fund the next transaction upfront/)
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Open 222 cards", exact: true })
+    .click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.__bundleGroups.map((group) => group.length)
+    ),
+    [...Array(11).fill(10), 1]
+  );
+  assert.equal(await page.evaluate(() => window.__claimed.length), 111);
+  assert.equal(await page.evaluate(() => window.__balance), "8921100");
+  assert.equal(await page.evaluate(() => window.__balanceReads), 13);
+  console.log(
+    "PASS: 111 originals finish with enough ETH for actual costs and the next reserve, below the sum of all reserves"
+  );
+
+  await visit({ __count: 21, __balance: "6000000" });
+  await page
+    .getByRole("button", { name: "Open 42 cards", exact: true })
+    .click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /next transaction needs an estimated/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts), 1);
+  assert.equal(await page.evaluate(() => window.__claimed.length), 10);
+  await page.getByRole("button", { name: "View daily opening 1" }).waitFor();
+  await page.evaluate(() => {
+    window.__balance = "30000000";
+  });
+  await page.getByRole("button", { name: "Refresh remaining cards" }).click();
+  await page.getByText("22 available cards", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Open 22 cards", exact: true })
+    .click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => new Set(window.__claimed).size), 21);
+  assert.equal(await page.evaluate(() => window.__claimed.length), 21);
+  console.log(
+    "PASS: a later unaffordable bundle stops before signing, preserves success, and resumes only unclaimed originals after top-up"
+  );
+
+  await visit({ __balance: "3000000" });
+  await page
+    .getByRole("button", { name: "Open 4 cards in one bundle" })
+    .waitFor();
+  await page.evaluate(() => {
+    window.__balance = "0";
+  });
+  await page
+    .getByRole("button", { name: "Open 4 cards in one bundle" })
+    .click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /Your balance is 0 ETH/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  console.log(
+    "PASS: spending ETH after review blocks submission with the current balance"
+  );
+
+  await visit({ __native: true, __many: true, __balance: "50000" });
+  await page
+    .getByRole("button", { name: "Open 42 cards", exact: true })
+    .click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => window.__sentGroups.map((group) => group.length)),
+    [20, 1]
+  );
+  assert.equal(await page.evaluate(() => window.__balance), "5900");
+  console.log(
+    "PASS: native batches also reuse refunded reserves between transactions"
+  );
+
+  await visit({ __capability: "unsupported", __balance: "40000" });
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: /next transaction needs an estimated/ })
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sends), 1);
+  await page.getByRole("button", { name: "View daily opening 1" }).waitFor();
+  console.log(
+    "PASS: individual openings can start below the all-opening maximum and stop safely when funds run low"
+  );
+
+  await visit({
+    __capability: "unsupported",
+    __holdCollectionRefresh: true,
+    __holdReceipt: true
+  });
+  await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
+  await page.waitForFunction(() => Boolean(window.__releaseReceipt));
+  assert.equal(await page.evaluate(() => window.__sends), 1);
+  await page.evaluate(() => window.__releaseReceipt());
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.equal(await page.evaluate(() => window.__sends), 2);
+  assert((await page.evaluate(() => window.__blockedRefreshes)) > 0);
+  assert.equal(await page.evaluate(() => window.__receiptReads || 0), 0);
+  await page.evaluate(() => {
+    window.__holdCollectionRefresh = false;
+    window.__releaseRefresh();
+  });
+  console.log(
+    "PASS: individual openings wait for chain confirmation, then advance without waiting for a stalled collection refresh or rereading the receipt"
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
 } catch (error) {

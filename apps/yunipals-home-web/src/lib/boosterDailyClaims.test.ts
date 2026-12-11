@@ -4,8 +4,11 @@ import type { BoosterOriginal } from "@protopals/yunipals-market-core/boosters";
 import { BaseError } from "viem";
 import {
   allDailyOriginals,
+  assertDailyOpeningBalance,
   dailyClaimErrorMessage,
   dailyClaimPlan,
+  dailyOpeningGroups,
+  dailyOpeningRequiredBalance,
   dailyWalletBatches,
   dailyWalletGasPrice
 } from "./boosterDailyClaims";
@@ -18,6 +21,48 @@ test("wallet bundles preserve every call once, in order, within the ten-call lim
     assert.equal(groups.length, Math.ceil(count / 10));
     assert(groups.every((group) => group.length > 0 && group.length <= 10));
   }
+});
+
+test("funding follows the next wallet, native or individual transaction, not the full collection", () => {
+  const call = {
+    to: "0x1111111111111111111111111111111111111111" as const,
+    data: "0x" as const,
+    value: 100n,
+    networkFee: 20n
+  };
+  const calls = Array.from({ length: 111 }, () => ({ ...call }));
+  const bundles = dailyOpeningGroups({
+    calls,
+    nativeTransactions: [],
+    atomic: true
+  });
+  assert.deepEqual(
+    bundles.map((group) => group.length),
+    [...Array(11).fill(10), 1]
+  );
+  assert.equal(dailyOpeningRequiredBalance(bundles[0]), 1200n);
+  assert.equal(dailyOpeningRequiredBalance(bundles.at(-1)!), 120n);
+  assert.doesNotThrow(() =>
+    assertDailyOpeningBalance(1200n, dailyOpeningRequiredBalance(bundles[0]))
+  );
+  assert.throws(
+    () =>
+      assertDailyOpeningBalance(1199n, dailyOpeningRequiredBalance(bundles[0])),
+    /next transaction.*0\.0000000000000012 ETH.*0\.000000000000001199 ETH/
+  );
+  const individual = dailyOpeningGroups({
+    calls,
+    nativeTransactions: [],
+    atomic: false
+  });
+  assert.equal(dailyOpeningRequiredBalance(individual[0]), 120n);
+  const native = dailyOpeningGroups({
+    calls,
+    nativeTransactions: [{ ...call, value: 2000n, networkFee: 50n }, call],
+    atomic: false
+  });
+  assert.equal(dailyOpeningRequiredBalance(native[0]), 2050n);
+  assert.equal(native.length, 2);
 });
 
 test("nested wallet size errors explain explicit recovery without hiding cancellations", () => {

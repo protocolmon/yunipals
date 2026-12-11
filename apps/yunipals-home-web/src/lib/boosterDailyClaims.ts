@@ -1,8 +1,10 @@
 import {
   BaseError,
   encodeFunctionData,
+  formatEther,
   parseAbi,
   type Address,
+  type Hex,
   type PublicClient
 } from "viem";
 import { estimateL1Fee } from "viem/op-stack";
@@ -23,6 +25,41 @@ export function dailyWalletBatches<T>(calls: readonly T[]): T[][] {
   for (let offset = 0; offset < calls.length; offset += dailyWalletCallLimit)
     groups.push(calls.slice(offset, offset + dailyWalletCallLimit));
   return groups;
+}
+
+type DailyTransaction = {
+  to: Address;
+  data: Hex;
+  value: bigint;
+  networkFee: bigint;
+};
+
+export function dailyOpeningGroups(review: {
+  calls: DailyTransaction[];
+  nativeTransactions: DailyTransaction[];
+  atomic: boolean;
+}): DailyTransaction[][] {
+  if (review.nativeTransactions.length)
+    return review.nativeTransactions.map((transaction) => [transaction]);
+  return review.atomic
+    ? dailyWalletBatches(review.calls)
+    : review.calls.map((call) => [call]);
+}
+
+export function dailyOpeningRequiredBalance(
+  calls: readonly Pick<DailyTransaction, "value" | "networkFee">[]
+) {
+  return calls.reduce(
+    (total, call) => total + call.value + call.networkFee,
+    0n
+  );
+}
+
+export function assertDailyOpeningBalance(balance: bigint, required: bigint) {
+  if (balance < required)
+    throw new Error(
+      `The next transaction needs an estimated ${formatEther(required)} ETH, including fee reserves. Your balance is ${formatEther(balance)} ETH. Refresh remaining cards or choose Review one at a time.`
+    );
 }
 
 export function dailyClaimErrorMessage(cause: unknown): string {
@@ -294,12 +331,20 @@ export async function quoteDailyClaims(
       0n
     );
   }
-  if ((await client.getBalance({ address: account })) < value + networkFee)
-    throw new Error("You need more ETH for randomness and network fees.");
+  // Only the next transaction must be funded upfront. Later transactions are
+  // checked again after confirmation, when unused reserves have been refunded.
+  const requiredBalance = dailyOpeningRequiredBalance(
+    dailyOpeningGroups({ calls, nativeTransactions, atomic })[0]
+  );
+  assertDailyOpeningBalance(
+    await client.getBalance({ address: account }),
+    requiredBalance
+  );
   return {
     calls,
     value,
     networkFee,
+    requiredBalance,
     fees,
     simulationFees,
     randomnessGasPrice,
