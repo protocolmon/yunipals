@@ -50,7 +50,11 @@ import {
   ownershipIslandsSchemaName
 } from "../offchain/sql.js";
 import { docsHtml, openApiDocument } from "./openapi.js";
-import { scoreFormula, scoreVersion } from "../leaderboard/refresh.js";
+import {
+  baseScoreSql,
+  baseScoreVersion,
+  scoreDefinition
+} from "../leaderboard/score.js";
 import {
   collectionSlugs,
   collections,
@@ -1627,6 +1631,18 @@ registerOgLeaderboardRoutes(app, {
   }
 });
 
+// A published snapshot can predate the worker's first v2 refresh. Use the same
+// aggregates and score expression on both list and owner reads during cutover.
+function walletStatsForScope(scope: string) {
+  if (scope !== "base") return leaderboardReadRelation;
+  return `(SELECT scope, owner, monster_count, total_rarity, unique_types,
+      special_count, glitter_count, updated_at,
+      CASE WHEN score_version='${baseScoreVersion}' THEN collector_score
+        ELSE ${baseScoreSql} END AS collector_score,
+      '${baseScoreVersion}'::text AS score_version
+    FROM ${leaderboardReadRelation} published WHERE scope='base') base_stats`;
+}
+
 app.get("/v1/leaderboards", async (c) => {
   const selection = chainSelection(c.req.url);
   if (!selection)
@@ -1639,9 +1655,12 @@ app.get("/v1/leaderboards", async (c) => {
   return c.json({
     items: Object.entries(leaderboardMetrics).map(([slug, value]) => ({
       slug,
-      label: value.label
+      label:
+        scope === "base" && slug === "collector-score"
+          ? "Base Score"
+          : value.label
     })),
-    collectorScore: { version: scoreVersion, formula: scoreFormula },
+    collectorScore: scoreDefinition(scope),
     ...chainSelectionJson(selection),
     wallets: snapshot.rows[0].wallets,
     updatedAt: snapshot.rows[0].updated_at
@@ -1666,9 +1685,13 @@ app.get("/v1/leaderboards/:metric", async (c) => {
   const { scope } = selection;
   const cursorRaw = c.req.query("cursor");
   const cursor = decodeRankCursor(cursorRaw);
-  const rankCursorScope = ownershipReadConfig.releaseId
+  const releaseScope = ownershipReadConfig.releaseId
     ? `${scope}:${ownershipReadConfig.releaseId}`
     : scope;
+  const baseScore = scope === "base" && slug === "collector-score";
+  const rankCursorScope = baseScore
+    ? `${releaseScope}:${baseScoreVersion}`
+    : releaseScope;
   if (cursorRaw && (!cursor || (cursor.scope ?? "all") !== rankCursorScope))
     return c.json({ error: "Invalid cursor for this chain filter" }, 400);
   const params: unknown[] = [];
@@ -1687,7 +1710,7 @@ app.get("/v1/leaderboards/:metric", async (c) => {
       SELECT owner, ${definition.column}::numeric AS score, monster_count, total_rarity,
         unique_types, special_count, glitter_count, collector_score, updated_at,
         dense_rank() OVER (ORDER BY ${definition.column} DESC) AS rank
-      FROM ${leaderboardReadRelation}
+      FROM ${walletStatsForScope(scope)}
       WHERE scope=$${scopeParam} AND ${definition.column} > 0
     )
     SELECT rank::int, ranked.owner, score::text, monster_count AS "monsterCount",
@@ -1707,9 +1730,10 @@ app.get("/v1/leaderboards/:metric", async (c) => {
   const last = items.at(-1);
   return c.json({
     metric: slug,
-    label: definition.label,
+    label: baseScore ? "Base Score" : definition.label,
     ...chainSelectionJson(selection),
-    scoreVersion: slug === "collector-score" ? scoreVersion : null,
+    scoreVersion:
+      slug === "collector-score" ? scoreDefinition(scope).version : null,
     items,
     nextCursor:
       hasMore && last
@@ -1741,7 +1765,7 @@ app.get("/v1/owners/:address/leaderboard", async (c) => {
         dense_rank() OVER (ORDER BY special_count DESC) AS special_count_rank,
         dense_rank() OVER (ORDER BY glitter_count DESC) AS glitter_count_rank,
         dense_rank() OVER (ORDER BY collector_score DESC) AS collector_score_rank
-      FROM ${leaderboardReadRelation} WHERE scope=$2
+      FROM ${walletStatsForScope(scope)} WHERE scope=$2
     )
     SELECT ranks.owner, monster_count AS "monsterCount", total_rarity::text AS "totalRarity",
       unique_types AS "uniqueTypes", special_count AS "specialCount", glitter_count AS "glitterCount",

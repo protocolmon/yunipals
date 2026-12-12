@@ -26,7 +26,7 @@ import {
 } from "../metadata/projection-snapshot.js";
 import { generationOwnershipProof } from "../ownership/projection-proof.js";
 
-import { scoreVersion } from "./score.js";
+import { baseScoreSql, baseScoreVersion, scoreVersion } from "./score.js";
 export { scoreVersion, scoreFormula } from "./score.js";
 const archiveMode = metadataSourceMode() === "archive";
 export const collectionScopes = Array.from(
@@ -312,10 +312,18 @@ export async function populatePrivateWalletStats(
         WHERE NOT t.burned AND t.collection=ANY($4::text[]) GROUP BY s.scope, lower(t.owner)
       )
       SELECT scope, owner, monster_count, total_rarity, unique_types, special_count, glitter_count,
-        round((1000*ln(1+total_rarity) + 50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count)::numeric, 4),
-        $1, $2 FROM aggregates
+        CASE WHEN scope='base' THEN ${baseScoreSql}
+          ELSE round((1000*ln(1+total_rarity) + 50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count)::numeric, 4)
+        END,
+        CASE WHEN scope='base' THEN $5::text ELSE $1::text END, $2 FROM aggregates
     `,
-    [scoreVersion, updatedAt, collectionScopes, collectionSlugs]
+    [
+      scoreVersion,
+      updatedAt,
+      collectionScopes,
+      collectionSlugs,
+      baseScoreVersion
+    ]
   );
 }
 

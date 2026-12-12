@@ -304,7 +304,10 @@ export function LeaderboardPage() {
                 Leaderboard
               </h1>
               <p className="mt-4 max-w-2xl text-base font-medium leading-relaxed text-ink/65">
-                {METRIC_BLURBS[metric]} Equal values share the same rank.
+                {category === "base" && metric === "collector-score"
+                  ? "Base Score rewards rarity and variety. Each new type adds 500 points."
+                  : METRIC_BLURBS[metric]}{" "}
+                Equal values share the same rank.
               </p>
               <p className="mt-2 text-sm text-muted">
                 {category === "base"
@@ -368,8 +371,7 @@ export function LeaderboardPage() {
             <div className="rounded-2xl border border-ethereum/10 bg-white/80 p-4 shadow-sm">
               <Crown aria-hidden="true" className="text-ethereum" size={17} />
               <p className="mt-4 text-base font-black text-ink sm:text-lg">
-                {definitionsQuery.data?.collectorScore.version ??
-                  "collector-score-v1"}
+                {definitionsQuery.data?.collectorScore.version ?? "—"}
               </p>
               <p className="mt-1 text-xs font-bold uppercase tracking-wide text-muted">
                 Score version
@@ -439,7 +441,7 @@ export function LeaderboardPage() {
                   className="mt-0.5 shrink-0 text-ethereum"
                   size={17}
                 />
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-extrabold text-ink">
                     {category === "base"
                       ? "How Base Score works"
@@ -450,7 +452,7 @@ export function LeaderboardPage() {
                   </p>
                   <p className="mt-2 text-xs font-medium text-muted">
                     {category === "base"
-                      ? "Every input uses Base OG monsters only, including capped rarity points. The indexer calculates your score and rank."
+                      ? "We add up capped rarity points before taking the square root. Collection size, specials and glitters also use square roots, so each extra monster adds a smaller count bonus."
                       : "The indexer’s score is authoritative; the formula is shown for transparency."}
                   </p>
                 </div>
