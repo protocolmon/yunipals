@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
-import type { Hex, TransactionReceipt } from "viem";
+import type { Address, Hex, TransactionReceipt, WalletClient } from "viem";
 import type { BoosterOriginal } from "@protopals/yunipals-market-core/boosters";
 
 import {
@@ -26,7 +26,12 @@ type Pending =
   | { kind: "transaction"; hash: Hex };
 type Progress = { pending: Pending | null; hashes: Hex[] };
 type Review = Awaited<ReturnType<typeof quoteDailyClaims>> & {
-  upgrade: boolean;
+  bundleStatus:
+    | "supported"
+    | "ready"
+    | "unsupported"
+    | "unknown"
+    | "individual";
 };
 const emptyProgress = (): Progress => ({ pending: null, hashes: [] });
 function readProgress(key: string): Progress {
@@ -55,6 +60,44 @@ function readProgress(key: string): Progress {
   } catch {
     return emptyProgress();
   }
+}
+
+async function readBundleStatus(
+  read: () => Promise<Review["bundleStatus"] | undefined>
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 4_000);
+      })
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function baseBundleStatus(
+  wallet: Pick<WalletClient, "getCapabilities">,
+  account: Address
+) {
+  const scoped = await readBundleStatus(
+    async () =>
+      (await wallet.getCapabilities({ account, chainId: 8453 }))?.atomic?.status
+  );
+  // Some providers omit the result or reject the optional chain filter.
+  // Never override an explicit Base response or borrow another chain's status.
+  if (scoped) return scoped;
+  return (
+    (await readBundleStatus(
+      async () =>
+        (await wallet.getCapabilities<undefined>({ account }))?.[8453]?.atomic
+          ?.status
+    )) ?? "unknown"
+  );
 }
 
 // Mounted above the popover so closing it or refreshing its rows cannot lose a
@@ -236,7 +279,7 @@ export function useDailyClaimAll() {
       const current = generation.current;
       setPhase("Checking all your originals and fees…");
       const active = await checked();
-      const [originals, block, capabilities] = await Promise.all([
+      const [originals, block, status] = await Promise.all([
         allDailyOriginals((cursor) =>
           fetchBoosterOwner<BoosterOriginal>(
             active.account,
@@ -245,9 +288,9 @@ export function useDailyClaimAll() {
           )
         ),
         active.client.getBlock({ blockTag: "latest" }),
-        active.wallet
-          .getCapabilities({ account: active.account, chainId: 8453 })
-          .catch(() => undefined)
+        mode === "sequential"
+          ? ("individual" as const)
+          : baseBundleStatus(active.wallet, active.account)
       ]);
       const claims = dailyClaimPlan(
         originals,
@@ -255,19 +298,28 @@ export function useDailyClaimAll() {
         active.deployment,
         block.timestamp
       );
-      const status = capabilities?.atomic?.status;
+      if (current !== generation.current) return;
       const quote = await quoteDailyClaims(
         active.client,
         active.account,
         active.deployment,
         claims,
-        mode !== "sequential" && (status === "supported" || status === "ready")
+        status === "supported" || status === "ready",
+        (done, total) => {
+          if (current !== generation.current)
+            throw new Error(
+              "Your wallet changed. Review your daily cards again."
+            );
+          setPhase(
+            `Checking fees for ${total} Yunipals… ${done} of ${total} checked`
+          );
+        }
       );
       await checked();
       if (current !== generation.current) return;
       setReview({
         ...quote,
-        upgrade: status === "ready"
+        bundleStatus: status
       });
     });
   const confirm = () =>
