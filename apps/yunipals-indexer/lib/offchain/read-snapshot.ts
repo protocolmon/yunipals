@@ -6,6 +6,7 @@ type Snapshot = {
   pool: Pool;
   client?: PoolClient;
   opening?: Promise<PoolClient>;
+  closing?: Promise<void>;
   proof?: Proof;
   queue: Promise<void>;
   failed: boolean;
@@ -16,11 +17,49 @@ const storage = new AsyncLocalStorage<Snapshot>();
 const originals = new WeakMap<Pool, Pool>();
 const original = (pool: Pool) => originals.get(pool) ?? pool;
 
+// pg-pool removes its idle error listener during checkout. A disconnect
+// between queries is an event on the client, not a rejected query promise.
+const disconnected = new WeakMap<PoolClient, Error>();
+function onDisconnect(this: PoolClient, error: Error) {
+  if (disconnected.has(this)) return;
+  const code = "code" in error && error.code === "25P03" ? "25P03" : "08006";
+  disconnected.set(
+    this,
+    Object.assign(new Error("API database connection lost", { cause: error }), {
+      code
+    })
+  );
+  console.error("API database client disconnected", { code });
+}
+function guardClient(client: PoolClient) {
+  client.on("error", onDisconnect);
+}
+function unguardClient(_error: unknown, client: PoolClient) {
+  client.off("error", onDisconnect);
+  disconnected.delete(client);
+}
+function assertConnected(client: PoolClient) {
+  const error = disconnected.get(client);
+  if (error) throw error;
+}
+
+async function finishTransaction(client: PoolClient, commit: boolean) {
+  let discard = true;
+  try {
+    assertConnected(client);
+    await client.query(commit ? "COMMIT" : "ROLLBACK");
+    discard = false;
+  } finally {
+    client.release(discard);
+  }
+}
+
 async function open(snapshot: Snapshot) {
   return (snapshot.opening ??= (async () => {
     const client = await snapshot.pool.connect();
     snapshot.client = client;
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    assertConnected(client);
     snapshot.proof = await snapshot.validate(client);
     return client;
   })());
@@ -29,7 +68,13 @@ function submit<T>(
   snapshot: Snapshot,
   task: (client: PoolClient) => Promise<T>
 ) {
-  const pending = snapshot.queue.then(async () => task(await open(snapshot)));
+  if (snapshot.closing)
+    return Promise.reject(new Error("Read snapshot closed"));
+  const pending = snapshot.queue.then(async () => {
+    const client = await open(snapshot);
+    assertConnected(client);
+    return task(client);
+  });
   snapshot.queue = pending.then(
     () => undefined,
     () => {
@@ -42,6 +87,11 @@ function submit<T>(
 /** Existing promise-based API readers use this pool without changing workers. */
 export function requestSnapshotPool(pool: Pool): Pool {
   if (originals.has(pool)) return pool;
+  // Some in-memory adapters only implement query and connect.
+  if (pool.on && !pool.listeners("acquire").includes(guardClient)) {
+    pool.on("acquire", guardClient);
+    pool.on("release", unguardClient);
+  }
   const wrapped = new Proxy(pool, {
     get(target, key) {
       if (key === "query")
@@ -63,6 +113,19 @@ export function requestSnapshotPool(pool: Pool): Pool {
   return wrapped;
 }
 
+function closeSnapshot(snapshot: Snapshot, succeeded: boolean) {
+  return (snapshot.closing ??= snapshot.queue.then(() => {
+    if (snapshot.client)
+      return finishTransaction(snapshot.client, succeeded && !snapshot.failed);
+  }));
+}
+
+/** Drain local reads before waiting for work owned by another request. */
+export async function finishRequestReads(pool: Pool) {
+  const snapshot = storage.getStore();
+  if (snapshot?.pool === original(pool)) await closeSnapshot(snapshot, true);
+}
+
 /** Opening is lazy: parsing and ENS resolution happen before a database lease. */
 export async function withOwnershipRequest<T>(
   pool: Pool,
@@ -82,21 +145,7 @@ export async function withOwnershipRequest<T>(
     succeeded = true;
     return result;
   } finally {
-    await snapshot.queue;
-    if (snapshot.client) {
-      const client = snapshot.client;
-      let discard = false;
-      try {
-        await client.query(
-          succeeded && !snapshot.failed ? "COMMIT" : "ROLLBACK"
-        );
-      } catch (error) {
-        discard = true;
-        throw error;
-      } finally {
-        client.release(discard);
-      }
-    }
+    await closeSnapshot(snapshot, succeeded);
   }
 }
 
@@ -124,16 +173,15 @@ export async function apiReadTransaction<T>(
     });
   }
   const client = await pool.connect();
+  let succeeded = false;
   try {
     await client.query("BEGIN READ ONLY");
+    assertConnected(client);
     const result = await task(client);
-    await client.query("COMMIT");
+    succeeded = true;
     return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
   } finally {
-    client.release();
+    await finishTransaction(client, succeeded);
   }
 }
 

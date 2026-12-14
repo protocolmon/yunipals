@@ -60,7 +60,11 @@ export const apiPool = requestSnapshotPool(
   })
 );
 
-apiPool.on("error", (error) => console.error("API database pool error", error));
+apiPool.on("error", (error) =>
+  console.error("API database pool error", {
+    code: "code" in error ? error.code : "unavailable"
+  })
+);
 
 let previousWaiting = 0;
 const poolMonitor = setInterval(() => {

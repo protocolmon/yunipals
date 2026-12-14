@@ -75,6 +75,7 @@ import {
 } from "./visibility.js";
 import {
   apiReadTransaction,
+  finishRequestReads,
   withOwnershipRequest,
   ownershipRequestFingerprint
 } from "../ownership/request-snapshot.js";
@@ -133,6 +134,7 @@ const isDatabaseUnavailable = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   return (
     [
+      "25P03",
       "55P03",
       "57014",
       "53300",
@@ -143,7 +145,7 @@ const isDatabaseUnavailable = (error: unknown) => {
       "08003",
       "08006"
     ].includes(code) ||
-    /timeout|connection terminated|connection refused|projection_generation_unavailable|derived_snapshot_pending/i.test(
+    /timeout|connection terminated|connection refused|connection error and is not queryable|projection_generation_unavailable|derived_snapshot_pending/i.test(
       message
     )
   );
@@ -166,8 +168,8 @@ app.onError((error, c) => {
     return c.json({ error: "ownership_source_unavailable" }, 503);
   if (isDatabaseUnavailable(error)) {
     console.error("API database request unavailable", {
-      path: c.req.path,
-      error: error.message
+      route: c.req.routePath,
+      code: "code" in error ? error.code : "unavailable"
     });
     return c.json({ error: "database_unavailable" }, 503);
   }
@@ -1165,10 +1167,11 @@ app.get("/v1/tokens", async (c) => {
     const result = { rows };
     return { result, durationMs: performance.now() - started };
   })();
-  // Shared count work has its own deadline. Settle both branches without
-  // cancelling a loader still used by another request.
+  // Count loaders enqueue their SQL before the page. A duplicate request
+  // only borrows the result, so release its snapshot after page enrichment
+  // even if the original count is still running.
   const [pageRead, countRead] = await Promise.allSettled([
-    resultPromise,
+    resultPromise.finally(() => finishRequestReads(pool)),
     countPromise
   ]);
   if (pageRead.status === "rejected" || countRead.status === "rejected") {
