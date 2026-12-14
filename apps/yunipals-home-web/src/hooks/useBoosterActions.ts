@@ -22,6 +22,10 @@ import {
   saveBoosterTransaction
 } from "@/lib/boosters";
 import {
+  reservedDailyOriginals,
+  reservationNotice
+} from "@/lib/boosterDailyClaims";
+import {
   boosterPurchaseAbi,
   boosterPurchaseData,
   readBoosterPurchaseLimit,
@@ -501,7 +505,21 @@ export function useBoosterActions() {
       let gas = 0n;
       let networkFee: bigint | null = null;
       if (!permit) {
-        await client.call(transaction);
+        try {
+          await client.call(transaction);
+        } catch (cause) {
+          if (action.kind === "claim") {
+            const reserved = await reservedDailyOriginals(
+              client,
+              deployment.monsters,
+              account,
+              [action.originalId]
+            ).catch(() => null);
+            if (reserved?.has(action.originalId))
+              throw new Error(reservationNotice([action.originalId]));
+          }
+          throw cause;
+        }
         const estimate = await client.estimateGas(transaction);
         gas = (estimate * 120n) / 100n;
         const l1Fee = await estimateL1Fee(client, { ...transaction, gas });

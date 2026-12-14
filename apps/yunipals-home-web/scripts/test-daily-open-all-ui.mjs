@@ -21,8 +21,8 @@ const { values } = parseArgs({
 const root = fileURLToPath(new URL("..", import.meta.url));
 const modules = {
   "virtual:daily-fixture.ts": `
-import {BaseError,decodeFunctionData,encodeEventTopics,encodeAbiParameters,encodeFunctionData,parseAbiParameters} from 'viem';
-import {boosterPacksAbi} from '@protopals/yunipals-market-core/boosterAbi';
+import {BaseError,ContractFunctionRevertedError,encodeErrorResult,decodeFunctionData,encodeEventTopics,encodeAbiParameters,encodeFunctionData,parseAbiParameters} from 'viem';
+import {boosterPacksAbi,yunipalMonstersAbi} from '@protopals/yunipals-market-core/boosterAbi';
 import {dailyClaimManyAbi} from '/src/lib/boosterDailyClaims';
 export const owner='0x1111111111111111111111111111111111111111';
 const engine='0x2222222222222222222222222222222222222222';
@@ -106,6 +106,16 @@ export const fetchIndexedBoosterRequest=async(_engine,id)=>({chainId:8453,engine
  id:'8453:'+engine+':'+id,engine,requestId:id,originalKey:'8453:'+monsters+':'+String(BigInt(id)-2n),payer:owner,paid:'0',ruleHash:zero,quantity:2,opening:false,status:window.__revealed?'completed':'pending',transactionHash:hash
 }});
 export const client={
+ async multicall({contracts}){
+  return contracts.map(({address,abi,functionName,args})=>{
+   if(address!==monsters||functionName!=='assertClaimAvailable'||args[1]!==owner)throw Error('Incorrect reservation check');
+   const id=String(args[0]);
+   if(window.__unknown===id)return {status:'failure',error:Error('Unknown revert')};
+   if(!window.__reserved?.includes(id))return {status:'success'};
+   const data=encodeErrorResult({abi:yunipalMonstersAbi,errorName:'OriginalReserved'});
+   return {status:'failure',error:new BaseError('Reverted',{cause:new ContractFunctionRevertedError({abi,functionName,data})})};
+  });
+ },
  async estimateFeesPerGas(){return {maxFeePerGas:1n,maxPriorityFeePerGas:1n};},
  async getFeeHistory(){
   if(window.__historyUnavailable)throw Error('Fee history unavailable');
@@ -115,6 +125,7 @@ export const client={
  async call({data,value,maxFeePerGas,maxPriorityFeePerGas}){
   const decoded=decodeFunctionData({abi:[...boosterPacksAbi,...dailyClaimManyAbi],data});
   if(decoded.functionName==='claim'){
+   if(window.__reserved?.includes(String(decoded.args[0]))||window.__unknown===String(decoded.args[0]))throw Error('Execution reverted for an unknown reason.');
    if(value!==decoded.args[2])throw Error('Reviewed budget differs from sent ETH');
    if(value<vrfPrice(maxPriorityFeePerGas))throw Error('VRF price exceeds budget');
   }
@@ -297,7 +308,7 @@ try {
     await page.reload();
     await page.evaluate((config) => Object.assign(window, config), config);
     await page
-      .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+      .getByRole("button", { name: "2 daily credits. Open daily cards." })
       .click();
     await page
       .getByRole("button", { name: "Open next round", exact: true })
@@ -366,6 +377,58 @@ try {
   await page.getByRole("dialog", { name: "Your pack", exact: true }).waitFor();
   console.log(
     "PASS: paginated originals combine in one atomic wallet call and resume their reveal"
+  );
+
+  await visit({ __count: 112, __singleCredit: true, __reserved: ["9", "11"] });
+  await page.getByText("110 available cards", { exact: true }).waitFor();
+  await page.getByText(/Originals #9, #11 are reserved/).waitFor();
+  await page.getByText("11 wallet confirmations", { exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Open 110 cards", exact: true })
+    .click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => window.__bundleGroups.flat()),
+    Array.from({ length: 112 }, (_, i) => String(i + 7)).filter(
+      (id) => id !== "9" && id !== "11"
+    )
+  );
+  console.log(
+    "PASS reserved originals stay out of the review and all eleven wallet bundles"
+  );
+
+  await visit({ __reserved: ["7", "8"] });
+  await page.getByText(/Originals #7, #8 are reserved/).waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__batchAttempts || window.__sends || 0),
+    0
+  );
+  await page.evaluate(() => {
+    window.__reserved = ["7"];
+  });
+  await page.getByRole("button", { name: "Refresh remaining cards" }).click();
+  await page.getByText(/Original #7 is reserved/).waitFor();
+  assert.equal(await contributors.getByRole("listitem").count(), 1);
+  await page
+    .getByRole("button", { name: "Open 2 cards in one bundle" })
+    .click();
+  await page.getByRole("button", { name: "View daily opening 1" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__sentGroups), [["8"]]);
+  console.log(
+    "PASS all reserved explains the lock and refresh rechecks before sending a single opening"
+  );
+
+  await visit({ __unknown: "8" });
+  await page.getByText(/Execution reverted for an unknown reason/).waitFor();
+  assert.equal(await contributors.count(), 0);
+  assert.equal(
+    await page.evaluate(() => window.__batchAttempts || window.__sends || 0),
+    0
+  );
+  console.log(
+    "PASS unrecognized simulation failures still block the entire review"
   );
 
   await visit({
@@ -493,7 +556,7 @@ try {
   assert.equal(saved, true);
   await page.reload();
   await page
-    .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+    .getByRole("button", { name: "2 daily credits. Open daily cards." })
     .click();
   await page
     .getByRole("button", { name: "Check opening status", exact: true })
@@ -636,7 +699,7 @@ try {
   );
   await page.reload();
   await page
-    .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+    .getByRole("button", { name: "2 daily credits. Open daily cards." })
     .click();
   await page
     .getByRole("button", { name: "Check opening status", exact: true })
