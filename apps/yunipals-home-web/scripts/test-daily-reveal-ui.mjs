@@ -201,7 +201,7 @@ try {
   const visit = () => page.goto(origin + "/__daily-reveal");
   const openDaily = async () => {
     const trigger = page.getByRole("button", {
-      name: "2 daily cards ready. Open daily cards."
+      name: "2 daily credits. Open daily cards."
     });
     if ((await trigger.getAttribute("aria-expanded")) !== "true")
       await trigger.click();
@@ -273,14 +273,14 @@ try {
   // A resumed request survives its pendingRequest field being cleared.
   await visit();
   await page
-    .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+    .getByRole("button", { name: "2 daily credits. Open daily cards." })
     .waitFor();
   await page.evaluate(async () => {
     window.__pending = true;
     await window.__refreshOriginals();
   });
   await page
-    .getByRole("button", { name: "2 daily cards ready. Open daily cards." })
+    .getByRole("button", { name: "2 daily credits. Open daily cards." })
     .click();
   await page
     .getByRole("button", { name: "View pending daily cards from original #7" })

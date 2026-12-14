@@ -12,7 +12,10 @@ import { YunipalsLoader } from "@/components/YunipalsLoader";
 import type { useDailyClaimAll } from "@/hooks/useDailyClaimAll";
 import { cn } from "@/lib/utils";
 import { formatRoundedAmount } from "@/lib/format";
-import { dailyWalletCallLimit } from "@/lib/boosterDailyClaims";
+import {
+  dailyWalletCallLimit,
+  reservationNotice
+} from "@/lib/boosterDailyClaims";
 import { useBoosterOpening } from "@/providers/BoosterOpeningProvider";
 import { boosterButtonClass } from "./BoosterActionButton";
 import { BoosterOriginalThumbnail } from "./BoosterOriginalThumbnail";
@@ -70,6 +73,11 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
               From {review.calls.length}{" "}
               {review.calls.length === 1 ? "Yunipal" : "Yunipals"}
             </p>
+            {review.reservedIds.length > 0 && (
+              <p className="mt-2 break-words text-sm text-ink">
+                {reservationNotice(review.reservedIds)}
+              </p>
+            )}
             <ul
               aria-label="Yunipals contributing available cards"
               className="mt-4 grid max-h-72 grid-cols-3 gap-x-3 gap-y-4 overflow-y-auto p-1 sm:max-h-96 sm:grid-cols-5"

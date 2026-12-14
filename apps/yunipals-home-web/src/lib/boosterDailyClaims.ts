@@ -1,5 +1,6 @@
 import {
   BaseError,
+  ContractFunctionRevertedError,
   encodeFunctionData,
   formatEther,
   parseAbi,
@@ -10,7 +11,8 @@ import {
 import { estimateL1Fee } from "viem/op-stack";
 import {
   boosterPacksAbi,
-  packRegistryAbi
+  packRegistryAbi,
+  yunipalMonstersAbi
 } from "@protopals/yunipals-market-core/boosterAbi";
 import {
   boosterBatchSize,
@@ -178,16 +180,59 @@ export async function allDailyOriginals(
   return items;
 }
 
+// claimable counts credits even while the collection has locked the original.
+// Multicall preserves the custom revert data that some RPCs omit from eth_call.
+// Only a decoded reservation may remove a card. Older collections and other
+// failures still go through the full owner simulation below.
+export async function reservedDailyOriginals(
+  client: Pick<PublicClient, "multicall">,
+  monsters: Address,
+  account: Address,
+  ids: string[]
+) {
+  const reserved = new Set<string>();
+  if (!ids.length) return reserved;
+  const results = await client.multicall({
+    allowFailure: true,
+    contracts: ids.map((id) => ({
+      address: monsters,
+      abi: yunipalMonstersAbi,
+      functionName: "assertClaimAvailable" as const,
+      args: [BigInt(id), account] as const
+    }))
+  });
+  results.forEach((result, index) => {
+    if (result.status !== "failure" || !(result.error instanceof BaseError))
+      return;
+    const revert = result.error.walk(
+      (cause) => cause instanceof ContractFunctionRevertedError
+    );
+    if (
+      revert instanceof ContractFunctionRevertedError &&
+      revert.data?.errorName === "OriginalReserved"
+    )
+      reserved.add(ids[index]);
+  });
+  return reserved;
+}
+
+export function reservationNotice(ids: string[]) {
+  const labels = ids.map((id) => `#${id}`).join(", ");
+  return ids.length === 1
+    ? `Original ${labels} is reserved and cannot open daily cards until released.`
+    : `Originals ${labels} are reserved and cannot open daily cards until released.`;
+}
+
 export async function quoteDailyClaims(
   client: PublicClient,
   account: Address,
   deployment: DailyDeployment,
-  claims: DailyClaim[],
+  candidates: DailyClaim[],
   walletBatch = false,
   onProgress?: (done: number, total: number) => void
 ) {
   const expiresAt = Date.now() + 600_000;
-  const [fees, block, nativeLimit] = await Promise.all([
+  const [fees, block, nativeLimit, reserved] = await Promise.all([
     client.estimateFeesPerGas(),
     client.getBlock({ blockTag: "latest" }),
     client
@@ -196,8 +241,20 @@ export async function quoteDailyClaims(
         abi: dailyClaimManyAbi,
         functionName: "MAX_CLAIM_ORIGINALS"
       })
-      .catch(() => 0)
+      .catch(() => 0),
+    reservedDailyOriginals(
+      client,
+      deployment.monsters,
+      account,
+      candidates.map(({ original }) => original.tokenId)
+    )
   ]);
+  const reservedIds = [...reserved];
+  const claims = candidates.filter(
+    ({ original }) => !reserved.has(original.tokenId)
+  );
+  if (!claims.length && reserved.size)
+    throw new Error(reservationNotice(reservedIds));
   const native = nativeLimit > 0 && nativeLimit <= 20;
   const atomic = walletBatch && !native && claims.length > 1;
   const randomnessGasPrice = atomic
@@ -304,7 +361,9 @@ export async function quoteDailyClaims(
   }
   if (!calls.length)
     throw new Error(
-      "No daily cards are ready to open. Pending cards must finish first."
+      reserved.size
+        ? reservationNotice(reservedIds)
+        : "No daily cards are ready to open. Pending cards must finish first."
     );
   const value = calls.reduce((total, call) => total + call.value, 0n);
   let networkFee = calls.reduce((total, call) => total + call.networkFee, 0n);
@@ -363,6 +422,7 @@ export async function quoteDailyClaims(
   );
   return {
     calls,
+    reservedIds,
     value,
     networkFee,
     requiredBalance,

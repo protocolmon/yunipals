@@ -10,9 +10,58 @@ import { fetchPortalStatus, portalApiUrl } from "@/lib/portals";
 
 export type ArtworkCard = { collection: string; tokenId: string };
 
+// A collection page mounts dozens of cards at once. Start each timeout only
+// when the request actually runs. Detail views never wait behind thumbnails.
+const waiting = new Set<() => void>();
+let activeThumbnails = 0;
+async function fetchGradedArtwork(
+  source: string,
+  signal: AbortSignal,
+  thumbnail: boolean
+) {
+  const load = () =>
+    fetchMonsterArtwork(
+      source,
+      AbortSignal.any([signal, AbortSignal.timeout(10000)])
+    );
+  if (!thumbnail) return load();
+  signal.throwIfAborted();
+  if (activeThumbnails < 3) {
+    activeThumbnails++;
+  } else {
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        signal.removeEventListener("abort", cancel);
+        resolve();
+      };
+      const cancel = () => {
+        waiting.delete(start);
+        reject(signal.reason);
+      };
+      waiting.add(start);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+  }
+  try {
+    signal.throwIfAborted();
+    return await load();
+  } finally {
+    const next = waiting.values().next().value;
+    if (next) {
+      waiting.delete(next);
+      next();
+    } else activeThumbnails--;
+  }
+}
+
 /** Variant artwork is immutable; an individual graded card's display is not.
  * Load original art independently; validate the deployment before graded art. */
-export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
+export function useBoosterArtwork(
+  uri: string | undefined,
+  card?: ArtworkCard,
+  display: "full" | "thumbnail" = "full"
+) {
+  const thumbnail = display === "thumbnail";
   const inspect = Boolean(environment.portalsEnabled && card && uri);
   const status = useQuery({
     queryKey: ["portals", "active"],
@@ -42,15 +91,11 @@ export function useBoosterArtwork(uri: string | undefined, card?: ArtworkCard) {
   const source = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
-    queryFn: ({ signal }) =>
-      fetchMonsterArtwork(
-        source,
-        AbortSignal.any([signal, AbortSignal.timeout(10000)])
-      ),
+    queryFn: ({ signal }) => fetchGradedArtwork(source, signal, thumbnail),
     enabled: Boolean(portalCard),
-    staleTime: 5000,
-    retry: 1,
-    refetchInterval: portalCard ? 15000 : false
+    staleTime: thumbnail ? 30000 : 5000,
+    retry: thumbnail ? false : 1,
+    refetchInterval: portalCard ? (thumbnail ? 60000 : 15000) : false
   });
   // Keep successful artwork visible while a background refresh is unavailable.
   const graded = portalCard ? query.data : undefined;

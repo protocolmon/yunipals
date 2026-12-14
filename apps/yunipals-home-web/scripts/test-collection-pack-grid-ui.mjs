@@ -413,7 +413,13 @@ try {
     .first()
     .waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await editions().getByRole("link").count(), 4);
+  assert.deepEqual(await editions().getByRole("link").allTextContents(), [
+    "OG",
+    "OG Base",
+    "TCG",
+    "Islands",
+    "Comics"
+  ]);
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth
@@ -441,7 +447,12 @@ try {
     .waitFor();
   await page.getByRole("button", { name: "Account menu", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Account menu" });
-  assert.equal(await menu.getByRole("menuitem").count(), 5);
+  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
+    "My OG collection",
+    "My TCG collection",
+    "My orders",
+    "Wallet settings"
+  ]);
   await menu
     .getByRole("menuitem", { name: "My OG collection", exact: true })
     .click();
@@ -458,7 +469,7 @@ try {
   assert.equal(await menu.count(), 0);
   assert.equal(new URL(page.url()).searchParams.get("edition"), "tcg");
   checks.push(
-    "connected wallet menu exposes three destinations and dismisses on same-page edition changes"
+    "connected wallet menu exposes both collections and orders and dismisses on same-page edition changes"
   );
 
   leak = true;

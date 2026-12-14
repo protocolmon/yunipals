@@ -31,7 +31,7 @@ export function BoosterArtwork({
   card?: ArtworkCard;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const query = useBoosterArtwork(uri, card);
+  const query = useBoosterArtwork(uri, card, display);
   const fallbackNotice = query.isOriginalFallback ? (
     <span className="sr-only">Original artwork</span>
   ) : null;

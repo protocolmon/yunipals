@@ -106,13 +106,13 @@ export function CollectionDailyPulls() {
         className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-grape/20 bg-lavender/40 px-4 py-2.5 text-sm font-bold text-grape transition hover:bg-lavender/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape focus-visible:ring-offset-2"
         aria-label={
           ready
-            ? `${ready} daily cards ready. Open daily cards.`
+            ? `${count} daily ${ready === 1n && !originals.hasNextPage ? "credit" : "credits"}. Open daily cards.`
             : "Check your daily cards"
         }
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpenWallet(open ? null : address.toLowerCase())}
-        title="Your available daily cards"
+        title="Your daily card credits"
       >
         <Gift size={19} aria-hidden="true" />
         <span>Daily cards</span>
@@ -134,14 +134,13 @@ export function CollectionDailyPulls() {
                 className="mt-1 text-sm font-bold text-grape"
                 aria-live="polite"
               >
-                {count} available{" "}
-                {ready === 1n && !originals.hasNextPage ? "card" : "cards"}
+                {count} daily{" "}
+                {ready === 1n && !originals.hasNextPage ? "credit" : "credits"}
               </p>
             )}
             <p className="mt-1 text-xs text-muted">
-              Open available daily cards together. Expiring packs must be
-              claimed within their daily window; older packs keep unused claims
-              saved.
+              Each round skips reserved originals. Claim expiring credits within
+              their daily window. Older packs keep unused credits.
             </p>
             <button
               type="button"
@@ -192,7 +191,7 @@ export function CollectionDailyPulls() {
                             item,
                             clock.data
                           ).claimable.toString()}{" "}
-                          available
+                          accrued
                         </span>
                       )}
                     </span>

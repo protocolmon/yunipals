@@ -3,31 +3,43 @@ import { z } from "zod";
 import type { PortalAssets } from "../portals/assets.js";
 import type { Hex } from "viem";
 
+// Match the provider's strict schema to the local validator. Without these
+// bounds, a completed response may still be unusable for the saved artwork.
+const maxVertices = 180;
+const maxParts = 8;
+const maxHighlights = 80;
+const maxRadius = 30;
 const coordinate = z.number().finite().min(0).max(1000);
 const point = z.object({ x: coordinate, y: coordinate }).strict();
-const polygon = z.array(point).min(3).max(180);
+const polygon = z.array(point).min(3).max(maxVertices);
 export const holoGeometrySchema = z
   .object({
     card: polygon,
     window: polygon,
-    monster: z.array(polygon).min(1).max(8),
+    monster: z.array(polygon).min(1).max(maxParts),
     highlights: z
       .array(
         point
-          .extend({ radius: z.number().finite().positive().max(30) })
+          .extend({ radius: z.number().finite().positive().max(maxRadius) })
           .strict()
       )
-      .max(80)
+      .max(maxHighlights)
   })
   .strict();
 export type HoloGeometry = z.infer<typeof holoGeometrySchema>;
+const coordinateJson = { type: "number", minimum: 0, maximum: 1000 };
 const pointJson = {
   type: "object",
   additionalProperties: false,
   required: ["x", "y"],
-  properties: { x: { type: "number" }, y: { type: "number" } }
+  properties: { x: coordinateJson, y: coordinateJson }
 };
-const polygonJson = { type: "array", items: pointJson };
+const polygonJson = {
+  type: "array",
+  minItems: 3,
+  maxItems: maxVertices,
+  items: pointJson
+};
 export const holoGeometryJsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -35,13 +47,22 @@ export const holoGeometryJsonSchema = {
   properties: {
     card: polygonJson,
     window: polygonJson,
-    monster: { type: "array", items: polygonJson },
+    monster: {
+      type: "array",
+      minItems: 1,
+      maxItems: maxParts,
+      items: polygonJson
+    },
     highlights: {
       type: "array",
+      maxItems: maxHighlights,
       items: {
         ...pointJson,
         required: ["x", "y", "radius"],
-        properties: { ...pointJson.properties, radius: { type: "number" } }
+        properties: {
+          ...pointJson.properties,
+          radius: { type: "number", exclusiveMinimum: 0, maximum: maxRadius }
+        }
       }
     }
   }
@@ -74,8 +95,21 @@ function area(points: HoloGeometry["card"]) {
   );
 }
 
-export function renderHoloLayers(image: Uint8Array, raw: unknown) {
+export function validateHoloGeometry(raw: unknown) {
   const geometry = holoGeometrySchema.parse(raw);
+  if (
+    area(geometry.card) < 400_000 ||
+    area(geometry.window) < 150_000 ||
+    area(geometry.window) >= area(geometry.card) ||
+    geometry.monster.reduce((sum, p) => sum + area(p), 0) < 15_000 ||
+    geometry.monster.some((p) => area(p) > 750_000)
+  )
+    throw new Error("Implausible holo segmentation; retry calibration.");
+  return geometry;
+}
+
+export function renderHoloLayers(image: Uint8Array, raw: unknown) {
+  const geometry = validateHoloGeometry(raw);
   const png = Buffer.from(image);
   if (
     png.length < 24 ||
@@ -92,14 +126,6 @@ export function renderHoloLayers(image: Uint8Array, raw: unknown) {
     width * height > 10_000_000
   )
     throw new Error("Unsupported holo artwork dimensions.");
-  if (
-    area(geometry.card) < 400_000 ||
-    area(geometry.window) < 150_000 ||
-    area(geometry.window) >= area(geometry.card) ||
-    geometry.monster.reduce((sum, p) => sum + area(p), 0) < 15_000 ||
-    geometry.monster.some((p) => area(p) > 750_000)
-  )
-    throw new Error("Implausible holo segmentation; retry calibration.");
   const shape = (points: HoloGeometry["card"], fill: string) =>
     `<polygon points="${points.map((p) => `${p.x},${p.y}`).join(" ")}" fill="${fill}"/>`;
   const body = (fill: string) =>
