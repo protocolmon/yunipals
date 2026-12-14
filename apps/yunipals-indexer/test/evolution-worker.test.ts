@@ -215,13 +215,35 @@ describe("evolution generation", () => {
           ai,
           submit
         );
-        const job = (await store.claim("1", hash, worker.policy))!;
+        let job = (await store.claim("1", hash, worker.policy))!;
         await expect(worker.process(job)).rejects.toThrow(
           "segmentation unavailable"
         );
         expect(ai.editImages).toHaveBeenCalledTimes(1);
         expect(submit).not.toHaveBeenCalled();
+        // The image exists, but storage fails partway through saving masks.
+        const put = assets.put.bind(assets);
+        vi.spyOn(assets, "put")
+          .mockImplementationOnce(put)
+          .mockRejectedValueOnce(new Error("storage unavailable"));
+        await expect(worker.process(job)).rejects.toThrow(
+          "storage unavailable"
+        );
+        await store.release(job);
+        await db.query(
+          "UPDATE evolution_v1_job SET retry_at=now()-interval '1 second'"
+        );
+        job = (await store.claim("1", hash, worker.policy))!;
+        expect(job.progress.calibration?.geometry).toEqual(geometry);
+        expect(job.progress.holo).toBeUndefined();
+        expect(submit).not.toHaveBeenCalled();
+        const mismatched = structuredClone(job);
+        mismatched.progress.calibration!.imageHash = otherHash;
+        await expect(worker.process(mismatched)).rejects.toThrow(
+          "Saved calibration"
+        );
         await expect(worker.process(job)).rejects.toThrow("RPC failure");
+        expect(job.progress.calibration).toBeUndefined();
         expect(ai.editImages).toHaveBeenCalledTimes(1);
         expect(job.progress.artifact?.metadataHash).toBeTruthy();
         const metadata = JSON.parse(
@@ -272,6 +294,105 @@ describe("evolution generation", () => {
       }
     }
   );
+  it("logs bounded calibration failures, releases the job and never caches invalid geometry", async () => {
+    const policy = evolutionRenderingHash(portalModels);
+    const reader = {
+      jobs: async () => ({
+        rows: [{ value: { requestId: "1", renderingPolicy: policy } }],
+        block: 100n,
+        hash
+      })
+    } as unknown as EvolutionReader;
+    const chain = {
+      client: { getBlock: async () => ({ hash }) },
+      assertBindings: async () => {},
+      binding: async () => hash,
+      fusionLevel: async () => 1
+    } as unknown as EvolutionChain;
+    const progress = {
+      parents: [leaf("1"), leaf("2")],
+      prompt: "private prompt",
+      image: { uri: "private URI", hash }
+    };
+    const store = {
+      claim: async () => ({ requestId: "1", policy, attempts: 5, progress }),
+      save: vi.fn(),
+      release: vi.fn()
+    };
+    const request = vi.fn<typeof fetch>();
+    const provider = new OpenAIPortalAI("private key", portalModels, request);
+    const worker = new EvolutionWorker(
+      reader,
+      chain,
+      store as unknown as EvolutionStore,
+      { input: async () => png } as unknown as PortalAssets,
+      provider
+    );
+    vi.spyOn(worker, "verify").mockResolvedValue({
+      block: 100n,
+      request: { parentA: 1n, parentB: 2n, completed: false, ready: true }
+    } as Awaited<ReturnType<EvolutionWorker["verify"]>>);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const completed = (text: string) =>
+        Response.json({
+          model: portalModels.grading,
+          status: "completed",
+          output: [
+            { type: "message", content: [{ type: "output_text", text }] }
+          ]
+        });
+      const responses = [
+        [new Response("private response", { status: 429 }), "http_429"],
+        [
+          Response.json({
+            model: portalModels.grading,
+            status: "incomplete",
+            incomplete_details: { reason: "max_output_tokens" },
+            output: []
+          }),
+          "output_limit"
+        ],
+        [completed("private text"), "invalid_json"],
+        [
+          completed(
+            JSON.stringify({
+              ...geometry,
+              monster: [Array(181).fill({ x: 1, y: 2 })]
+            })
+          ),
+          "monster_too_big"
+        ]
+      ] as const;
+      for (const [response, reason] of responses) {
+        request.mockResolvedValueOnce(response);
+        await worker.tick();
+        expect(JSON.parse(log.mock.calls.at(-1)![0])).toEqual({
+          event: "evolution_job_retry",
+          requestId: "1",
+          attempt: 5,
+          stage: "holo",
+          step: "calibrate",
+          reason
+        });
+      }
+      request.mockResolvedValueOnce(
+        completed(JSON.stringify({ ...geometry, window: geometry.card }))
+      );
+      await worker.tick();
+      expect(JSON.parse(log.mock.calls.at(-1)![0])).toMatchObject({
+        stage: "holo",
+        step: "validate_geometry"
+      });
+      expect(store.release).toHaveBeenCalledTimes(responses.length + 1);
+      expect(store.save).not.toHaveBeenCalled();
+      expect(progress).not.toHaveProperty("calibration");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("retries saved VRF settlement without creating fresh randomness", async () => {
     const settle = vi.fn(async () => otherHash);
     const reader = {

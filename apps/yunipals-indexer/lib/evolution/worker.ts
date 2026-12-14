@@ -1,7 +1,11 @@
 import { adventureAbi } from "@protopals/yunipals-market-core/evolutionAbi";
 import type { Hex } from "viem";
+import { ZodError } from "zod";
 import type { PortalAssets } from "../portals/assets.js";
-import type { OpenAIPortalAI } from "../portals/provider.js";
+import {
+  PortalResponseError,
+  type OpenAIPortalAI
+} from "../portals/provider.js";
 import { EvolutionReader } from "../../../../packages/yunipals-indexer-server/src/evolution.js";
 import {
   cardFinishes,
@@ -10,12 +14,47 @@ import {
 } from "@protopals/yunipals-market-core/serums";
 import { evolutionPrompt, evolutionRenderingHash } from "./art.js";
 import type { EvolutionChain } from "./chain.js";
-import { saveHoloLayers } from "./holo.js";
+import { saveHoloLayers, validateHoloGeometry } from "./holo.js";
 import type {
   EvolutionArtifact,
   EvolutionJob,
   EvolutionStore
 } from "./store.js";
+
+type HoloStep =
+  | "verify"
+  | "read_image"
+  | "calibrate"
+  | "validate_geometry"
+  | "save_calibration"
+  | "check_calibration"
+  | "render_layers"
+  | "save_layers";
+
+// Never log model text, arbitrary exception messages, request URLs or image data.
+function holoFailureReason(error: unknown) {
+  if (error instanceof PortalResponseError) {
+    const status = error.status;
+    return status && Number.isInteger(status) && status >= 400 && status <= 599
+      ? `http_${status}`
+      : error.reason;
+  }
+  if (error instanceof ZodError) {
+    const issue = error.issues[0];
+    const field = issue?.path[0];
+    if (
+      field === "card" ||
+      field === "window" ||
+      field === "monster" ||
+      field === "highlights"
+    )
+      return `${field}_${issue.code}`;
+    return "invalid_response";
+  }
+  if (error instanceof SyntaxError) return "invalid_json";
+  if (error instanceof Error && error.name === "TimeoutError") return "timeout";
+  return "failed";
+}
 
 export class EvolutionWorker {
   readonly policy: Hex;
@@ -128,9 +167,12 @@ export class EvolutionWorker {
         const binding = await this.chain.binding(id, batch.block);
         const job = await this.store.claim(id.toString(), binding, this.policy);
         if (!job) continue;
+        let step: HoloStep | undefined;
         try {
-          await this.process(job);
-        } catch {
+          await this.process(job, (current) => {
+            step = current;
+          });
+        } catch (error) {
           // Do not persist provider payloads, secrets or misleading completion states.
           await this.store.release(job);
           console.error(
@@ -138,12 +180,13 @@ export class EvolutionWorker {
               event: "evolution_job_retry",
               requestId: job.requestId,
               attempt: job.attempts,
-              stage: job.progress.artifact
-                ? "submission"
-                : job.progress.holo
-                  ? "metadata"
-                  : job.progress.image
-                    ? "holo"
+              ...(step ? { step, reason: holoFailureReason(error) } : {}),
+              stage: step
+                ? "holo"
+                : job.progress.artifact
+                  ? "submission"
+                  : job.progress.holo
+                    ? "metadata"
                     : "generation"
             })
           );
@@ -178,8 +221,10 @@ export class EvolutionWorker {
       return { request, block: context.block };
     });
   }
-  async process(job: EvolutionJob) {
+  async process(job: EvolutionJob, onHoloStep?: (step?: HoloStep) => void) {
     const id = BigInt(job.requestId);
+    if (job.progress.image && !job.progress.holo && !job.progress.artifact)
+      onHoloStep?.("verify");
     const { request, block } = await this.verify(job);
     if (request.completed) {
       await this.store.release(job, true);
@@ -233,13 +278,38 @@ export class EvolutionWorker {
     }
     if (!job.progress.holo && !job.progress.artifact) {
       // Calibrate the completed artwork, never reuse masks from either parent.
-      // A segmentation retry retains the already-paid image checkpoint.
+      onHoloStep?.("verify");
       await this.verify(job);
+      onHoloStep?.("read_image");
       const image = await this.assets.input(
         job.progress.image.uri,
         job.progress.image.hash
       );
-      const calibrated = await this.ai.calibrateHolo(image);
+      // Save only usable geometry, before any layer writes. A failed asset
+      // write must not trigger another paid calibration for this same image.
+      if (!job.progress.calibration) {
+        onHoloStep?.("calibrate");
+        const result = await this.ai.calibrateHolo(image);
+        onHoloStep?.("validate_geometry");
+        job.progress.calibration = {
+          imageHash: job.progress.image.hash,
+          geometry: validateHoloGeometry(result.geometry),
+          model: result.model,
+          usage: result.usage
+        };
+        onHoloStep?.("save_calibration");
+        await this.store.save(job);
+      }
+      onHoloStep?.("check_calibration");
+      const calibrated = job.progress.calibration;
+      if (
+        calibrated.imageHash !== job.progress.image.hash ||
+        calibrated.model !== this.ai.policy.grading
+      )
+        throw new Error(
+          "Saved calibration does not match the artwork and policy."
+        );
+      onHoloStep?.("render_layers");
       job.progress.holo = {
         layers: await saveHoloLayers(
           this.assets,
@@ -250,7 +320,10 @@ export class EvolutionWorker {
         model: calibrated.model,
         usage: calibrated.usage
       };
+      delete job.progress.calibration;
+      onHoloStep?.("save_layers");
       await this.store.save(job);
+      onHoloStep?.();
     }
     if (!job.progress.artifact) {
       const parents = job.progress.parents;

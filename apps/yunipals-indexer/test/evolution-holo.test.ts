@@ -78,5 +78,22 @@ it("uses the portal model configuration and the exact generated image for bounde
     `data:image/png;base64,${png.toString("base64")}`
   );
   expect(body.text.format.strict).toBe(true);
+  const fields = body.text.format.schema.properties;
+  expect(fields.card).toMatchObject({ minItems: 3, maxItems: 180 });
+  expect(fields.window).toEqual(fields.card);
+  expect(fields.monster).toMatchObject({
+    minItems: 1,
+    maxItems: 8,
+    items: fields.card
+  });
+  expect(fields.card.items.properties.x).toMatchObject({
+    minimum: 0,
+    maximum: 1000
+  });
+  expect(fields.highlights.maxItems).toBe(80);
+  expect(fields.highlights.items.properties.radius).toMatchObject({
+    exclusiveMinimum: 0,
+    maximum: 30
+  });
   expect(body.instructions).toContain("untrusted");
 });

@@ -132,6 +132,22 @@ export interface PortalAI {
   }>;
 }
 
+export class PortalResponseError extends Error {
+  constructor(
+    readonly reason:
+      | "http"
+      | "output_limit"
+      | "incomplete"
+      | "model_mismatch"
+      | "refused"
+      | "missing_output",
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+  }
+}
+
 export class OpenAIPortalAI implements PortalAI {
   constructor(
     private readonly key: string,
@@ -160,8 +176,10 @@ export class OpenAIPortalAI implements PortalAI {
     );
     // Never log request headers, spells, or the provider's raw error payload.
     if (!response.ok)
-      throw new Error(
-        `Portal AI ${endpoint} unavailable (${response.status}).`
+      throw new PortalResponseError(
+        "http",
+        `Portal AI ${endpoint} unavailable (${response.status}).`,
+        response.status
       );
     return (await response.json()) as unknown;
   }
@@ -262,7 +280,8 @@ export class OpenAIPortalAI implements PortalAI {
       .object({
         id: z.string().optional(),
         model: z.string(),
-        status: z.literal("completed"),
+        status: z.enum(["completed", "incomplete"]),
+        incomplete_details: z.object({ reason: z.string() }).nullish(),
         usage: z.unknown().optional(),
         output: z.array(
           z
@@ -280,12 +299,30 @@ export class OpenAIPortalAI implements PortalAI {
         )
       })
       .parse(raw);
-    if (parsed.model !== model) throw new Error("Unexpected grading model.");
-    const output = parsed.output
-      .flatMap((o) => o.content ?? [])
+    if (parsed.status === "incomplete")
+      throw new PortalResponseError(
+        parsed.incomplete_details?.reason === "max_output_tokens"
+          ? "output_limit"
+          : "incomplete",
+        "Incomplete structured response."
+      );
+    if (parsed.model !== model)
+      throw new PortalResponseError(
+        "model_mismatch",
+        "Unexpected grading model."
+      );
+    const content = parsed.output.flatMap((o) => o.content ?? []);
+    if (content.some((c) => c.type === "refusal"))
+      throw new PortalResponseError("refused", "Structured response refused.");
+    const output = content
       .filter((c) => c.type === "output_text")
       .map((c) => c.text ?? "")
       .join("");
+    if (!output)
+      throw new PortalResponseError(
+        "missing_output",
+        "Missing structured output."
+      );
     return {
       value: JSON.parse(output) as unknown,
       usage: parsed.usage ?? null,
