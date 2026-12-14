@@ -308,7 +308,7 @@ try {
     await page.reload();
     await page.evaluate((config) => Object.assign(window, config), config);
     await page
-      .getByRole("button", { name: "2 daily credits. Open daily cards." })
+      .getByRole("button", { name: "2+ daily credits. Open daily cards." })
       .click();
     await page
       .getByRole("button", { name: "Open next round", exact: true })
@@ -556,7 +556,7 @@ try {
   assert.equal(saved, true);
   await page.reload();
   await page
-    .getByRole("button", { name: "2 daily credits. Open daily cards." })
+    .getByRole("button", { name: "2+ daily credits. Open daily cards." })
     .click();
   await page
     .getByRole("button", { name: "Check opening status", exact: true })
@@ -699,7 +699,7 @@ try {
   );
   await page.reload();
   await page
-    .getByRole("button", { name: "2 daily credits. Open daily cards." })
+    .getByRole("button", { name: "2+ daily credits. Open daily cards." })
     .click();
   await page
     .getByRole("button", { name: "Check opening status", exact: true })
