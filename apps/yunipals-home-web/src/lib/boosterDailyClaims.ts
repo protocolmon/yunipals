@@ -183,7 +183,8 @@ export async function quoteDailyClaims(
   account: Address,
   deployment: DailyDeployment,
   claims: DailyClaim[],
-  walletBatch = false
+  walletBatch = false,
+  onProgress?: (done: number, total: number) => void
 ) {
   const expiresAt = Date.now() + 600_000;
   const [fees, block, nativeLimit] = await Promise.all([
@@ -210,25 +211,15 @@ export async function quoteDailyClaims(
       }
     : fees;
   const deadline = block.timestamp + 600n;
-  const calls = [];
-  // Bound RPC concurrency for large collections; simulate each claim as its
-  // owner. Wallet batching preserves that sender, unlike a multicall contract.
-  for (const claim of claims) {
-    const packTypeId = BigInt(claim.original.pack.packTypeId);
-    const [pack, available] = await Promise.all([
-      client.readContract({
-        address: deployment.registry,
-        abi: packRegistryAbi,
-        functionName: "getPack",
-        args: [packTypeId]
-      }),
-      client.readContract({
-        address: deployment.engine,
-        abi: boosterPacksAbi,
-        functionName: "claimable",
-        args: [BigInt(claim.original.tokenId)]
-      })
-    ]);
+  // These reads are identical for the same pack and quantity within this
+  // review. Share their promises, including between concurrent originals.
+  const readPack = async (packTypeId: bigint) => {
+    const pack = await client.readContract({
+      address: deployment.registry,
+      abi: packRegistryAbi,
+      functionName: "getPack",
+      args: [packTypeId]
+    });
     if (
       !pack.active ||
       pack.rules.engine.toLowerCase() !== deployment.engine.toLowerCase()
@@ -236,18 +227,38 @@ export async function quoteDailyClaims(
       throw new Error(
         "One of these packs is unavailable. Refresh your daily cards."
       );
-    const quantity = Math.min(
-      claim.quantity,
-      Number(available),
-      pack.rules.maxBatch
-    );
-    if (quantity < 1) continue;
-    const [vrfPrice] = await client.readContract({
-      address: deployment.engine,
-      abi: boosterPacksAbi,
-      functionName: "quote",
-      args: [packTypeId, quantity, randomnessGasPrice]
-    });
+    return pack.rules.maxBatch;
+  };
+  const packs = new Map<bigint, Promise<number>>();
+  const prices = new Map<string, Promise<bigint>>();
+  async function prepareClaim(claim: DailyClaim) {
+    const packTypeId = BigInt(claim.original.pack.packTypeId);
+    const packLimit = packs.get(packTypeId) ?? readPack(packTypeId);
+    packs.set(packTypeId, packLimit);
+    const [maxBatch, available] = await Promise.all([
+      packLimit,
+      client.readContract({
+        address: deployment.engine,
+        abi: boosterPacksAbi,
+        functionName: "claimable",
+        args: [BigInt(claim.original.tokenId)]
+      })
+    ]);
+    const quantity = Math.min(claim.quantity, Number(available), maxBatch);
+    if (quantity < 1) return null;
+    const key = `${packTypeId}:${quantity}`;
+    const price =
+      prices.get(key) ??
+      client
+        .readContract({
+          address: deployment.engine,
+          abi: boosterPacksAbi,
+          functionName: "quote",
+          args: [packTypeId, quantity, randomnessGasPrice]
+        })
+        .then(([amount]) => amount);
+    prices.set(key, price);
+    const vrfPrice = await price;
     const value = vrfPrice + vrfPrice / 10n + 1n;
     const data = encodeFunctionData({
       abi: boosterPacksAbi,
@@ -270,7 +281,7 @@ export async function quoteDailyClaims(
         gas,
         chain: client.chain
       }));
-    calls.push({
+    return {
       ...claim,
       quantity,
       to: deployment.engine,
@@ -279,7 +290,17 @@ export async function quoteDailyClaims(
       gas,
       vrfPrice,
       networkFee
-    });
+    };
+  }
+  // Limit concurrent work while retaining an owner simulation and an exact
+  // fee estimate per original. Keep review and submission order stable.
+  const calls = [];
+  const chunkSize = 4;
+  for (let offset = 0; offset < claims.length; offset += chunkSize) {
+    onProgress?.(offset, claims.length);
+    const chunk = claims.slice(offset, offset + chunkSize);
+    const prepared = await Promise.all(chunk.map(prepareClaim));
+    for (const call of prepared) if (call) calls.push(call);
   }
   if (!calls.length)
     throw new Error(

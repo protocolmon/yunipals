@@ -56,7 +56,15 @@ const settle=(ids,gasPrice,bundled=false)=>{
 const idFrom=data=>decodeFunctionData({abi:boosterPacksAbi,data}).args[0].toString();
 export const wallet={
  async getChainId(){return 8453;},async getAddresses(){return [owner];},
- async getCapabilities(){return {atomic:{status:window.__capability||'supported'}};},
+ async getCapabilities({chainId,account}){
+  if(account!==owner)throw Error('Missing account');
+  window.__lookups=[...(window.__lookups||[]),chainId??'all'];
+  if(chainId===undefined)return window.__allChains??{};
+  if(window.__lookupError)throw Error('Chain filter unavailable');
+  if(window.__noStatus)return {};
+  if(window.__holdStatus)return new Promise(()=>{});
+  return {atomic:{status:window.__capability||'supported'}};
+ },
  async sendCalls({calls,forceAtomic}){
   window.__batchCalls=calls;window.__atomic=forceAtomic;
   const attempt=window.__batchAttempts=(window.__batchAttempts||0)+1;
@@ -123,9 +131,18 @@ export const client={
  async getBlock(){return {timestamp:1792740601n};},
  async readContract({functionName,args}){
   if(functionName==='MAX_CLAIM_ORIGINALS'){if(window.__native)return 20;throw Error('Unsupported');}
-  if(functionName==='getPack')return {active:true,rules:{engine,maxBatch:7}};
-  if(functionName==='claimable')return window.__claimed?.includes(String(args[0]))?0:2;
-  if(functionName==='quote')return [vrfPrice(args[2])];
+  if(functionName==='getPack'){
+   window.__packReads=(window.__packReads||0)+1;
+   return {active:true,rules:{engine,maxBatch:7}};
+  }
+  if(functionName==='claimable'){
+   if(window.__holdAt===Number(args[0]))await new Promise(resolve=>{window.__releaseRead=resolve;});
+   return window.__claimed?.includes(String(args[0]))?0:window.__singleCredit?1:2;
+  }
+  if(functionName==='quote'){
+   window.__quoteReads=(window.__quoteReads||0)+1;
+   return [vrfPrice(args[2])];
+  }
   throw Error('Unexpected RPC '+functionName);
  },
  async getTransaction(){return {hash,to:window.__native?engine:owner,input:window.__lastData||encodeFunctionData({abi:boosterPacksAbi,functionName:'claim',args:[7n,2,0n,9999999999n]})};},
@@ -351,15 +368,91 @@ try {
     "PASS: paginated originals combine in one atomic wallet call and resume their reveal"
   );
 
+  await visit({
+    __count: 112,
+    __claimed: ["118"],
+    __singleCredit: true,
+    __holdAt: 11,
+    __lookupError: true,
+    __allChains: { 8453: { atomic: { status: "supported" } } }
+  });
+  await page.getByText(/4 of 112 checked/).waitFor();
+  await page.waitForFunction(() => Boolean(window.__releaseRead));
+  assert.equal(await page.evaluate(() => window.__batchAttempts || 0), 0);
+  await page.evaluate(() => window.__releaseRead());
+  await page.getByText("111 available cards", { exact: true }).waitFor();
+  await page.getByText("12 wallet confirmations", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__lookups), [8453, "all"]);
+  assert.deepEqual(
+    await page.evaluate(() => [window.__packReads, window.__quoteReads]),
+    [1, 1]
+  );
+  await page
+    .getByRole("button", { name: "Open 111 cards", exact: true })
+    .click();
+  await page
+    .getByText("Your daily cards are on their way. Open a reveal below.")
+    .waitFor();
+  const recovered = await page.evaluate(() => window.__bundleGroups);
+  assert.deepEqual(
+    recovered.map((group) => group.length),
+    [...Array(11).fill(10), 1]
+  );
+  assert.deepEqual(
+    recovered.flat(),
+    Array.from({ length: 111 }, (_, i) => String(i + 7))
+  );
+  console.log(
+    "PASS: missing filtered wallet support recovers 111 eligible originals in order, shares pack and price reads, and shows preparation progress"
+  );
+
+  await visit({
+    __noStatus: true,
+    __allChains: { 1: { atomic: { status: "supported" } } }
+  });
+  await page.getByText(/couldn’t verify bundle support/).waitFor();
+  await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
+  await page.evaluate(() => {
+    window.__noStatus = false;
+  });
+  await page
+    .getByRole("button", { name: "Check bundle support again" })
+    .click();
+  await page
+    .getByRole("button", { name: "Open 4 cards in one bundle" })
+    .waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__batchAttempts || window.__sends || 0),
+    0
+  );
+  assert.deepEqual(
+    await page.evaluate(() => [window.__packReads, window.__quoteReads]),
+    [2, 2]
+  );
+  console.log(
+    "PASS: another chain cannot enable Base bundles and rechecking prepares a fresh review without spending"
+  );
+
+  await visit({
+    __holdStatus: true,
+    __allChains: { 8453: { atomic: { status: "ready" } } }
+  });
+  await page.getByText(/may first ask you to enable/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__lookups), [8453, "all"]);
+  console.log("PASS: a stalled wallet lookup can recover Base setup support");
+
   await visit({ __capability: "ready" });
   await page.getByText(/may first ask you to enable/).waitFor();
   console.log("PASS: account setup is explained before submission");
 
   await visit({
     __capability: "unsupported",
+    __allChains: { 8453: { atomic: { status: "supported" } } },
     __historyUnavailable: true,
     __rejectAt: 2
   });
+  await page.getByText(/wallet reports that it can’t bundle/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.__lookups), [8453]);
   await page.getByText("2 wallet confirmations", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Open 4 cards", exact: true }).click();
   await page

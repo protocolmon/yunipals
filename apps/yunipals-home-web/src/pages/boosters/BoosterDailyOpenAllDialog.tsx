@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { RefreshCw } from "lucide-react";
 import { formatGwei } from "viem";
 import { createPortal } from "react-dom";
 import {
@@ -106,10 +107,32 @@ export function BoosterDailyOpenAllDialog({ actions }: Props) {
                 : review.calls.length > 1
                   ? "You’ll confirm each Yunipal in order. Cancel in your wallet to stop; completed openings stay saved."
                   : "Open these available cards together in one pack."}
-            {review.atomic && review.upgrade
+            {review.atomic && review.bundleStatus === "ready"
               ? " Your wallet may first ask you to enable its smart-account feature."
               : ""}
           </p>
+          {!native &&
+            !review.atomic &&
+            review.calls.length > 1 &&
+            review.bundleStatus !== "individual" && (
+              <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+                <p>
+                  {review.bundleStatus === "unsupported"
+                    ? "Your wallet reports that it can’t bundle openings on Base."
+                    : "We couldn’t verify bundle support for this wallet on Base."}
+                </p>
+                <button
+                  type="button"
+                  aria-label="Check bundle support again"
+                  title="Check bundle support again"
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-line text-grape hover:bg-lavender/25 focus-visible:ring-2 focus-visible:ring-grape disabled:opacity-50"
+                  disabled={Boolean(phase)}
+                  onClick={() => void actions.prepare()}
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                </button>
+              </div>
+            )}
           <dl className="my-4 space-y-2 text-sm">
             <div className="flex justify-between gap-4">
               <dt>Maximum randomness fees for all openings</dt>
