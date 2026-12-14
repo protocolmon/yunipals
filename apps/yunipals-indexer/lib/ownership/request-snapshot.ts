@@ -1,5 +1,6 @@
 export {
   requestSnapshotPool,
+  finishRequestReads,
   withOwnershipRequest,
   ownershipRequestFingerprint,
   apiReadTransaction

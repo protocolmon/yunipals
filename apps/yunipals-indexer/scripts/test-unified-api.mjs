@@ -38,6 +38,8 @@ try {
     METADATA_SOURCE_MODE: "legacy-http",
     YUNIPALS_READ_CACHE: "1",
     API_EXACT_COUNT_CACHE_TTL_MS: "0",
+    API_DB_POOL_MAX: "4",
+    API_DB_IDLE_TRANSACTION_TIMEOUT_MS: "10000",
     API_COLLECTOR_FILTERS_ENABLED: "true",
     API_COLLECTOR_NAME_SEARCH_ENABLED: "true",
     API_COLLECTOR_RARITY_RANGE_ENABLED: "true",
@@ -228,6 +230,7 @@ try {
   assert.equal(body.total, 7);
   assert.equal(body.items.length, 3);
   assert.ok(body.nextCursor);
+  await checkSearchRecovery(app, apiPools.apiPool);
   const cursor = JSON.parse(
     Buffer.from(body.nextCursor, "base64url").toString()
   );
@@ -791,6 +794,8 @@ try {
         "archive joins preserve Base tuple and mint-log fences in a shared schema",
         "release-qualified cursors and generation rejection",
         "lazy same-snapshot request proofs and read-only writes rejected",
+        "eight matching searches share a slow count without retaining idle transactions",
+        "idle transaction timeout returns 503 and the next request succeeds",
         "planner settings isolated across count/page reads",
         "cache kept when the eligible boundary crosses a transfer between owners",
         "cache invalidation when the eligible boundary crosses a burn without dirty writes",
@@ -807,4 +812,94 @@ try {
   if (apiPools)
     await Promise.all([apiPools.pool.end(), apiPools.apiPool.end()]);
   await db.end();
+}
+
+// Only instrument clients in the disposable API pool. Keep the actual SQL,
+// request middleware, exact count cache and pg connection lifecycle in use.
+async function checkSearchRecovery(app, pool) {
+  const search =
+    "/v1/tokens?chain=bnb&traitType=Color&traitValue=Blue&sort=rarity-capped-desc&limit=3";
+  const started = Promise.withResolvers();
+  let counts = 0;
+  let releasedWhileCounting = 0;
+  const originals = new Map();
+  function delayCount(client) {
+    const query = client.query;
+    originals.set(client, query);
+    client.query = async function (sql, ...args) {
+      if (typeof sql === "string" && sql.includes(") filtered_counts")) {
+        counts++;
+        started.resolve();
+        await query.call(this, "SELECT pg_sleep(12)");
+        assert.equal(releasedWhileCounting, 7);
+      }
+      return query.call(this, sql, ...args);
+    };
+  }
+  function restore(_error, client) {
+    releasedWhileCounting++;
+    client.query = originals.get(client);
+    originals.delete(client);
+  }
+  pool.on("acquire", delayCount);
+  pool.on("release", restore);
+  try {
+    const first = app.request(search);
+    await Promise.race([
+      started.promise,
+      first.then(() => assert.fail("Expected a cold filtered count"))
+    ]);
+    const requests = [
+      first,
+      ...Array.from({ length: 7 }, () => app.request(search))
+    ];
+    const responses = await Promise.all(requests);
+    assert.equal(counts, 1);
+    assert.equal(originals.size, 0);
+    const pages = await Promise.all(
+      responses.map(async (response) => {
+        assert.equal(response.status, 200);
+        return response.json();
+      })
+    );
+    assert.equal(pages[0].total, 7);
+    for (const page of pages.slice(1)) assert.deepEqual(page, pages[0]);
+  } finally {
+    pool.off("acquire", delayCount);
+    pool.off("release", restore);
+  }
+
+  // Force a real 25P03 between queries. Listening for "end" leaves any
+  // unhandled client error visible to Node, as it would be in the service.
+  let discarded = false;
+  pool.once("acquire", (client) => {
+    pool.once("release", (error, released) => {
+      discarded = Boolean(error) && released === client;
+    });
+    const query = client.query;
+    client.query = async function (...args) {
+      client.query = query;
+      const result = await query.apply(this, args);
+      assert.match(args[0], /^BEGIN/);
+      const ended = new Promise((resolve, reject) => {
+        client.once("end", resolve);
+        setTimeout(
+          () => reject(new Error("Expected idle disconnect")),
+          5000
+        ).unref();
+      });
+      await query.call(
+        this,
+        "SET LOCAL idle_in_transaction_session_timeout = '100ms'"
+      );
+      await ended;
+      return result;
+    };
+  });
+  const unavailable = await app.request(search);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { error: "database_unavailable" });
+  assert.ok(discarded, "the failed connection must be discarded");
+  assert.equal((await app.request(search)).status, 200);
+  assert.equal(pool.waitingCount, 0);
 }
