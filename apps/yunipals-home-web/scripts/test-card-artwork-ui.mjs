@@ -41,10 +41,11 @@ function HistoryActions(){
 }
 function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
 function ArtworkExamples(){const[image,setImage]=React.useState('/loading-card.svg');window.__image=setImage;return <main className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6"><article id="full-card"><BoosterCardViewer artwork={{image,name:'Full card'}}/></article><article id="static-card"><ExpandableCardArtwork image={image} label="Static card"/></article></main>;}
+const ids=Array.from({length:location.search==='?collection'?24:2},(_,i)=>String(i+1));
 if(location.search==='?viewers')createRoot(document.getElementById('root')).render(<ArtworkExamples/>);
 else createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
-<div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{['1','2'].map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
-<ActionPreview/></QueryClientProvider></MemoryRouter>);
+<div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{ids.map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
+{location.search!=='?collection'&&<ActionPreview/>}</QueryClientProvider></MemoryRouter>);
 `
 };
 const server = await createServer({
@@ -543,6 +544,33 @@ try {
   });
   console.log(
     "PASS full card, static illustration and lightbox loaders during delayed image bytes, source changes, failures/retry, stable mobile layout, keyboard access and tilt recovery"
+  );
+  let releaseCards;
+  const cardsGate = new Promise((resolve) => {
+    releaseCards = resolve;
+  });
+  const requested = new Set();
+  await page.route("**/v1/portals/cards/*.json", async (route) => {
+    requested.add(route.request().url());
+    await cardsGate;
+    return route.fulfill({
+      json: metadata("Graded", origin + "graded.svg", "1")
+    });
+  });
+  const thirdCard = page.waitForRequest("**/v1/portals/cards/3.json");
+  await page.goto(origin + "?collection");
+  await page.waitForFunction(
+    () => document.querySelectorAll('img[src$="/original.svg"]').length === 24
+  );
+  await thirdCard;
+  assert.equal(requested.size, 3);
+  releaseCards();
+  await page.waitForFunction(
+    () => document.querySelectorAll('img[src$="/graded.svg"]').length === 24
+  );
+  assert.equal(requested.size, 24);
+  console.log(
+    "PASS a full collection loads original artwork while grading requests run three at a time"
   );
   assert.deepEqual(errors, []);
 } finally {
