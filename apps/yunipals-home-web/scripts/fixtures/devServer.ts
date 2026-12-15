@@ -12,6 +12,7 @@ import { indexedChains } from "../../../../packages/yunipals-market-core/src/col
 import type { YunipalToken } from "@/lib/yunipalsIndexer";
 
 import {
+  compareDecimal,
   collectorFixtureOwner,
   collectorFixturePage,
   largeCollectorFixture
@@ -190,11 +191,10 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
       return error(409, "Restart the fixture catalog after changing filters.");
     const rows = tokens
       .filter((token) => {
-        const rarity = Number(
-          filters.rarityMode === "raw"
+        const rarity =
+          (filters.rarityMode === "raw"
             ? token.rarityPoints
-            : token.rarityPointsCapped
-        );
+            : token.rarityPointsCapped) ?? "0";
         return (
           filters.sale !== "listed" &&
           !filters.sort.startsWith("price") &&
@@ -203,8 +203,10 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
           filters.currency === "all" &&
           (filters.metadata === "all" ||
             token.metadataAvailable === (filters.metadata === "available")) &&
-          (!filters.rarityMin || rarity >= Number(filters.rarityMin)) &&
-          (!filters.rarityMax || rarity <= Number(filters.rarityMax)) &&
+          (!filters.rarityMin ||
+            compareDecimal(rarity, filters.rarityMin) >= 0) &&
+          (!filters.rarityMax ||
+            compareDecimal(rarity, filters.rarityMax) <= 0) &&
           Object.entries(filters.traits).every(([name, values]) =>
             token.attributes?.some(
               (trait) =>

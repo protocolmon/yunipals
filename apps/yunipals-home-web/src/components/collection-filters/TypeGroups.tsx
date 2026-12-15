@@ -24,6 +24,8 @@ const yunipals = (group: Group) =>
 export function TypeGroups({
   compact = false,
   groups,
+  counts,
+  limit,
   selected,
   onSelect,
   renderItem,
@@ -32,6 +34,8 @@ export function TypeGroups({
   /** On phones the category tabs are smaller, so they take fewer rows. */
   compact?: boolean;
   groups: Group[];
+  counts: boolean;
+  limit?: number;
   selected: readonly string[];
   onSelect: (values: string[]) => void;
   renderItem: (item: Item) => ReactNode;
@@ -84,6 +88,8 @@ export function TypeGroups({
         {current ? (
           <CategoryView
             group={current}
+            counts={counts}
+            limit={limit}
             selected={selected}
             onSelect={onSelect}
             renderItem={renderItem}
@@ -108,36 +114,45 @@ export function TypeGroups({
 /** One category's Types, with its counts and "Select all". */
 function CategoryView({
   group,
+  counts,
+  limit,
   selected,
   onSelect,
   renderItem
 }: {
   group: Group;
+  counts: boolean;
+  limit?: number;
   selected: readonly string[];
   onSelect: (values: string[]) => void;
   renderItem: (item: Item) => ReactNode;
 }) {
   const names = group.items.map((item) => item.value);
-  const all = names.every((name) => selected.includes(name));
+  const combined = [...new Set([...selected, ...names])];
+  const all = combined.length === selected.length;
+  const tooMany = limit !== undefined && combined.length > limit;
   return (
     <section aria-label={group.name}>
       <div className="mb-2 flex items-center gap-3">
         <p className="text-xs text-muted">
-          {typesLabel(group.items.length)} · {yunipals(group)} Yunipals
+          {typesLabel(group.items.length)}
+          {counts && ` · ${yunipals(group)} Yunipals`}
         </p>
         <button
           type="button"
           aria-pressed={all}
+          disabled={tooMany}
+          title={
+            tooMany ? `Choose up to ${limit} values per trait.` : undefined
+          }
           aria-label={`${all ? "Clear" : "Select all"} ${group.name}`}
           onClick={() =>
             onSelect(
-              all
-                ? selected.filter((name) => !names.includes(name))
-                : [...new Set([...selected, ...names])]
+              all ? selected.filter((name) => !names.includes(name)) : combined
             )
           }
           className={cn(
-            "ml-auto shrink-0 rounded-full text-xs font-bold text-muted hover:text-ink",
+            "ml-auto shrink-0 rounded-full text-xs font-bold text-muted hover:text-ink disabled:opacity-50",
             FOCUS
           )}
         >

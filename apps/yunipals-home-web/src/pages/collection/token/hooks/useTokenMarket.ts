@@ -113,7 +113,7 @@ export function useTokenMarket(token: YunipalToken) {
   const canOfferAfterConnect = !address && ready && Boolean(flags?.createOffer);
 
   const listing = orders.find((order) => order.side === "listing");
-  const bestOffer = orders.find((order) => order.side === "offer");
+  const offer = orders.find((order) => order.side === "offer");
 
   /** Why there is nothing to show when the market is readable but empty. */
   const emptyNote =
@@ -131,7 +131,9 @@ export function useTokenMarket(token: YunipalToken) {
     owns,
     orders,
     listing,
-    bestOffer,
+    offer,
+    listingState: data?.listingState,
+    offersComplete: data?.offerAvailability === "complete",
     createSide,
     canCreate,
     canOfferAfterConnect,

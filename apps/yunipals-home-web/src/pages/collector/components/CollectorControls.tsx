@@ -10,6 +10,7 @@ import {
 import { Select, SelectItem } from "@/components/ui/select";
 import type { CollectionFilters } from "@/lib/collectionBrowserFilters";
 import {
+  collectorTraitLimit,
   normalizeCollectorRarityRange,
   normalizeCollectorSearch,
   type CollectorFilters,
@@ -147,6 +148,7 @@ export function CollectorControls({
       ...(allowedChains.length > 1 ? ["Chain"] : [])
     ],
     rawRarity: false,
+    traitLimit: collectorTraitLimit,
     // The collection's counts are not this wallet's.
     counts: false
   };

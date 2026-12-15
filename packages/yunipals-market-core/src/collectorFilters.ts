@@ -5,6 +5,7 @@ import {
 } from "./collectionTypes";
 
 export const collectorPageSize = 24;
+export const collectorTraitLimit = 20;
 export const collectorSorts = [
   "rarity-capped-desc",
   "rarity-capped-asc"
@@ -75,10 +76,12 @@ export function normalizeCollectorRarityRange(
 function traitValues(params: URLSearchParams, name: string) {
   const values = [...new Set(params.getAll(name).map((value) => value.trim()))];
   if (
-    values.length > 20 ||
+    values.length > collectorTraitLimit ||
     values.some((value) => !value || value.length > 80)
   ) {
-    throw new Error("Choose up to 20 values for each trait.");
+    throw new Error(
+      `Choose up to ${collectorTraitLimit} values for each trait.`
+    );
   }
   return values.sort();
 }

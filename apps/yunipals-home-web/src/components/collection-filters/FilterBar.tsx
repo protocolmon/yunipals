@@ -3,11 +3,12 @@ import { ArrowRight, LayoutGrid, Tag } from "lucide-react";
 
 import {
   cloneCollectionFilters,
+  updateCollectionChains,
   type CollectionFilters
 } from "@/lib/collectionBrowserFilters";
 import { cn } from "@/lib/utils";
 import { FilterSheet, MatchCount } from "./FilterSheet";
-import { canCountMatches, useMatchCount } from "./hooks/useFilterData";
+import { canCountMatches, scoped, useMatchCount } from "./hooks/useFilterData";
 import { usePhoneScreen } from "./hooks/usePhoneScreen";
 import {
   activeFilters,
@@ -109,8 +110,17 @@ export function FilterBar({
   const [draft, setDraft] = useState<CollectionFilters>(filters);
   // Show says how many match where the page counts its cards, and the
   // marketplace counts sale filters.
-  const countable = showsCounts(state) && canCountMatches(draft, chains);
-  const preview = useMatchCount(draft, { enabled: open && countable, chains });
+  // Mirror the page's chain transition before counting, including restoration
+  // of Solana when a sale filter is removed from the draft.
+  const applied = updateCollectionChains(
+    scoped(filters, chains),
+    scoped(draft, chains)
+  );
+  const countable = showsCounts(state) && canCountMatches(applied, chains);
+  const preview = useMatchCount(applied, {
+    enabled: open && countable,
+    chains
+  });
   const phoneScreen = usePhoneScreen();
   // On a phone, or the page's phone preview, the explorer is a sheet.
   const compact = phone || phoneScreen;
@@ -165,6 +175,7 @@ export function FilterBar({
             possible={possibleIn(filters, traitType)}
             ruledOutBy={narrowedBy(filters, traitType)}
             counts={showsCounts(state)}
+            limit={state.offer?.traitLimit}
           />
           {deepDive(traitType, close)}
         </>

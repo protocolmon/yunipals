@@ -61,6 +61,8 @@ export type FilterOffer = {
   panes: readonly string[];
   /** Raw rarity points, beside the capped ones. */
   rawRarity: boolean;
+  /** Maximum selected values per trait for this API. */
+  traitLimit?: number;
   /** Whether values and Show carry how many match. */
   counts: boolean;
 };
@@ -163,6 +165,13 @@ const anyButNone = (facet: CategoricalTraitFacet) =>
 
 export const FLAGS: Flag[] = [
   {
+    id: "special",
+    label: "Special",
+    hint: "Marked Special in the metadata",
+    traitType: "Special",
+    values: yes
+  },
+  {
     id: "first-edition",
     label: "First edition",
     hint: "From the first opening",
@@ -232,15 +241,21 @@ export const FLAG_TRAITS = FLAGS.map((flag) => flag.traitType);
 
 /* Rarity levels, as the collection card draws them --------------------- */
 
+// Both APIs use inclusive maxima. Keep every fractional score below
+// the next tier at the collector API's full 30-place decimal precision.
+function below(threshold: number) {
+  return `${threshold - 1}.${"9".repeat(30)}`;
+}
+
 export const RARITY_LEVELS = [
   { level: 8, label: "1M+", min: 1_000_000, max: null },
-  { level: 7, label: "250K – 1M", min: 250_000, max: 1_000_000 },
-  { level: 6, label: "100K – 250K", min: 100_000, max: 250_000 },
-  { level: 5, label: "30K – 100K", min: 30_000, max: 100_000 },
-  { level: 4, label: "5K – 30K", min: 5_000, max: 30_000 },
-  { level: 3, label: "1K – 5K", min: 1_000, max: 5_000 },
-  { level: 2, label: "200 – 1K", min: 200, max: 1_000 },
-  { level: 1, label: "Under 200", min: 0, max: 200 }
+  { level: 7, label: "250K – 1M", min: 250_000, max: below(1_000_000) },
+  { level: 6, label: "100K – 250K", min: 100_000, max: below(250_000) },
+  { level: 5, label: "30K – 100K", min: 30_000, max: below(100_000) },
+  { level: 4, label: "5K – 30K", min: 5_000, max: below(30_000) },
+  { level: 3, label: "1K – 5K", min: 1_000, max: below(5_000) },
+  { level: 2, label: "200 – 1K", min: 200, max: below(1_000) },
+  { level: 1, label: "Under 200", min: 0, max: below(200) }
 ] as const;
 
 export type RarityLevel = (typeof RARITY_LEVELS)[number];
@@ -251,7 +266,7 @@ export function selectedLevel(filters: CollectionFilters) {
   return RARITY_LEVELS.find(
     (level) =>
       filters.rarityMin === (level.min ? String(level.min) : "") &&
-      filters.rarityMax === (level.max ? String(level.max) : "")
+      filters.rarityMax === (level.max ?? "")
   );
 }
 

@@ -8,7 +8,7 @@ import type { YunipalToken } from "@/lib/yunipalsIndexer";
 export const collectorFixtureOwner =
   "0x000000000000000000000000000000000000000c";
 
-function compareDecimal(left: string, right: string) {
+export function compareDecimal(left: string, right: string) {
   const [leftInteger, leftFraction = ""] = left.split(".");
   const [rightInteger, rightFraction = ""] = right.split(".");
   const width = Math.max(leftFraction.length, rightFraction.length);

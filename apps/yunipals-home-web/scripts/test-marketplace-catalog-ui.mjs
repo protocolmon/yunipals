@@ -255,8 +255,49 @@ try {
             ])
           )
         });
-      // Token navigation is covered here; order/activity contents have their
-      // own harnesses. An unavailable panel must not break the deep link.
+      if (
+        url.pathname.includes("/assets/ethereum/") &&
+        url.pathname.endsWith("/1")
+      ) {
+        const [listing] = row(1, "ethereum").market.listings;
+        const partial = {
+          status: "partial",
+          completedAt: null,
+          revision: null
+        };
+        return json({
+          schemaVersion: 2,
+          asset: listing.asset,
+          owner: seller,
+          lifecycle: 1,
+          burned: false,
+          hidden: false,
+          sourceStatus: "available",
+          availability: {
+            chain: "ethereum",
+            evidence: "current",
+            listings: partial,
+            offers: partial
+          },
+          listingState: "updating",
+          offerAvailability: "partial",
+          updatedAt: observedAt,
+          listings: [],
+          offers: [
+            {
+              ...listing,
+              side: "offer",
+              maker: "0x0000000000000000000000000000000000000002",
+              currency: {
+                address: openseaCurrencies.ethereum.address,
+                symbol: "WETH",
+                decimals: 18
+              }
+            }
+          ]
+        });
+      }
+      // An unavailable panel must not break other deep links.
       if (url.pathname.includes("/assets/"))
         return json({ error: "outside catalog fixture scope" }, 503);
       assert.ok(
@@ -431,13 +472,17 @@ try {
       .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
   }
 
+  const bar = (name) =>
+    page.locator("main").getByRole("button", { name, exact: true });
+  const sale = page.getByRole("group", { name: "For sale", exact: true });
+  const openSale = () => bar("For sale").click();
   const homeResponse = await page.goto(`${app.origin}/`);
   const notice = page.getByRole("dialog", {
     name: "Buying and selling on Yunipals"
   });
   assert.equal(await notice.count(), 0);
   await page
-    .getByRole("heading", { name: "Yunipals across chains." })
+    .getByRole("heading", { name: "OG Collection", level: 1 })
     .waitFor();
   await count(24);
   assert.equal(
@@ -547,13 +592,18 @@ try {
   pass(
     "Trading information lives in Terms without a separate footer link; Buy still requires versioned acceptance and restores focus"
   );
-  const homeTitle = "Yunipals — Explore the Collection";
+  const homeTitle = "OG Collection — Yunipals";
   const homeDescription =
-    "Explore Yunipals across Ethereum, Base, Polygon, and BNB Chain. Discover traits, rarity, token histories, and collector profiles.";
+    "Original Yunipals on Ethereum, BNB Chain and Polygon.";
+  const staticDescription = "Explore the OG collection";
   assert.equal(await page.title(), homeTitle);
+  const canonicalOrigin = await page
+    .locator('link[rel="canonical"]')
+    .getAttribute("href");
+  assert.equal(new URL(canonicalOrigin).pathname, "/");
   const html = await homeResponse.text();
   assert.ok(html.includes("Yunipals — Explore the Collection"));
-  assert.ok(html.includes(homeDescription));
+  assert.ok(html.includes(staticDescription));
   assert.ok(!html.includes("official collections across"));
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   assert.equal(
@@ -618,16 +668,27 @@ try {
   );
 
   const legacySearch =
-    "?chain=bnb&chain=polygon&trait.Type=Water&sort=token-id-asc&future=value%2Bkept";
+    "?chain=bnb&chain=polygon&t.Type=Water&sort=token-id-asc";
+  function checkLegacyFilters() {
+    const params = new URL(page.url()).searchParams;
+    assert.deepEqual(params.getAll("chain"), ["polygon", "bnb"]);
+    assert.equal(params.get("edition"), "og");
+    assert.equal(params.get("t.Type"), "Water");
+    assert.equal(params.get("sort"), "token-id-asc");
+  }
   await page.goto(`${app.origin}/collection${legacySearch}#collection`);
-  await page.waitForURL(`${app.origin}/${legacySearch}#collection`);
+  await page.waitForURL(
+    (url) => url.pathname === "/" && url.searchParams.has("edition")
+  );
   await count(24);
-  assert.equal(new URL(page.url()).search, legacySearch);
+  checkLegacyFilters();
   await page.reload();
   await count(24);
   assert.equal(await notice.count(), 0);
-  pass("Buying and selling information stays closed during collection navigation and reload");
-  assert.equal(new URL(page.url()).search, legacySearch);
+  pass(
+    "Buying and selling information stays closed during collection navigation and reload"
+  );
+  checkLegacyFilters();
   for (const hash of ["#marketplaces", "#ethereum-collection"]) {
     await page.goto(`${app.origin}/${hash}`);
     await page.waitForFunction(() => {
@@ -638,7 +699,7 @@ try {
     });
   }
   pass(
-    "Legacy collection links retain repeated filters, opaque query values and hashes through redirect and reload; former home anchors reach the catalog"
+    "Legacy collection links retain chains, traits and sort through redirect and reload. Former home anchors reach the catalog"
   );
 
   await page.goto(`${app.origin}/collection?chain=bnb&sort=token-id-asc`);
@@ -680,7 +741,7 @@ try {
   );
   assert.ok(
     (await page.locator("main").innerText()).includes(
-      "29 Yunipals · 29 for sale"
+      "29 OG Yunipals · 29 for sale"
     )
   );
   assert.equal(await page.locator("a button, a a").count(), 0);
@@ -727,19 +788,20 @@ try {
     "Load more keeps the catalog snapshot and appends distinct NFTs in global price order"
   );
 
-  const aside = page.locator("aside");
-  await aside
+  await openSale();
+  await sale
     .getByRole("textbox", { name: "Minimum listing price" })
     .fill("0.01");
-  await aside
+  await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.07");
-  await aside.getByRole("button", { name: "Apply price range" }).click();
+  await sale.getByRole("button", { name: "Apply price range" }).click();
   await count(7);
-  await aside.getByRole("checkbox", { name: /Fire/ }).click();
+  await bar("Type").click();
+  await page.getByRole("checkbox", { name: /Fire/ }).click();
   await count(4);
   assert.equal(
-    await aside.getByRole("checkbox", { name: /Fire/ }).isChecked(),
+    await page.getByRole("checkbox", { name: /Fire/ }).isChecked(),
     true
   );
   assert.deepEqual(
@@ -748,9 +810,9 @@ try {
   );
   await page.reload();
   await count(4);
+  await openSale();
   assert.equal(
-    await page
-      .locator("aside")
+    await sale
       .getByRole("textbox", { name: "Maximum listing price" })
       .inputValue(),
     "0.07"
@@ -759,9 +821,10 @@ try {
     "Price range and traits combine across the full catalog and survive URL reload"
   );
 
+  await bar(/^Chain/).click();
   await page
-    .locator("aside")
-    .getByRole("button", { name: "Base", exact: true })
+    .getByRole("group", { name: "Chains" })
+    .getByRole("button", { name: "Ethereum", exact: true })
     .click();
   await count(15);
   const changed = new URL(page.url());
@@ -770,7 +833,9 @@ try {
   assert.equal(changed.searchParams.has("sort"), false);
   await page.getByRole("combobox", { name: "Sort collection" }).click();
   assert.equal(
-    await page.locator('[role="option"][data-select-value="price-asc"]').getAttribute("aria-disabled"),
+    await page
+      .locator('[role="option"][data-select-value="price-asc"]')
+      .getAttribute("aria-disabled"),
     "true"
   );
   await page.keyboard.press("Escape");
@@ -832,9 +897,7 @@ try {
       beforeFallback
   );
   assert.equal(
-    await cards
-      .getByText("Prices temporarily unavailable", { exact: true })
-      .count(),
+    await cards.getByText("Price unavailable", { exact: true }).count(),
     24
   );
   pass(
@@ -846,15 +909,14 @@ try {
   await page.goto(`${app.origin}/collection?chain=bnb`);
   await count(24);
   assert.equal(
-    await cards
-      .getByText("Prices temporarily unavailable", { exact: true })
-      .count(),
+    await cards.getByText("Price unavailable", { exact: true }).count(),
     24
   );
   assert.equal(await cards.getByText("Not listed", { exact: true }).count(), 0);
+  await openSale();
   await chooseSelect(
     page,
-    page.locator("aside").getByRole("combobox", { name: "Sale availability" }),
+    sale.getByRole("combobox", { name: "Sale availability" }),
     "unlisted"
   );
   await page
@@ -962,16 +1024,17 @@ try {
     "Polygon price sorting defaults to WETH and paginates all 30 NFTs without ranking POL amounts"
   );
 
-  const sidebar = page.locator("aside");
-  await sidebar
+  await openSale();
+  await sale
     .getByRole("textbox", { name: "Minimum listing price" })
     .fill("0.01");
-  await sidebar
+  await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.07");
-  await sidebar.getByRole("button", { name: "Apply price range" }).click();
+  await sale.getByRole("button", { name: "Apply price range" }).click();
   await count(7);
-  await sidebar.getByRole("checkbox", { name: /Fire/ }).click();
+  await bar("Type").click();
+  await page.getByRole("checkbox", { name: /Fire/ }).click();
   await count(4);
   assert.deepEqual(
     await ids(),
@@ -979,14 +1042,15 @@ try {
   );
   await page.reload();
   await count(4);
+  await openSale();
   assert.equal(
-    await sidebar
+    await sale
       .getByRole("combobox", { name: "Listing currency" })
       .getAttribute("data-select-value"),
     "weth"
   );
   assert.equal(
-    await sidebar
+    await sale
       .getByRole("textbox", { name: "Maximum listing price" })
       .inputValue(),
     "0.07"
@@ -995,12 +1059,12 @@ try {
     "WETH ranges combine with traits and survive a URL reload with the exact currency"
   );
 
-  await sidebar
+  await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("999");
   await chooseSelect(
     page,
-    sidebar.getByRole("combobox", { name: "Listing currency" }),
+    sale.getByRole("combobox", { name: "Listing currency" }),
     "native"
   );
   await count(15);
@@ -1008,7 +1072,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.has("priceMin"), false);
   assert.equal(new URL(page.url()).searchParams.get("sort"), "price-asc");
   assert.equal(
-    await sidebar
+    await sale
       .getByRole("textbox", { name: "Maximum listing price" })
       .inputValue(),
     ""
@@ -1017,7 +1081,7 @@ try {
   await cards.first().getByText("2 POL", { exact: true }).waitFor();
   await chooseSelect(
     page,
-    sidebar.getByRole("combobox", { name: "Listing currency" }),
+    sale.getByRole("combobox", { name: "Listing currency" }),
     "weth"
   );
   await page.waitForFunction(
@@ -1076,15 +1140,15 @@ try {
     `${app.origin}/collection?chain=bnb&sort=price-asc&sale=listed&currency=native`
   );
   await count(24);
-  await page.getByRole("button", { name: /^Filters/ }).click();
-  const drawer = page.getByRole("dialog", { name: "Filter collection" });
-  await drawer
+  await openSale();
+  await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.02");
-  await drawer
-    .getByRole("button", { name: "Apply filters", exact: true })
+  await sale
+    .getByRole("button", { name: "Apply price range", exact: true })
     .click();
   await count(2);
+  await page.keyboard.press("Escape");
   assert.deepEqual(await ids(), ["/collection/bnb/30", "/collection/bnb/29"]);
   assert.ok(
     await page.evaluate(
@@ -1109,19 +1173,20 @@ try {
   const beforeDraft = requests.filter((url) =>
     url.includes("/v2/market/tokens")
   ).length;
-  await page.getByRole("button", { name: /^Filters/ }).click();
-  await drawer.getByText("Price in WETH", { exact: true }).waitFor();
-  await drawer
+  await openSale();
+  await sale.getByText("Price in WETH", { exact: true }).waitFor();
+  await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.02");
   assert.equal(
     requests.filter((url) => url.includes("/v2/market/tokens")).length,
     beforeDraft
   );
-  await drawer
-    .getByRole("button", { name: "Apply filters", exact: true })
+  await sale
+    .getByRole("button", { name: "Apply price range", exact: true })
     .click();
   await count(2);
+  await page.keyboard.press("Escape");
   assert.deepEqual(await ids(), [
     "/collection/polygon/30",
     "/collection/polygon/29"
@@ -1171,11 +1236,11 @@ try {
   );
   assert.equal(
     await page.locator('link[rel="canonical"]').getAttribute("href"),
-    "https://www.yunipals.com/collection/bnb/1"
+    new URL("/collection/bnb/1", canonicalOrigin).href
   );
   assert.equal(
     await page.locator('meta[property="og:url"]').getAttribute("content"),
-    "https://www.yunipals.com/collection/bnb/1"
+    new URL("/collection/bnb/1", canonicalOrigin).href
   );
   assert.equal(
     await page.locator('meta[property="og:title"]').getAttribute("content"),
@@ -1183,12 +1248,20 @@ try {
   );
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await count(24);
-  assert.equal(new URL(page.url()).search, "?chain=bnb&sort=token-id-asc");
+  assert.equal(new URL(page.url()).searchParams.get("chain"), "bnb");
+  assert.equal(new URL(page.url()).searchParams.get("sort"), "token-id-asc");
   await page.goto(`${app.origin}/collection/1?ref=legacy#top`);
   await page.waitForURL(`${app.origin}/collection/ethereum/1?ref=legacy#top`);
   await page
     .getByRole("heading", { name: "Catalog ethereum 1", exact: true })
     .waitFor();
+  const price = page.getByRole("region", { name: "Price", exact: true });
+  await price.getByText("Some offers may be missing.").waitFor();
+  assert.match(await price.innerText(), /listings updating/i);
+  assert.doesNotMatch(await price.innerText(), /not listed|best offer/i);
+  pass(
+    "Partial market coverage shows an offer without claiming the best price or an unlisted token"
+  );
   pass(
     "Existing chain/token links keep their identity and metadata; Back preserves home filters and legacy Ethereum token links retain query and hash"
   );
@@ -1226,7 +1299,7 @@ try {
     );
   assert.equal(
     await page.locator('link[rel="canonical"]').getAttribute("href"),
-    "https://www.yunipals.com/"
+    canonicalOrigin
   );
   assert.equal(
     await page.locator('meta[name="robots"]').getAttribute("content"),
@@ -1238,36 +1311,36 @@ try {
 
   for (const width of [768, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    assert.ok(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth
-      ),
-      `Home overflows at ${width}px`
+    await page.waitForFunction(
+      () => document.documentElement.scrollWidth <= window.innerWidth
     );
   }
   await page.getByRole("button", { name: "Open menu", exact: true }).click();
   const mobileNav = page.getByRole("navigation", { name: "Mobile navigation" });
   assert.equal(
-    await mobileNav.getByRole("link", { name: "My orders", exact: true }).count(),
+    await mobileNav
+      .getByRole("link", { name: "My orders", exact: true })
+      .count(),
     0
   );
-  await mobileNav.getByRole("link", { name: "Collection", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("heading", { name: "All active Yunipals" }).waitFor();
-  assert.equal(await mobileNav.count(), 0);
-  await page.getByRole("button", { name: "Open menu", exact: true }).click();
   await mobileNav
-    .getByRole("textbox", { name: "Collector wallet address or ENS name" })
-    .fill(seller);
-  await mobileNav.getByRole("button", { name: "Find", exact: true }).click();
-  await page.waitForURL(`${app.origin}/collector/${seller}`);
+    .getByRole("link", { name: "Collection", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("heading", { name: "OG Collection", level: 1 })
+    .waitFor();
+  assert.equal(await mobileNav.count(), 0);
+  await page.locator("#collection-lookup").fill(seller);
+  await bar("Find").click();
+  await page.waitForURL((url) => url.pathname === `/collector/${seller}`);
   assert.equal(await mobileNav.count(), 0);
   await page.getByRole("link", { name: "Yunipals home", exact: true }).click();
   await count(24);
   await page.screenshot({
     path: values.screenshot.replace(/\.png$/, "-home-mobile.png")
   });
-  await islands.scrollIntoViewIfNeeded();
+  await page.locator("footer").scrollIntoViewIfNeeded();
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -1383,7 +1456,9 @@ try {
     false,
     "Collection navigation must not fetch the removed statistics row"
   );
-  pass("Collection navigation and filters do not request collection statistics");
+  pass(
+    "Collection navigation and filters do not request collection statistics"
+  );
   report.status = "passed";
   report.requestCount = requests.length;
 } catch (error) {

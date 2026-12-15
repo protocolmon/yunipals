@@ -44,7 +44,7 @@ function Price({ order }: { order: MarketOrder }) {
   const { amount, currency } = cardPrice(order);
   return (
     <span className="truncate">
-      {amount}
+      {amount}{" "}
       <span className="ml-1 text-[10px] font-bold text-white/70 [@container_(max-width:249px)]:ml-0.5 [@container_(max-width:249px)]:text-[9px]">
         {currency}
       </span>
