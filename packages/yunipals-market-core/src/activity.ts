@@ -1,6 +1,6 @@
 import { getAddress, zeroAddress, zeroHash, type Address } from "viem";
 
-import { catalogCurrencies } from "./catalogCurrency";
+import { historicalSaleCurrencies } from "./catalogCurrency";
 import { parseMarketAssetId, type MarketAssetId } from "./marketOrder";
 import {
   bnbOfferCurrency,
@@ -109,7 +109,7 @@ export function parseSale(value: unknown): ObservedMarketSale {
     decimals: integer(currencyData.decimals, 36)
   };
   const currencies = [
-    ...catalogCurrencies(asset.chain),
+    ...historicalSaleCurrencies(asset.chain),
     ...(asset.chain === "bnb" && kind === "offer-accepted"
       ? [bnbOfferCurrency]
       : [])

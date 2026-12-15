@@ -3,7 +3,10 @@ import { createPublicClient } from "viem";
 import { marketplaceChains } from "@protopals/yunipals-market-core/registry";
 
 import { CollectionSaleReplay } from "@/activity/collectionReplay";
-import { SharedCollectionSaleReplay } from "@/activity/sharedCollectionReplay";
+import {
+  collectionSaleConfirmationPolicy,
+  SharedCollectionSaleReplay
+} from "@/activity/sharedCollectionReplay";
 import {
   openSharedConsumer,
   readSharedConsumerEnvironment
@@ -131,13 +134,10 @@ async function main() {
           startBlock: settings!.rows[0]!.start_block,
           confirmations: settings!.rows[0]!.confirmations,
           policy: config.policy,
-          confirmationPolicy:
-            config.chain === "base"
-              ? { kind: "latest" }
-              : {
-                  kind: "depth",
-                  subsequentBlocks: settings!.rows[0]!.confirmations
-                }
+          confirmationPolicy: collectionSaleConfirmationPolicy(
+            config.chain,
+            settings!.rows[0]!.confirmations
+          )
         })
       : new CollectionSaleReplay(
           pool,

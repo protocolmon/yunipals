@@ -56,3 +56,25 @@ export function defaultCatalogCurrency(
 ): "native" | "weth" {
   return chain === "polygon" ? "weth" : "native";
 }
+
+// Execution evidence only. Keep historical payment tokens out of the catalog,
+// order admission, signing and approval flows.
+export function historicalSaleCurrencies(chain: MarketplaceChain) {
+  return [
+    ...catalogCurrencies(chain),
+    ...(chain === "polygon"
+      ? [
+          {
+            address: getAddress("0x2791bca1f2de4661ed88a30c99a7a9449aa84174"),
+            symbol: "USDC.e",
+            decimals: 6
+          },
+          {
+            address: getAddress("0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270"),
+            symbol: "WPOL",
+            decimals: 18
+          }
+        ]
+      : [])
+  ];
+}

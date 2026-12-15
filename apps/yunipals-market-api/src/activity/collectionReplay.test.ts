@@ -27,12 +27,19 @@ import {
   openseaCurrencies,
   type OpenSeaChain
 } from "@protopals/yunipals-market-core/openseaRegistry";
+import { recoverCollectionSales } from "@/activity/recoverCollectionSales";
+import {
+  qualifySharedCollectionReceipt,
+  saleProofJson,
+  storeCollectionSale
+} from "@/activity/collectionSaleProjection";
 import { CollectionSaleReplay } from "@/activity/collectionReplay";
 import { selectLegacyMarketplaceConsumer } from "@/indexer/consumerRollback";
 import { RpcResponseLimitError } from "@/opensea/readRpc";
 import { ActivityReadService } from "@/reads/activity";
 import {
   parseActivityPage,
+  parseSale,
   type ActivityScope
 } from "@protopals/yunipals-market-core/activity";
 import { createBnbTestDatabase } from "@/bnb/fixtures/database";
@@ -758,7 +765,7 @@ test("unsupported collection bundles retain explicit partial coverage instead of
   );
 });
 
-test("historical matched bid/counter-order events preserve both exclusions and advance without inventing seller proceeds", async () => {
+async function matchedReceipt() {
   // Ethereum transaction faa25b9f...3ebda1bb: two matched orders share one NFT
   // transfer, and the creator payment appears only in the counter-order.
   const bigintFields = new Set([
@@ -769,7 +776,7 @@ test("historical matched bid/counter-order events preserve both exclusions and a
     "gasUsed",
     "effectiveGasPrice"
   ]);
-  const proof = JSON.parse(
+  return JSON.parse(
     await readFile(
       new URL("./fixtures/ethereum-matched-orders.json", import.meta.url),
       "utf8"
@@ -777,12 +784,142 @@ test("historical matched bid/counter-order events preserve both exclusions and a
     (key, value: unknown) =>
       typeof value === "string" && bigintFields.has(key) ? BigInt(value) : value
   ) as { receipt: TransactionReceipt; block: SaleBlock };
+}
+
+test("recovery requires active receipt qualification, retains exclusions on rollback and is idempotent", async () => {
+  const { receipt, block } = await matchedReceipt();
+  const client = await db.owner.connect();
+  const chain = "ethereum",
+    policy = "test-ethereum-depth-20";
+  const source = {
+    consumer: "collection-sales:ethereum",
+    releaseId: hashes(91n),
+    sourceId: "ownership:ethereum",
+    eventId: "fixture",
+    payloadHash: hashes(92n)
+  };
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "INSERT INTO yunipals_market.sale_replay_config(chain_id,start_block,confirmations,policy) VALUES(1,1,20,$1)",
+      [policy]
+    );
+    await client.query(
+      `INSERT INTO yunipals_market.shared_indexer_consumer
+      (consumer,chain_id,release_id,source_id,confirmation_policy,configuration_hash) VALUES($1,1,$2,$3,'{}',$4)`,
+      [source.consumer, source.releaseId, source.sourceId, hashes(90n)]
+    );
+    await client.query(
+      `UPDATE yunipals_market.checkpoint SET reader_mode='unified',state='unavailable',
+      coverage_start=1,block_number=$1,block_hash=$2
+      WHERE chain_id=1 AND name='seaport-sales'`,
+      [block.number.toString(), block.hash]
+    );
+    const proof = {
+      sale: null,
+      receipt: saleProofJson(receipt),
+      block: saleProofJson(block),
+      blockNumber: block.number,
+      blockHash: block.hash,
+      transactionHash: receipt.transactionHash,
+      logIndex: 234
+    };
+    await qualifySharedCollectionReceipt(client, 1, proof, policy, source);
+    for (const logIndex of [234, 235])
+      await storeCollectionSale(client, 1, { ...proof, logIndex });
+    const counts = async () =>
+      (
+        await client.query(`SELECT
+      (SELECT count(*)::int FROM yunipals_market.sale WHERE chain_id=1 AND canonical) AS sales,
+      (SELECT count(*)::int FROM yunipals_market.sale_exclusion WHERE chain_id=1 AND canonical) AS exclusions`)
+      ).rows[0];
+    const epoch = async () =>
+      BigInt(
+        (
+          await client.query(
+            "SELECT canonical_generation FROM yunipals_market.checkpoint WHERE chain_id=1 AND name='seaport-sales'"
+          )
+        ).rows[0].canonical_generation
+      );
+    const originalEpoch = await epoch();
+    const excluded = { sales: 0, exclusions: 2 };
+    // Switching the reader sets marketplace_reader_changed. Recovery must
+    // wait for the active reader to confirm the unsupported events.
+    await recoverCollectionSales(client, chain, policy);
+    assert.deepEqual(await counts(), excluded);
+    await client.query(
+      "UPDATE yunipals_market.checkpoint SET last_error_code='unsupported_sale_events' WHERE chain_id=1 AND name='seaport-sales'"
+    );
+    await client.query("SAVEPOINT initial");
+    await client.query(
+      "UPDATE yunipals_market.sale_receipt_qualification SET proof_hash=$1 WHERE chain_id=1",
+      [hashes(99n)]
+    );
+    await recoverCollectionSales(client, chain, policy);
+    assert.deepEqual(await counts(), excluded);
+    await client.query("ROLLBACK TO initial");
+    await recoverCollectionSales(client, chain, "different-policy");
+    assert.deepEqual(await counts(), excluded);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(await recoverCollectionSales(client, chain, policy), null);
+      assert.deepEqual(await counts(), { sales: 1, exclusions: 0 });
+      assert.equal(await epoch(), originalEpoch + 1n);
+    }
+    await client.query("ROLLBACK TO initial");
+    assert.deepEqual(await counts(), excluded);
+    assert.equal(await epoch(), originalEpoch);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+test("historical matched bid/counter-order events yield one sale with both fees and verified proceeds", async () => {
+  const proof = await matchedReceipt();
   for (const index of [234, 235])
     assert.throws(
       () =>
         observeCollectionSale("ethereum", proof.receipt, proof.block, index),
       UnsupportedCollectionSaleError
     );
+  const batch = (receipt: TransactionReceipt, indices = [235, 234]) =>
+    observeCollectionSales("ethereum", receipt, proof.block, indices);
+  const expected = batch(proof.receipt);
+  assert.equal(expected.length, 1);
+  assert.equal(expected[0]?.logIndex, 234);
+  const sale = parseSale(expected[0]?.sale);
+  assert.equal(sale.kind, "offer-accepted");
+  assert.equal(sale.transferLogIndex, 238);
+  assert.equal(sale.grossAmount, "1600000000000000");
+  assert.equal(sale.sellerProceeds, "1480000000000000");
+  assert.deepEqual(
+    sale.fees.map((fee) => fee.amount),
+    ["40000000000000", "80000000000000"]
+  );
+  for (const index of [234, 235])
+    assert.deepEqual(batch(proof.receipt, [index]), [
+      { logIndex: index, sale: null }
+    ]);
+  for (const missing of [236, 239, 240, 241]) {
+    const receipt = structuredClone(proof.receipt);
+    receipt.logs = receipt.logs.filter((log) => log.logIndex !== missing);
+    assert.deepEqual(
+      batch(receipt).map((proof) => proof.sale),
+      [null, null]
+    );
+  }
+  for (const index of [235, 236, 239]) {
+    const receipt = structuredClone(proof.receipt);
+    receipt.logs.find((log) => log.logIndex === index)!.removed = true;
+    assert.throws(() => batch(receipt));
+  }
+  const altered = structuredClone(proof.receipt);
+  const payout = altered.logs.find((log) => log.logIndex === 241)!;
+  payout.data = hashes(BigInt(payout.data) + 1n);
+  assert.deepEqual(
+    batch(altered).map((proof) => proof.sale),
+    [null, null]
+  );
   const f = await fixture();
   await db.owner.query(
     "UPDATE yunipals_market.sale_replay_config SET start_block=$1 WHERE chain_id=1",
@@ -830,15 +967,18 @@ test("historical matched bid/counter-order events preserve both exclusions and a
     );
   assert.equal(await replay().tick(), "advanced");
   assert.equal((await checkpoint()).block_number, (head - 20n).toString());
-  assert.equal((await checkpoint()).last_error_code, "unsupported_sale_events");
-  assert.equal((await sales()).length, 0);
+  assert.equal((await checkpoint()).last_error_code, null);
+  assert.deepEqual(
+    (await sales()).map((row) => row.observation),
+    [sale]
+  );
   assert.equal(
     (
       await db.owner.query(
         "SELECT count(*) FROM yunipals_market.sale_exclusion WHERE chain_id=1 AND canonical"
       )
     ).rows[0].count,
-    "2"
+    "0"
   );
   assert.equal(
     (

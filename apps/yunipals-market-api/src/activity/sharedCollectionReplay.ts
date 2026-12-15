@@ -22,6 +22,7 @@ import {
   wakeReorgedSaleOrders,
   wakeSaleOrderProjection
 } from "./collectionSaleProjection";
+import { recoverCollectionSales } from "./recoverCollectionSales";
 import {
   decodeSharedCollectionSales,
   SalePageCapacityError,
@@ -38,6 +39,17 @@ export type SharedCollectionSaleConfiguration = {
   policy: string;
   confirmationPolicy: Policy;
 };
+// Registration, replay and activity must bind the same owner-configured depth.
+// Base consumes the latest completely indexed block.
+export function collectionSaleConfirmationPolicy(
+  chain: OpenSeaChain,
+  confirmations: number
+): Policy {
+  return chain === "base"
+    ? { kind: "latest" }
+    : { kind: "depth", subsequentBlocks: confirmations };
+}
+
 export function sharedCollectionSaleConfiguration(
   reader: Pick<IndexerReader, "release">,
   config: SharedCollectionSaleConfiguration
@@ -105,6 +117,7 @@ export function sharedCollectionSaleConfiguration(
 type Observation = {
   generation: string;
   reader_mode: string;
+  last_error_code: string | null;
   block_number: string | null;
   block_hash: string | null;
   coverage_start: string | null;
@@ -123,6 +136,9 @@ type Observation = {
 /** Operational sale projection over the one canonical ingestion ledger. RPC is
  * limited to old block witnesses; transfers and full receipts come from Ponder. */
 export class SharedCollectionSaleReplay {
+  // Walk retained exclusions at most once per process. Persist only successful
+  // projections. On restart a repeated pass is safe, including after a reorg.
+  private recoveryAfter?: Awaited<ReturnType<typeof recoverCollectionSales>>;
   private readonly registration;
   private readonly chainId;
   constructor(
@@ -139,7 +155,7 @@ export class SharedCollectionSaleReplay {
   }
   private async observation() {
     const result = await this.pool.query<Observation>(
-      `SELECT c.reader_mode,c.generation::text,c.block_number::text,c.block_hash,
+      `SELECT c.reader_mode,c.last_error_code,c.generation::text,c.block_number::text,c.block_hash,
        c.coverage_start::text,c.replay_from::text,p.start_block::text,p.confirmations,p.policy,
        i.generation::text AS consumer_generation,i.release_id,i.source_id,i.configuration_hash,
        i.confirmation_policy,i.cursor
@@ -356,7 +372,23 @@ export class SharedCollectionSaleReplay {
       const completed = page.complete ? page.cursor.completed : null;
       const idle =
         manifestDigest(page.cursor) === manifestDigest(observed.cursor);
+      let recoveryAfter = this.recoveryAfter;
       const committed = await this.commit(observed, async (db) => {
+        if (
+          recoveryAfter !== null &&
+          this.config.chain !== "base" &&
+          observed.last_error_code === "unsupported_sale_events" &&
+          completed &&
+          page.status.readiness.ready &&
+          !page.waitingReceipt
+        ) {
+          recoveryAfter = await recoverCollectionSales(
+            db,
+            this.config.chain,
+            observed.policy,
+            recoveryAfter
+          );
+        }
         const receipts = new Set<string>();
         for (const proof of proofs) {
           const key = `${proof.blockHash}:${proof.transactionHash}`;
@@ -426,6 +458,7 @@ export class SharedCollectionSaleReplay {
           ]
         );
       });
+      if (committed) this.recoveryAfter = recoveryAfter;
       return !committed
         ? "superseded"
         : page.waitingReceipt

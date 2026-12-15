@@ -10,7 +10,8 @@ import {
   type ActivityItem,
   type ActivityScope
 } from "./activity";
-import { catalogCurrency } from "./catalogCurrency";
+import { formatMarketAmount } from "./format";
+import { catalogCurrencies, catalogCurrency } from "./catalogCurrency";
 import {
   marketFixture,
   testBuyer,
@@ -115,6 +116,48 @@ test("activity binds exact asset or wallet roles, including gifted and no-longer
   assert.doesNotThrow(() => parseActivityPage(page(asset, [record]), asset));
   const other = { ...asset, asset: { ...asset.asset, tokenId: "999" } };
   assert.throws(() => parseActivityPage(page(other, [record]), other));
+});
+
+test("Polygon historical payment tokens display with their own decimals and stay outside trading", () => {
+  for (const currency of [
+    {
+      address: getAddress("0x2791bca1f2de4661ed88a30c99a7a9449aa84174"),
+      symbol: "USDC.e",
+      decimals: 6
+    },
+    {
+      address: getAddress("0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270"),
+      symbol: "WPOL",
+      decimals: 18
+    }
+  ]) {
+    assert.ok(
+      !catalogCurrencies("polygon").some(
+        ({ address }) => address === currency.address
+      )
+    );
+    const requested: ActivityScope = { ...scope, chain: "polygon" };
+    const record = item(1, "polygon");
+    record.sale.currency = currency;
+    const { sale }: ActivityItem = parseActivityPage(
+      page(requested, [record]),
+      requested
+    ).items[0]!;
+    assert.equal(
+      formatMarketAmount((10n ** BigInt(currency.decimals)).toString(), sale),
+      `1 ${currency.symbol}`
+    );
+    record.sale.currency = { ...currency, decimals: 8 };
+    assert.throws(() =>
+      parseActivityPage(page(requested, [record]), requested)
+    );
+    const wrongChain: ActivityScope = { ...scope, chain: "ethereum" };
+    const other = item(1, "ethereum");
+    other.sale.currency = currency;
+    assert.throws(() =>
+      parseActivityPage(page(wrongChain, [other]), wrongChain)
+    );
+  }
 });
 
 test("activity validates registered currencies, exact proceeds/fees and nonzero proof fields", () => {
