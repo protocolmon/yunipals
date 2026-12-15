@@ -7,14 +7,14 @@ import {
   fetchBoosterMonster
 } from "@/lib/boosters";
 import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
-import type { AdventureCard } from "@/lib/evolution";
+import type { AdventureView } from "@/lib/evolution";
 import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
 import { SerumHistory } from "./AdventureCards";
 
 function JourneySource({
   source
 }: {
-  source: AdventureCard["sources"][number];
+  source: AdventureView["sources"][number];
 }) {
   const collection = boosterAddresses()?.monsters;
   const query = useQuery({
@@ -81,7 +81,7 @@ function JourneySource({
   );
 }
 
-export function AdventureJourney({ card }: { card: AdventureCard }) {
+export function AdventureJourney({ card }: { card: AdventureView }) {
   return (
     <section
       id="journey"

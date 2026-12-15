@@ -84,10 +84,10 @@ const unavailableCards = [
   { owner: "0x2222222222222222222222222222222222222222" }
 ].map((state, index) => ({ ...card(20 + index, 1, 2, 1), ...state }));
 const modules = {
-  "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=()=>({data:wallet});export const useReadContract=()=>({data:false});export const useSwitchChain=()=>({});`,
-  "virtual:adventure-actions.ts": `const noop=()=>{};export const useEvolutionActions=()=>({prepare:noop,clearPending:noop,closeReview:noop,confirm:noop});export const useConnectModal=()=>({openConnectModal:noop});`,
+  "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={getTransactionReceipt:noRead,readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=(opts)=>{if(location.pathname.startsWith('/adventures/cards/')&&opts?.query?.enabled!==false)throw Error('Unexpected wallet query');return {data:wallet}};export const useReadContract=()=>{throw Error('Unexpected contract read')};export const useSwitchChain=()=>({});`,
+  "virtual:adventure-actions.ts": `export const useConnectModal=()=>({openConnectModal:()=>{}});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
-  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{AdventurePage}from'/src/pages/adventures/AdventurePage';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refreshAdventure=()=>query.invalidateQueries({queryKey:['evolution','card']});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements {...props}/></div>;}function App(){const route=useLocation();return route.pathname.startsWith('/adventures/cards/')?<Routes><Route path='/adventures/cards/:tokenId' element={<AdventurePage/>}/></Routes>:route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
+  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{useAdventureOverview}from'/src/pages/adventures/useAdventureOverview';import{AdventurePage}from'/src/pages/adventures/AdventurePage';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refreshAdventure=()=>query.invalidateQueries({queryKey:['evolution','card']});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution',location.pathname==='/__crew-detail'?'overview':'daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements daily={useAdventureOverview()} {...props}/></div>;}function App(){const route=useLocation();return route.pathname.startsWith('/adventures/cards/')?<Routes><Route path='/adventures/cards/:tokenId' element={<AdventurePage/>}/></Routes>:route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "crew-ui-"));
 const server = await createServer({
@@ -110,10 +110,7 @@ const server = await createServer({
       enforce: "pre",
       resolveId(id) {
         if (Object.hasOwn(modules, id)) return "\0" + id;
-        if (
-          id.endsWith("/useEvolutionActions") ||
-          id === "@rainbow-me/rainbowkit"
-        )
+        if (id === "@rainbow-me/rainbowkit")
           return "\0virtual:adventure-actions.ts";
         if (id === "wagmi") return "\0virtual:crew-wallet.ts";
         if (id.endsWith("/BoosterCollection")) return "\0virtual:crew-art.tsx";
@@ -177,7 +174,26 @@ try {
   let checkedWalletPages;
   let walletFailure = false;
   let walletGate;
+  const detailRequests = new Set();
   await page.route("**/fixture/v1/evolution/**", async (route) => {
+    if (route.request().frame().url().includes("/adventures/cards/"))
+      detailRequests.add(new URL(route.request().url()).pathname);
+    if (route.request().url().endsWith("/overview")) {
+      await crewGate;
+      return route.fulfill(
+        crewFailure
+          ? { status: 503, body: "" }
+          : {
+              json: {
+                crew: rules,
+                adventurePaused: false,
+                evolutionPaused: false,
+                serumRemaining: 1000,
+                fusionRemaining: 999
+              }
+            }
+      );
+    }
     if (route.request().url().includes("/crew/availability")) {
       availabilityReads++;
       await availabilityGate;
@@ -239,7 +255,7 @@ try {
     if (route.request().url().includes("/sponsorship"))
       return route.fulfill({ json: { limit: 1000, used: 0, remaining: 1000 } });
     const linkedId = new URL(route.request().url()).pathname.match(
-      /\/cards\/(\d+)$/
+      /\/cards\/(\d+)(?:\/view)?$/
     )?.[1];
     if (linkedId) {
       await cardGate;
@@ -1114,6 +1130,11 @@ try {
     .getByRole("heading", { name: "Yunipal #1", exact: true })
     .waitFor();
   assert.equal(await retryCard.count(), 0);
+  assert.deepEqual([...detailRequests].sort(), [
+    "/fixture/v1/evolution/cards/1/view",
+    "/fixture/v1/evolution/overview"
+  ]);
+  assert.equal(await page.evaluate(() => window.__rpcReads ?? 0), 0);
   // A later failure retains the successfully loaded companion and allows retry.
   cardFailure = true;
   await page.evaluate(() => window.__refreshAdventure());
@@ -1140,6 +1161,23 @@ try {
   console.log(
     "PASS full adventure page branded loader, 503 recovery, retained card details, retry controls and mobile layout"
   );
+  // Restoring a saved transaction cannot turn an ordinary view into an RPC poll.
+  await page.evaluate(
+    ({ owner, hash }) =>
+      localStorage.setItem(
+        `yunipals:evolution:8453::${owner}`,
+        JSON.stringify({ hash, kind: "serum", tokenId: "1" })
+      ),
+    { owner, hash }
+  );
+  await page.reload();
+  const resume = page.getByRole("button", {
+    name: "Check pending transaction"
+  });
+  await resume.waitFor();
+  assert.equal(await page.evaluate(() => window.__rpcReads ?? 0), 0);
+  await resume.click();
+  await page.waitForFunction(() => window.__rpcReads === 1);
   assert.deepEqual(errors, []);
   console.log(
     "PASS real crew selection: wrong traits, newborn requirement, selected survivor, midnight rollover, desktop/mobile, API draw review, no browser contract reads or page errors"

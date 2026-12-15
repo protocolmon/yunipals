@@ -1,5 +1,5 @@
 import { environment } from "@/environment";
-import { fetchAdventureCard } from "@/lib/evolution";
+import { fetchAdventureView } from "@/lib/evolution";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { isAddress, type Address } from "viem";
@@ -66,7 +66,7 @@ export function BoosterMonsterPage() {
   const evolved = useQuery({
     queryKey: ["evolution", "card", tokenId],
     enabled: enabled && environment.evolutionEnabled && query.isError,
-    queryFn: ({ signal }) => fetchAdventureCard(tokenId, signal),
+    queryFn: ({ signal }) => fetchAdventureView(tokenId, signal),
     retry: 1
   });
   const monster = query.data?.item;
