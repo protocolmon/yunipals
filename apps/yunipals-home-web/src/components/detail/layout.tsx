@@ -151,6 +151,7 @@ export function DetailHeader({
   chain,
   eyebrow,
   name,
+  subtitle,
   muted = false,
   id,
   aside,
@@ -161,6 +162,8 @@ export function DetailHeader({
   chain?: DisplayChainId;
   eyebrow: string;
   name: string;
+  /** A line under the name, such as a card's own name under its number. */
+  subtitle?: string;
   /** A placeholder name, shown softer. */
   muted?: boolean;
   id: { display: string; value: string; label: string };
@@ -196,6 +199,11 @@ export function DetailHeader({
           >
             {name}
           </h1>
+          {subtitle && (
+            <p className="mt-1.5 break-words text-lg font-extrabold leading-tight text-ink">
+              {subtitle}
+            </p>
+          )}
           <p className="mt-1.5 flex min-w-0 items-center gap-0.5 text-[13px] tabular-nums text-muted">
             <span className="truncate" title={id.value}>
               {id.display}

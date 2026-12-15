@@ -152,6 +152,9 @@ export function BoosterMonsterPage() {
   const traits = packGridTraits(monster);
   const attribute = (name: string, fallback: string) =>
     artwork.data?.attributes[name.toLowerCase()] || fallback;
+  // The page is named by the card's number, as links and other pages name
+  // it, and known before its artwork; the card's own name comes under it.
+  const title = `Yunipal #${monster.tokenId}`;
   const name = artwork.data?.name || traits.Type;
   const originalId = monster.originalKey.split(":").at(-1);
   const place = monster.isOriginal
@@ -178,7 +181,7 @@ export function BoosterMonsterPage() {
               <BoosterArtwork
                 uri={monster.metadataUri}
                 card={monster}
-                label={`${name} #${monster.tokenId}`}
+                label={name ? `${title} · ${name}` : title}
                 interactive
                 eager
               />
@@ -190,9 +193,10 @@ export function BoosterMonsterPage() {
               beside
               chain="base"
               eyebrow="Base · TCG card"
-              name={name}
+              name={title}
+              subtitle={name && name !== title ? name : undefined}
               id={{
-                display: `#${monster.tokenId}`,
+                display: `Token ID ${monster.tokenId}`,
                 value: monster.tokenId,
                 label: `Copy token id ${monster.tokenId}`
               }}
