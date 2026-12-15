@@ -478,3 +478,27 @@
     transform: none;
   }
 }
+
+/* A small card beside its name on phone detail pages. */
+@media (max-width: 767px) {
+  .detail-card-compact .booster-card-viewer .tilt-viewer {
+    --viewer-height: 13rem;
+    --viewer-padding: 0.5rem;
+  }
+  .detail-card-compact
+    .booster-card-viewer
+    .tilt-viewer.can-expand
+    > span:last-child {
+    top: 0.25rem;
+    right: 0.25rem;
+    padding: 0.3rem;
+  }
+  .detail-card-compact
+    .booster-card-viewer
+    .tilt-viewer.can-expand
+    > span:last-child
+    svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+}

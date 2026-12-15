@@ -7,16 +7,13 @@ import { useAccount } from "wagmi";
 import { collectionViewQuery } from "@/lib/collectionEdition";
 import { CollectionDailyPulls } from "@/components/CollectionDailyPulls";
 import { CollectionEmptyState } from "@/components/CollectionEmptyState";
-import { CollectionFilterPanel } from "@/components/CollectionFilters";
 import { CollectionPackCard } from "@/components/CollectionPackCard";
+import { TcgFilterBar } from "@/components/collection-filters/TcgFilterBar";
 import { CollectionPackPagination } from "@/components/CollectionPackPagination";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
 import { useBoosterCollectionCards } from "@/hooks/useBoosterCollectionCards";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
-import {
-  packGridFilters,
-  tcgCollectionFacets
-} from "@/lib/boosterCollectionGrid";
+import { packGridFilters } from "@/lib/boosterCollectionGrid";
 import {
   serializeCollectionFilters,
   type CollectionFilters
@@ -86,12 +83,12 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
   });
   const updating = Boolean(
     confirmed.data &&
-      (!cards.query.data ||
-        cards.query.data.pages.every(
-          (page) =>
-            BigInt(page.indexedBlock ?? "0") <
-            BigInt(confirmed.data!.indexedBlock)
-        ))
+    (!cards.query.data ||
+      cards.query.data.pages.every(
+        (page) =>
+          BigInt(page.indexedBlock ?? "0") <
+          BigInt(confirmed.data!.indexedBlock)
+      ))
   );
   const canonical = serializeCollectionFilters(filters);
   canonical.set("edition", "tcg");
@@ -115,10 +112,10 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
   );
   const filtered = Boolean(
     search ||
-      Object.keys(filters.traits).length ||
-      filters.originalOnly ||
-      filters.sequenceMin ||
-      filters.sequenceMax
+    Object.keys(filters.traits).length ||
+    filters.originalOnly ||
+    filters.sequenceMin ||
+    filters.sequenceMax
   );
   return (
     <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-16">
@@ -162,26 +159,6 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
               )}
             </div>
           )}
-          <div className="my-3 flex flex-wrap items-center justify-between gap-3">
-            <p aria-live="polite" className="text-sm text-muted">
-              {cards.query.isLoading || (!owner && resolution.isPending)
-                ? "Loading TCG cards…"
-                : `${formatInteger(cards.items.length)} matching card${cards.items.length === 1 ? "" : "s"} loaded`}
-            </p>
-            <div className="flex flex-wrap gap-3">
-              {own && <CollectionDailyPulls />}
-              <button
-                type="button"
-                aria-label="Refresh collection"
-                title="Refresh collection"
-                disabled={!cards.enabled || cards.query.isFetching}
-                onClick={() => void cards.query.refetch()}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line transition-colors hover:bg-lavender/30 hover:text-grape disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-grape"
-              >
-                <RefreshCw className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
           <form
             className="mb-4 flex flex-wrap gap-3"
             onSubmit={(event) => {
@@ -224,78 +201,78 @@ export function TcgCollector({ ownerInput }: { ownerInput: string }) {
             Search and traits apply to loaded cards. Load more to explore the
             rest of this wallet. Cards are ordered by token ID.
           </p>
-          <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-            <details className="rounded-card border border-line lg:hidden">
-              <summary className="cursor-pointer px-4 py-3 font-bold focus-visible:ring-2 focus-visible:ring-grape">
-                TCG filters
-              </summary>
-              <CollectionFilterPanel
-                edition="tcg"
-                filters={filters}
-                facets={tcgCollectionFacets}
-                facetsLoading={false}
-                facetsError={false}
-                onChange={changeFilters}
-                onRetryFacets={() => {}}
-              />
-            </details>
-            <aside className="hidden lg:block">
-              <CollectionFilterPanel
-                edition="tcg"
-                filters={filters}
-                facets={tcgCollectionFacets}
-                facetsLoading={false}
-                facetsError={false}
-                onChange={changeFilters}
-                onRetryFacets={() => {}}
-              />
-            </aside>
-            <div aria-busy={cards.query.isFetching}>
-              {!owner || (cards.enabled && cards.query.isPending) ? (
-                <TokenGridSkeleton count={6} />
-              ) : !cards.enabled ? (
-                <CollectionEmptyState
-                  edition="tcg"
-                  title="TCG Collection unavailable"
-                  description="TCG cards are not available here yet. Please try again later."
-                />
-              ) : cards.query.isError && !cards.query.data ? (
-                <QueryError
-                  message={cards.query.error.message}
-                  onRetry={() => void cards.query.refetch()}
-                />
-              ) : cards.items.length ? (
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                  {cards.items.map((monster, index) => (
-                    <CollectionPackCard
-                      key={monster.id}
-                      monster={monster}
-                      eager={index < 4}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <CollectionEmptyState
-                  edition="tcg"
-                  title={
-                    cards.query.hasNextPage
-                      ? "No matches in loaded cards"
-                      : filtered
-                        ? "No matching TCG cards"
-                        : "No TCG cards yet"
-                  }
-                  description={
-                    cards.query.hasNextPage
-                      ? "Load more cards or clear your filters to continue."
-                      : filtered
-                        ? "Try another search or clear your filters."
-                        : "This wallet has no TCG cards. Open packs to start your collection."
-                  }
-                />
-              )}
-              <CollectionPackPagination cards={cards} />
-            </div>
-          </div>
+          <TcgFilterBar
+            state={{ filters, setFilters: changeFilters, facets: undefined }}
+            actions={
+              <>
+                {own && <CollectionDailyPulls />}
+                <button
+                  type="button"
+                  aria-label="Refresh collection"
+                  title="Refresh collection"
+                  disabled={!cards.enabled || cards.query.isFetching}
+                  onClick={() => void cards.query.refetch()}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line transition-colors hover:bg-lavender/30 hover:text-grape disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-grape"
+                >
+                  <RefreshCw className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </>
+            }
+            summary={
+              <p aria-live="polite" className="text-sm text-muted">
+                {cards.query.isLoading || (!owner && resolution.isPending)
+                  ? "Loading TCG cards…"
+                  : `${formatInteger(cards.items.length)} matching card${cards.items.length === 1 ? "" : "s"} loaded`}
+              </p>
+            }
+            results={
+              <div aria-busy={cards.query.isFetching}>
+                {!owner || (cards.enabled && cards.query.isPending) ? (
+                  <TokenGridSkeleton count={6} />
+                ) : !cards.enabled ? (
+                  <CollectionEmptyState
+                    edition="tcg"
+                    title="TCG Collection unavailable"
+                    description="TCG cards are not available here yet. Please try again later."
+                  />
+                ) : cards.query.isError && !cards.query.data ? (
+                  <QueryError
+                    message={cards.query.error.message}
+                    onRetry={() => void cards.query.refetch()}
+                  />
+                ) : cards.items.length ? (
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                    {cards.items.map((monster, index) => (
+                      <CollectionPackCard
+                        key={monster.id}
+                        monster={monster}
+                        eager={index < 4}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <CollectionEmptyState
+                    edition="tcg"
+                    title={
+                      cards.query.hasNextPage
+                        ? "No matches in loaded cards"
+                        : filtered
+                          ? "No matching TCG cards"
+                          : "No TCG cards yet"
+                    }
+                    description={
+                      cards.query.hasNextPage
+                        ? "Load more cards or clear your filters to continue."
+                        : filtered
+                          ? "Try another search or clear your filters."
+                          : "This wallet has no TCG cards. Open packs to start your collection."
+                    }
+                  />
+                )}
+                <CollectionPackPagination cards={cards} />
+              </div>
+            }
+          />
         </>
       )}
     </main>

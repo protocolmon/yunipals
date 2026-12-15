@@ -18,5 +18,11 @@ export const proposalPreviews = {
     description:
       "A calmer detail page in three tabs: story, market and journey.",
     artwork: "src/pages/proposals/catalog/yunipal-page/art/unidragon.webp"
+  },
+  "collection-filters": {
+    title: "A collection filter that is easy to use",
+    description:
+      "A filter bar over the cards for everyday searches, and a trait explorer for a deeper look at every trait and how rare it is. Built around what collectors look for, and working on the real collection.",
+    artwork: "src/pages/proposals/catalog/collection-filters/cover.webp"
   }
 };

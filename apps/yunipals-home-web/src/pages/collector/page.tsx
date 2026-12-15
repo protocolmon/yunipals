@@ -575,7 +575,6 @@ function YunipalsCollectorPage({
               edition={edition}
               filters={filters}
               facets={facetsQuery.data}
-              facetsLoading={facetsQuery.isLoading}
               facetsError={facetsQuery.isError}
               nameSearch={
                 collection.capabilities.data?.namePrefixSearch === true
@@ -696,7 +695,7 @@ function YunipalsCollectorPage({
                 }
               />
             ) : (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:gap-5 xl:grid-cols-4">
                 {tokens.map((token, index) => (
                   <TokenCard
                     key={tokenKey(token)}
@@ -717,7 +716,7 @@ function YunipalsCollectorPage({
                             visibilityMutation.isPending ||
                             tokensQuery.isFetching
                           }
-                          className="grid h-9 w-9 place-items-center rounded-full border border-line bg-white/95 text-ink shadow-sm backdrop-blur transition hover:bg-white hover:text-ethereum disabled:cursor-wait disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2"
+                          className="grid h-8 w-8 place-items-center rounded-full border border-line bg-white/95 text-ink shadow-sm transition hover:bg-white hover:text-badge disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-badge"
                           aria-label={`${
                             activeVisibility === "visible" ? "Hide" : "Unhide"
                           } ${token.name || `Yunipal #${token.tokenId}`}`}

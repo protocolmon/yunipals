@@ -1,0 +1,390 @@
+import assert from "node:assert/strict";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+// The collection page's filter bar, its trait explorer and the phone sheet,
+// for the OG, OG Base and TCG views, against the fixture server. It starts
+// one itself unless `--url` names a running `pnpm dev:fixtures`.
+const { values } = parseArgs({
+  options: {
+    url: { type: "string" },
+    playwright: { type: "string", default: process.env.PLAYWRIGHT_MODULE },
+    chromium: { type: "string", default: process.env.CHROMIUM_EXECUTABLE }
+  }
+});
+let server;
+if (!values.url) {
+  const { createServer } = await import("vite");
+  // Fixture mode answers the indexer and marketplace at this address.
+  server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    mode: "fixtures",
+    server: { host: "127.0.0.1", port: 5177, strictPort: true, hmr: false }
+  });
+  await server.listen();
+}
+const app = new URL(values.url ?? "http://127.0.0.1:5177");
+assert.ok(["localhost", "127.0.0.1"].includes(app.hostname));
+const { chromium } = await import(
+  values.playwright ? pathToFileURL(values.playwright).href : "playwright-core"
+);
+const browser = await chromium.launch({
+  executablePath: values.chromium,
+  args: ["--no-sandbox"]
+});
+const errors = [];
+const checks = [];
+
+async function open(viewport) {
+  const context = await browser.newContext({ viewport });
+  // Fixture mode serves everything the page needs from its own origin.
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === app.origin
+      ? route.continue()
+      : route.abort()
+  );
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  return page;
+}
+
+async function visit(page, search) {
+  await page.goto(`${app.origin}/${search}`);
+  const browse = page.getByRole("button", { name: "Browse only", exact: true });
+  if (await browse.isVisible().catch(() => false)) await browse.click();
+}
+
+const params = (page) => new URL(page.url()).searchParams;
+const status = (page) => page.locator("main p[aria-live=polite]").first();
+const bar = (page, name) =>
+  page.locator("main").getByRole("button", { name, exact: true });
+async function waitForParam(page, name, value) {
+  await page.waitForFunction(
+    ([name, value]) =>
+      new URL(location.href).searchParams.getAll(name).join(",") === value,
+    [name, value]
+  );
+}
+async function waitForStatus(page, text) {
+  await page.waitForFunction(
+    (text) =>
+      document
+        .querySelector("main p[aria-live=polite]")
+        ?.textContent?.startsWith(text),
+    text
+  );
+}
+
+try {
+  /* Desktop: OG ----------------------------------------------------------- */
+  const page = await open({ width: 1440, height: 1000 });
+  await visit(page, "?edition=og");
+  await waitForStatus(page, "72 OG Yunipals");
+  for (const name of ["Type", "Color", "Horn", "Rarity", "Extras", "Chain"])
+    assert.equal(await bar(page, name).count(), 1, `${name} filter`);
+  assert.equal(await page.locator("main aside").count(), 0, "no sidebar");
+  assert.equal(
+    await page.getByRole("combobox", { name: "Sort collection" }).count(),
+    1
+  );
+  checks.push("OG bar with every filter and the collection sort");
+
+  // A trait from its popover applies at once, with a chip to remove it.
+  await bar(page, "Type").click();
+  await page.getByRole("checkbox", { name: /^Water/ }).click();
+  await waitForParam(page, "t.Type", "Water");
+  await page.keyboard.press("Escape");
+  const water = page.getByRole("button", {
+    name: "Remove Type: Water filter",
+    exact: true
+  });
+  await water.waitFor();
+  await page.waitForFunction(
+    () =>
+      !document
+        .querySelector("main p[aria-live=polite]")
+        ?.textContent?.startsWith("72 ")
+  );
+  const filtered = Number(
+    (await status(page).textContent()).match(/^(\d+)/)?.[1]
+  );
+  assert.ok(filtered > 0 && filtered < 72, `Water matches ${filtered}`);
+  checks.push(`trait popover filters the grid (${filtered} of 72)`);
+
+  // Chains are the edition's, and picking one narrows the request.
+  await bar(page, "Chain").click();
+  const chains = page.getByRole("group", { name: "Chains" });
+  assert.deepEqual(
+    (await chains.getByRole("button").allInnerTexts()).map((text) =>
+      text.trim()
+    ),
+    ["All chains", "Ethereum", "Polygon", "BNB Chain", "Solana"]
+  );
+  await chains.getByRole("button", { name: "Ethereum" }).click();
+  await waitForParam(page, "chain", "ethereum");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: "Remove Ethereum chain filter", exact: true })
+    .click();
+  await page.waitForFunction(
+    () => !new URL(location.href).searchParams.has("chain")
+  );
+  checks.push("edition chains in the Chain filter; chip removes the chain");
+
+  // Tabbing into a menu keeps it open; tabbing out of it closes it.
+  await bar(page, "Chain").click();
+  await page.keyboard.press("Tab");
+  assert.equal(await chains.isVisible(), true, "focus inside keeps it open");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await chains.waitFor({ state: "hidden" });
+  assert.equal(await bar(page, "Chain").getAttribute("aria-expanded"), "false");
+  checks.push("a menu closes when keyboard focus leaves it");
+
+  // A raw rarity range, from the Rarity popover.
+  await bar(page, "Rarity").click();
+  await page
+    .getByRole("group", { name: "Rarity score type" })
+    .getByRole("button", { name: "Raw" })
+    .click();
+  await waitForParam(page, "rarityMode", "raw");
+  const min = page.getByLabel("Minimum raw rarity points");
+  await min.fill("100");
+  await min.press("Enter");
+  await waitForParam(page, "rarityMin", "100");
+  await page.keyboard.press("Escape");
+  await bar(page, "Raw 100+ RP").waitFor();
+  await page
+    .getByRole("button", { name: "Remove rarity range filter", exact: true })
+    .waitFor();
+  checks.push("raw rarity range from the Rarity popover");
+
+  // A number typed and left by closing the menu still applies; one no
+  // server reads is refused with a message.
+  const rarityPill = page
+    .locator("main")
+    .getByRole("button", { name: /^Raw 100/ });
+  await rarityPill.click();
+  await page.getByLabel("Maximum raw rarity points").fill("500");
+  await page.mouse.click(1380, 960);
+  await waitForParam(page, "rarityMax", "500");
+  await rarityPill.click();
+  const typedMin = page.getByLabel("Minimum raw rarity points");
+  await typedMin.fill("1e3");
+  await typedMin.press("Enter");
+  await page.getByRole("alert").filter({ hasText: "plain numbers" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("form", { name: "Rarity points" }).waitFor({
+    state: "detached"
+  });
+  assert.equal(params(page).get("rarityMin"), "100");
+  checks.push(
+    "a typed range applies when the menu closes; unreadable numbers are refused"
+  );
+
+  // The metadata choice, in Extras.
+  await bar(page, "Extras").click();
+  await page
+    .getByRole("group", { name: "Metadata" })
+    .getByRole("button", { name: /^Missing/ })
+    .click();
+  await waitForParam(page, "metadata", "missing");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: "Remove metadata filter", exact: true })
+    .click();
+  await page.waitForFunction(
+    () => !new URL(location.href).searchParams.has("metadata")
+  );
+  checks.push("metadata choice in Extras");
+
+  // Clear all keeps the edition and clears everything else.
+  await page
+    .getByLabel("Filters in use")
+    .getByRole("button", { name: "Clear all", exact: true })
+    .click();
+  await waitForStatus(page, "72 OG Yunipals");
+  // As before, clearing keeps the sort: a raw range had picked raw points.
+  assert.deepEqual([...params(page).keys()].sort(), ["edition", "sort"]);
+  assert.equal(params(page).get("sort"), "rarity-desc");
+  assert.equal(await water.count(), 0);
+  checks.push("Clear all keeps the edition and the sort");
+
+  // The explorer closes from the dimmed page around it, applying nothing.
+  await page.getByRole("button", { name: "All traits", exact: true }).click();
+  await page.getByRole("dialog").waitFor();
+  await page.mouse.click(10, 990);
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  checks.push("explorer closes on a click outside it");
+
+  // The explorer: a draft, counted before it is shown.
+  await page.getByRole("button", { name: "All traits", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  // Base is its own edition: the OG view offers no Base shortcut.
+  await dialog.getByText("Collections", { exact: true }).waitFor();
+  assert.equal(
+    await dialog.getByText("Only on Base chain", { exact: true }).count(),
+    0
+  );
+  await dialog.getByRole("button", { name: /^Type/ }).first().click();
+  await dialog.getByRole("button", { name: /^Fire/ }).click();
+  assert.equal(params(page).get("t.Type"), null, "a draft until Show");
+  const show = dialog.getByRole("button", { name: /^Show \d+ Yunipals?$/ });
+  await show.waitFor();
+  const promised = Number((await show.textContent()).match(/\d+/)[0]);
+  await show.click();
+  await waitForParam(page, "t.Type", "Fire");
+  await waitForStatus(page, `${promised} OG Yunipals`);
+  checks.push(`explorer counts the draft and shows it (${promised})`);
+
+  // The sale filters are the marketplace's own, in their popover. With
+  // Solana in view they first ask which chains to price.
+  await page.getByRole("button", { name: "Clear all", exact: true }).click();
+  await waitForStatus(page, "72 OG Yunipals");
+  await bar(page, "For sale").click();
+  await page
+    .getByRole("group", { name: "For sale" })
+    .getByRole("button", { name: "Choose sale and price filters" })
+    .click();
+  const scope = page.getByRole("dialog", { name: "Filter supported chains" });
+  await scope
+    .getByRole("button", { name: "Apply to supported chains" })
+    .click();
+  await waitForParam(page, "sale", "listed");
+  await page.getByRole("group", { name: "For sale" }).waitFor({
+    state: "hidden"
+  });
+  await page.waitForFunction(() =>
+    document.activeElement?.textContent?.includes("For sale")
+  );
+  await page
+    .getByRole("button", { name: "Remove sale and price filters", exact: true })
+    .click();
+  await page.waitForFunction(
+    () => !new URL(location.href).searchParams.has("sale")
+  );
+  checks.push(
+    "sale menu keeps the Solana price step and closes once it is applied"
+  );
+
+  /* Desktop: OG Base and TCG -------------------------------------------- */
+  await visit(page, "?edition=airdrop");
+  await waitForStatus(page, "12 OG Yunipals");
+  assert.equal(await bar(page, "Chain").count(), 0, "one chain: no Chain");
+  await bar(page, "Type").click();
+  await page.getByRole("checkbox", { name: /^Earth/ }).click();
+  await waitForParam(page, "t.Type", "Earth");
+  assert.equal(params(page).get("edition"), "airdrop");
+  await waitForStatus(page, "4 OG Yunipals");
+  checks.push("OG Base: no chain choice, traits filter its 12 Yunipals");
+
+  // A dropdown inside the sale popover opens elsewhere in the page; picking
+  // from it must apply, not close the popover first.
+  await bar(page, "For sale").click();
+  const sale = page.getByRole("group", { name: "For sale" });
+  await sale.getByRole("combobox", { name: "Sale availability" }).click();
+  await page.getByRole("option", { name: "For sale", exact: true }).click();
+  await waitForParam(page, "sale", "listed");
+  await sale.getByLabel("Minimum listing price").waitFor();
+  await page.keyboard.press("Escape");
+  // With a sale filter on, Show still says how many: the marketplace counts.
+  await page.getByRole("button", { name: "All traits", exact: true }).click();
+  const saleShow = page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Show \d+ Yunipals?$/ });
+  await saleShow.waitFor();
+  const forSale = Number((await saleShow.textContent()).match(/\d+/)[0]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await waitForStatus(page, `${forSale} OG Yunipal`);
+  await page
+    .getByRole("button", { name: "Remove sale and price filters", exact: true })
+    .click();
+  await page.waitForFunction(
+    () => !new URL(location.href).searchParams.has("sale")
+  );
+  checks.push(
+    `sale availability from the popover's dropdown, counted in the explorer (${forSale}); chip clears it`
+  );
+
+  await visit(page, "?edition=tcg");
+  for (const name of ["Type", "Color", "Horn", "Glitter", "Sequence"])
+    await bar(page, name).waitFor();
+  assert.equal(await bar(page, "Rarity").count(), 0);
+  await bar(page, "Sequence").click();
+  await page.getByLabel("Sequence from").fill("2");
+  await page.keyboard.press("Escape");
+  await waitForParam(page, "sequenceMin", "2");
+  await bar(page, "Sequence 2+").click();
+  await page.getByRole("switch", { name: /^Originals only/ }).click();
+  await waitForParam(page, "originalOnly", "true");
+  assert.equal(params(page).get("edition"), "tcg");
+  checks.push(
+    "TCG bar: its own traits, a sequence kept when Escape closes the menu"
+  );
+  await page.close();
+
+  /* Phone: one Filters button and the drill-down sheet -------------------- */
+  const phone = await open({ width: 390, height: 844 });
+  await visit(phone, "?edition=og");
+  await waitForStatus(phone, "72 OG Yunipals");
+  assert.equal(await bar(phone, "Type").count(), 0, "traits are in the sheet");
+  await phone.getByRole("button", { name: "Filters", exact: true }).click();
+  const sheet = phone.getByRole("dialog");
+  await sheet.getByRole("navigation", { name: "Traits" }).waitFor();
+  await sheet.getByRole("button", { name: /^Type/ }).first().click();
+  await sheet.getByRole("button", { name: /^Water/ }).click();
+  const phoneShow = sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ });
+  await phoneShow.waitFor();
+  await phoneShow.click();
+  await waitForParam(phone, "t.Type", "Water");
+  const filtersButton = phone.getByRole("button", {
+    name: "Filters 1",
+    exact: true
+  });
+  await filtersButton.waitFor();
+  // Filters, For sale and the sort's short name share one line.
+  const sortButton = phone.getByRole("combobox", { name: "Sort collection" });
+  assert.equal((await sortButton.innerText()).trim(), "Rarest");
+  const rows = await Promise.all(
+    [filtersButton, bar(phone, "For sale"), sortButton].map(
+      async (item) => (await item.boundingBox()).y
+    )
+  );
+  assert.ok(
+    rows.every((y) => Math.abs(y - rows[0]) < 2),
+    `one line: ${rows}`
+  );
+  const ogHeight = (await filtersButton.boundingBox()).height;
+  if (await bar(phone, "For sale").count()) {
+    await bar(phone, "For sale").click();
+    const panel = await phone
+      .getByRole("group", { name: "For sale" })
+      .boundingBox();
+    assert.ok(panel.x >= 0 && panel.x + panel.width <= 390, "on screen");
+  }
+  assert.ok(
+    await phone.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    ),
+    "no sideways scrolling"
+  );
+  await phone.keyboard.press("Escape");
+  await visit(phone, "?edition=tcg");
+  const tcgFilters = phone.getByRole("button", {
+    name: "Filters",
+    exact: true
+  });
+  await tcgFilters.waitFor();
+  assert.equal((await tcgFilters.boundingBox()).height, ogHeight);
+  checks.push(
+    "phone: Filters sheet applies on Show; one-line bar, same Filters button for OG and TCG; popovers stay on screen"
+  );
+
+  assert.deepEqual(errors, []);
+  console.log(`Collection filter bar UI passed:\n- ${checks.join("\n- ")}`);
+} finally {
+  await browser.close();
+  await server?.close();
+}

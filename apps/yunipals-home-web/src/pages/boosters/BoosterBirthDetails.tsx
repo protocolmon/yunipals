@@ -1,13 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
+
+import { DateToggle } from "@/components/detail/atoms";
+import { type Fact, Facts } from "@/components/detail/layout";
 import { environment } from "@/environment";
 import { boosterQueryKey, fetchMonsterArtwork } from "@/lib/boosters";
 
 export function BoosterBirthDetails({
   collection,
-  tokenId
+  tokenId,
+  facts = []
 }: {
   collection: string;
   tokenId: string;
+  /** More facts shown after the birth ones, such as where the card lives. */
+  facts?: readonly Fact[];
 }) {
   const query = useQuery({
     queryKey: [...boosterQueryKey, "birth-metadata", collection, tokenId],
@@ -30,28 +36,30 @@ export function BoosterBirthDetails({
     /^[1-9][0-9]{0,11}$/.test(born);
   if (!valid)
     return (
-      <p role="status" className="mt-5 text-sm text-muted">
-        {query.isPending
-          ? "Loading birth details…"
-          : "Birth details are being prepared."}
-      </p>
-    );
-  const date = new Date(Number(born) * 1000);
-  return (
-    <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
-      <div>
-        <dt className="text-muted">Birth day</dt>
-        <dd className="font-bold">Day {day}</dd>
-        <p className="mt-1 text-xs text-muted">
-          Days after the original was minted
+      <>
+        <p role="status" className="mt-2 text-[13px] text-muted">
+          {query.isPending
+            ? "Loading birth details…"
+            : "Birth details are being prepared."}
         </p>
-      </div>
-      <div>
-        <dt className="text-muted">Born</dt>
-        <dd className="font-bold">
-          <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>
-        </dd>
-      </div>
-    </dl>
+        {facts.length > 0 && <Facts facts={facts} />}
+      </>
+    );
+  return (
+    <Facts
+      facts={[
+        {
+          label: "Birth day",
+          value: (
+            <span title="Days after the original was minted">Day {day}</span>
+          )
+        },
+        {
+          label: "Born",
+          value: <DateToggle timestamp={Number(born)} withTime />
+        },
+        ...facts
+      ]}
+    />
   );
 }

@@ -180,10 +180,13 @@ export function CollectionMarketScopeDialog({
 export function CollectionMarketFilters({
   filters,
   onChange,
+  onScopeApplied,
   priceMode
 }: {
   filters: CollectionFilters;
   onChange: (filters: CollectionFilters) => void;
+  /** After the supported-chains dialog applies its filters. */
+  onScopeApplied?: () => void;
   priceMode?: "apply" | "draft";
 }) {
   const [open, setOpen] = useState(false);
@@ -231,7 +234,10 @@ export function CollectionMarketFilters({
       {open && (
         <CollectionMarketScopeDialog
           filters={filters}
-          onApply={onChange}
+          onApply={(next) => {
+            onChange(next);
+            onScopeApplied?.();
+          }}
           onClose={() => setOpen(false)}
         />
       )}

@@ -1,8 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { BookOpen } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
 import { parseArenaComic } from "@protopals/yunipals-market-core/arenaComic";
 import { ComicReader } from "@/components/ComicReader";
+import { BackButton, FRAME, SHELL } from "@/components/detail/layout";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
 import { TokenArtwork } from "@/components/TokenArtwork";
@@ -89,15 +91,28 @@ export function ArenaComic({ id }: { id: string }) {
   );
 }
 
+/** A comic's own page, in the same design as an OG Yunipal's. */
 export function ArenaComicPage() {
   const { id = "" } = useParams();
   return (
-    <main className="mx-auto max-w-6xl px-5 pb-20 pt-8">
-      <ArenaPageHeader
-        title="Read the battle"
-        description="Two semifinals, one final, and a champion’s story. Free for everyone to read."
-      />
-      <ArenaComic key={id} id={id} />
+    <main className={SHELL}>
+      <article className={FRAME}>
+        <BackButton fallback="/arena/comics" />
+        <header className="mb-6 mt-5 max-w-2xl">
+          <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[.14em] text-grape">
+            <BookOpen aria-hidden="true" size={14} />
+            Arena Comics
+          </p>
+          <h1 className="mt-2 font-display text-[32px] leading-none sm:text-[40px]">
+            {/^[1-9][0-9]*$/.test(id) ? `Arena #${id}` : "Read the battle"}
+          </h1>
+          <p className="mt-3 text-base leading-[1.65] text-ink/80">
+            Two semifinals, one final, and a champion’s story. Free for everyone
+            to read.
+          </p>
+        </header>
+        <ArenaComic key={id} id={id} />
+      </article>
     </main>
   );
 }

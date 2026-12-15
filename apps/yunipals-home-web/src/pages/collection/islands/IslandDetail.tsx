@@ -1,39 +1,57 @@
+import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2 } from "lucide-react";
+import { BookOpen, Loader2, Route } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { TransactionRow } from "@/components/ui/transaction";
+import {
+  Address,
+  DateToggle,
+  FOCUS,
+  HEADING,
+  ZERO_ADDRESS
+} from "@/components/detail/atoms";
+import { Journey, type JourneyStep } from "@/components/detail/Journey";
+import {
+  ARTWORK_FRAME,
+  BackButton,
+  COLUMNS,
+  DetailHeader,
+  DetailLinks,
+  DetailLoading,
+  DetailMessage,
+  DetailPanel,
+  DetailTabs,
+  Facts,
+  Flags,
+  FRAME,
+  NOTICE,
+  PILL,
+  SHELL
+} from "@/components/detail/layout";
 import { QueryError } from "@/components/QueryState";
 import { TokenArtwork } from "@/components/TokenArtwork";
-import { ChainBadge } from "@/components/ui/ChainBadge";
-import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { chainDetails } from "@/data/chains";
 import { useCollectibleAnalytics } from "@/hooks/useCollectibleAnalytics";
-import { formatInteger, shortAddress } from "@/lib/format";
+import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { formatInteger } from "@/lib/format";
 import {
   fetchIsland,
   fetchIslandTransfers,
   islandOwnerHref,
   islandsCollectionHref,
   islandsCollectionId,
-  islandOriginLabel,
   type IslandCollectionId,
   normalizeIslandTokenId
 } from "@/lib/islandsIndexer";
+import { cn } from "@/lib/utils";
 import { IndexerError } from "@/lib/yunipalsIndexer";
-import { IslandUnstake } from "./IslandUnstake";
-import { IslandAirdropInfo } from "./IslandAirdropInfo";
 import { IslandHostingHistory } from "@/pages/arena/live/IslandHostingHistory";
+import { IslandAirdropInfo } from "./IslandAirdropInfo";
+import { IslandUnstake } from "./IslandUnstake";
 
-const zeroAddress = "0x0000000000000000000000000000000000000000";
+type IslandTab = "story" | "journey";
 
-function transferDate(timestamp: string) {
-  return new Date(Number(timestamp) * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric"
-  });
-}
-
+/** An Island's own page, in the same design as an OG Yunipal's. */
 export function IslandDetail({
   tokenId,
   collectionId = islandsCollectionId
@@ -42,9 +60,9 @@ export function IslandDetail({
   collectionId?: IslandCollectionId;
 }) {
   const chain = collectionId === "base-islands-v2" ? "base" : "ethereum";
-  const explorer =
-    chain === "base" ? "https://basescan.org" : "https://etherscan.io";
+  const explorer = chainDetails[chain].explorerUrl;
   const id = normalizeIslandTokenId(tokenId);
+  const [tab, setTab] = useState<IslandTab>("story");
   const detail = useQuery({
     queryKey: [collectionId, "token", id],
     queryFn: ({ signal }) => fetchIsland(id!, signal, collectionId),
@@ -70,7 +88,6 @@ export function IslandDetail({
     "islands",
     chain
   );
-  const collector = token?.staking?.staker ?? token?.owner;
   const name =
     token?.metadata?.name || `${token?.edition || "Yunipals"} Island`;
   usePageMetadata(
@@ -78,324 +95,374 @@ export function IslandDetail({
     `Explore this ${chain === "base" ? "airdropped Base" : "original Ethereum"} island, its artwork, current owner, and transfer history.`
   );
 
+  const backToCollection = (
+    <Link
+      to={islandsCollectionHref}
+      className={cn(PILL, "border border-ink/15 bg-white text-ink")}
+    >
+      Back to islands
+    </Link>
+  );
+  if (id === null)
+    return (
+      <DetailMessage
+        title="That island token ID is not valid"
+        body="A token ID is made of digits only. Check the address and try again."
+        actions={backToCollection}
+      />
+    );
+  if (detail.isLoading) return <DetailLoading label="Loading island" />;
+  if (detail.isError || !token) {
+    const missing =
+      detail.error instanceof IndexerError && detail.error.status === 404;
+    return (
+      <DetailMessage
+        title={
+          missing
+            ? "This island could not be found"
+            : "This island could not be loaded"
+        }
+        body={
+          missing
+            ? "It may not exist in this collection."
+            : "The islands collection could not be reached just now."
+        }
+        actions={
+          <>
+            {!missing && (
+              <button
+                type="button"
+                onClick={() => void detail.refetch()}
+                className={cn(PILL, "bg-ink text-white")}
+              >
+                Try again
+              </button>
+            )}
+            {backToCollection}
+          </>
+        }
+      />
+    );
+  }
+
+  const holder = token.staking?.staker ?? token.owner;
+  const moves = transfers.data?.pages.flatMap((page) => page.items) ?? [];
+  const latest = moves.at(-1);
+  const steps: JourneyStep[] = moves.map((transfer) => {
+    const minted = transfer.from === ZERO_ADDRESS;
+    const burned = transfer.to === ZERO_ADDRESS;
+    const block = (
+      <a
+        href={`${explorer}/tx/${transfer.transactionHash}`}
+        target="_blank"
+        rel="noreferrer"
+        title="View the transaction"
+        className={cn(
+          "rounded underline decoration-ink/25 underline-offset-[3px] hover:decoration-ink",
+          FOCUS
+        )}
+      >
+        Block {formatInteger(transfer.blockNumber)}
+      </a>
+    );
+    return {
+      key: transfer.id,
+      when: <DateToggle timestamp={Number(transfer.blockTimestamp)} withTime />,
+      title: burned ? (
+        "Burned"
+      ) : (
+        <>
+          {minted ? "Minted to" : "Moved to"}{" "}
+          <Address
+            value={transfer.to}
+            href={islandOwnerHref(transfer.to, collectionId)}
+          />
+        </>
+      ),
+      note: minted ? (
+        <>
+          Minted on {chainDetails[chain].label} · {block}
+        </>
+      ) : (
+        <>
+          From{" "}
+          <Address
+            value={transfer.from}
+            href={islandOwnerHref(transfer.from, collectionId)}
+          />
+          <span>· {block}</span>
+        </>
+      )
+    };
+  });
+  if (!token.burned && holder && !transfers.hasNextPage)
+    steps.push({
+      key: "now",
+      current: true,
+      when: "Today",
+      title: (
+        <>
+          Lives with{" "}
+          <Address
+            value={holder}
+            href={islandOwnerHref(holder, collectionId)}
+          />
+        </>
+      ),
+      note:
+        token.staking?.status === "staked"
+          ? "Held in the legacy staking contract"
+          : "Current collector"
+    });
+
   return (
-    <main className="min-h-[65vh] bg-gradient-to-b from-mint/25 to-white px-4 py-10 sm:py-14">
-      <div className="mx-auto max-w-6xl">
-        <Link
-          to={islandsCollectionHref}
-          className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-bold text-ink transition hover:bg-line/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum"
-        >
-          <ArrowLeft aria-hidden="true" size={15} /> Back to islands
-        </Link>
-        {id === null ? (
-          <div className="mt-6">
-            <QueryError message="That island token ID is not valid." />
-          </div>
-        ) : detail.isLoading ? (
+    <main className={SHELL}>
+      <article className={FRAME}>
+        <BackButton fallback={islandsCollectionHref} />
+        <div className={cn(COLUMNS, "mt-5")}>
           <div
-            className="mt-6 grid gap-8 lg:grid-cols-2"
-            aria-label="Loading island"
+            className={cn(
+              ARTWORK_FRAME,
+              "aspect-square",
+              token.burned && "opacity-70 grayscale"
+            )}
           >
-            <div className="aspect-square animate-pulse rounded-card bg-line/65" />
-            <div className="space-y-4 py-6" aria-hidden="true">
-              <div className="h-14 animate-pulse rounded bg-line" />
-              <div className="h-28 animate-pulse rounded bg-line/65" />
-            </div>
-          </div>
-        ) : detail.isError || !token ? (
-          <div className="mt-6">
-            <QueryError
-              message={
-                detail.error instanceof IndexerError &&
-                detail.error.status === 404
-                  ? "This island could not be found."
-                  : "This island is temporarily unavailable."
-              }
-              onRetry={() => void detail.refetch()}
+            <TokenArtwork
+              src={token.metadata?.image || null}
+              alt={`${name} #${token.tokenId}`}
+              eager
             />
           </div>
-        ) : (
-          <>
-            <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)] lg:items-start">
-              <div>
-                <div className="overflow-hidden rounded-card border-8 border-white bg-white shadow-cardHover">
-                  <div className="aspect-square">
-                    <TokenArtwork
-                      src={token.metadata?.image || null}
-                      alt={`${name} #${token.tokenId}`}
-                      eager
-                    />
-                  </div>
-                </div>
-                {token.metadata?.attributes?.length ? (
-                  <section className="mt-6" aria-label="Island traits">
-                    <h2 className="display text-xl text-ink">Island traits</h2>
-                    <dl className="mt-3 grid grid-cols-2 gap-3">
-                      {token.metadata.attributes.map((attribute) => (
-                        <div
-                          key={attribute.trait_type}
-                          className="rounded-2xl border border-line bg-white p-4"
-                        >
-                          <dt className="text-xs font-bold text-muted">
-                            {attribute.trait_type}
-                          </dt>
-                          <dd className="mt-1 break-words text-sm font-extrabold text-ink">
-                            {String(attribute.value)}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ) : null}
-              </div>
-              <div className="py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <ChainBadge chainId={token.chain} variant="soft" />
-                  <span className="rounded-full bg-lavender/35 px-3 py-1.5 text-xs font-bold text-ink">
-                    {islandOriginLabel(token)}
-                  </span>
-                  <span className="rounded-full bg-mint/40 px-3 py-1.5 text-xs font-bold text-ink">
+
+          <div className="min-w-0">
+            <DetailHeader
+              chain={token.chain}
+              eyebrow={`${chainDetails[token.chain].label} · Island`}
+              name={name}
+              id={{
+                display: `#${token.tokenId}`,
+                value: token.tokenId,
+                label: `Copy token id ${token.tokenId}`
+              }}
+              aside={
+                <>
+                  <p className="text-lg font-extrabold leading-none text-ink">
                     {token.edition}
-                  </span>
-                  <span className="text-xs font-bold uppercase tracking-wide text-muted">
-                    #{token.tokenId}
-                  </span>
-                  {token.burned && (
-                    <span className="rounded-full bg-line px-3 py-1.5 text-xs font-bold text-muted">
-                      Burned
-                    </span>
-                  )}
-                  {token.staking?.status === "staked" && (
-                    <span className="rounded-full bg-lavender/40 px-3 py-1.5 text-xs font-bold text-ink">
-                      Staked
-                    </span>
-                  )}
-                </div>
-                <h1 className="display mt-3 text-4xl text-ink sm:text-6xl">
-                  {name}
-                </h1>
-                {token.metadata?.description && (
-                  <p className="mt-5 whitespace-pre-line text-base font-medium leading-relaxed text-ink/65">
-                    {token.metadata.description}
                   </p>
-                )}
+                  <Flags
+                    flags={[
+                      token.burned && {
+                        key: "burned",
+                        label: "Burned",
+                        tone: "text-red-600"
+                      },
+                      {
+                        key: "origin",
+                        label:
+                          collectionId === "base-islands-v2"
+                            ? "Airdropped"
+                            : "Original",
+                        tone:
+                          collectionId === "base-islands-v2"
+                            ? "text-bluex"
+                            : "text-grape"
+                      },
+                      token.staking?.status === "staked" && {
+                        key: "staked",
+                        label: "Staked",
+                        tone: "text-ink/70"
+                      }
+                    ]}
+                  />
+                </>
+              }
+            />
+
+            {token.burned && (
+              <p
+                role="status"
+                className={cn(NOTICE, "border-red-200 bg-red-50 text-red-900")}
+              >
+                This island was burned and has no current owner. Its traits and
+                journey are kept as a record.
+              </p>
+            )}
+            {token.chain === "ethereum" && (
+              <IslandUnstake key={token.tokenId} token={token} />
+            )}
+
+            <DetailTabs
+              idPrefix="island"
+              label="Island page sections"
+              tab={tab}
+              onChange={setTab}
+              tabs={[
+                { id: "story", label: "Story", Icon: BookOpen },
+                { id: "journey", label: "Journey", Icon: Route }
+              ]}
+            />
+
+            {tab === "story" && (
+              <DetailPanel idPrefix="island" id="story">
                 {!token.metadata && (
                   <p
                     role="status"
-                    className="mt-5 text-sm font-semibold text-muted"
+                    className={cn(
+                      NOTICE,
+                      "border-amber-200 bg-amber-50 text-amber-900"
+                    )}
                   >
-                    Artwork and description are currently unavailable. Ownership
-                    and transfer history are shown below.
+                    Artwork and description are currently unavailable. Its owner
+                    and journey are still shown.
                   </p>
                 )}
-                <div className="mt-7 rounded-card border border-line bg-white p-5 shadow-card">
-                  <p className="text-xs font-bold uppercase tracking-wide text-muted">
-                    {token.staking?.status === "unverified"
-                      ? "Custody address"
-                      : "Current collector"}
-                  </p>
-                  {token.owner && !token.burned ? (
-                    <Link
-                      to={islandOwnerHref(collector!, collectionId)}
-                      className="mt-2 flex items-center justify-between gap-4 rounded-xl bg-line/30 px-4 py-3 font-bold text-ink transition hover:bg-mint/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum"
-                    >
-                      <span className="truncate sm:hidden">
-                        {shortAddress(collector!)}
-                      </span>
-                      <span className="hidden truncate sm:block">
-                        {collector}
-                      </span>
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="shrink-0"
-                        size={16}
-                      />
-                    </Link>
-                  ) : (
-                    <p className="mt-2 text-sm font-semibold text-muted">
-                      This island has been burned and has no current owner.
-                    </p>
-                  )}
-                </div>
-                {token.staking?.status === "staked" && (
-                  <p className="mt-3 text-sm text-muted">
-                    Held in the legacy staking contract. The collector shown
-                    above is the verified staking wallet.
+                {token.metadata?.description && (
+                  <p className="mt-4 whitespace-pre-line text-base leading-[1.65] text-ink/90 first-letter:float-left first-letter:pr-2 first-letter:pt-1.5 first-letter:font-display first-letter:text-[46px] first-letter:leading-[.8] first-letter:text-grape">
+                    {token.metadata.description}
                   </p>
                 )}
-                {token.staking?.status === "unverified" && (
-                  <p role="status" className="mt-3 text-sm text-muted">
-                    This island is held in the staking contract. Its staking
-                    wallet has not been verified yet.
+                <h2 className={HEADING}>Traits</h2>
+                <Facts
+                  facts={[
+                    ...(token.metadata?.attributes ?? []).map((attribute) => ({
+                      label: attribute.trait_type,
+                      value: String(attribute.value)
+                    })),
+                    { label: "Edition", value: token.edition },
+                    {
+                      label: "Minted",
+                      value: (
+                        <DateToggle timestamp={Number(token.mintTimestamp)} />
+                      )
+                    },
+                    {
+                      label: "Mint block",
+                      value: formatInteger(token.mintBlock)
+                    },
+                    {
+                      label: "Chain",
+                      value: chainDetails[token.chain].label,
+                      chain: token.chain
+                    },
+                    ...(token.owner && !token.burned && holder
+                      ? [
+                          {
+                            label:
+                              token.staking?.status === "unverified"
+                                ? "Custody address"
+                                : "Lives with",
+                            value: (
+                              <Address
+                                value={holder}
+                                href={islandOwnerHref(holder, collectionId)}
+                              />
+                            )
+                          }
+                        ]
+                      : [])
+                  ]}
+                />
+                {!token.burned && token.staking?.status === "staked" && (
+                  <p className="mt-3 text-xs text-muted">
+                    Staked: held in the legacy staking contract. Lives with
+                    shows the verified staking wallet.
                   </p>
                 )}
-                {token.chain === "ethereum" && (
-                  <IslandUnstake key={token.tokenId} token={token} />
+                {!token.burned && token.staking?.status === "unverified" && (
+                  <p role="status" className="mt-3 text-xs text-muted">
+                    Held in the staking contract. Its staking wallet has not
+                    been verified yet.
+                  </p>
                 )}
-                <IslandAirdropInfo token={token} />
                 {detail.data?.indexingStatus?.indexedBlock && (
-                  <p className="mt-4 text-xs text-muted">
-                    Ownership indexed through{" "}
-                    {chain === "base" ? "Base" : "Ethereum"} block{" "}
+                  <p className="mt-3 text-[11px] text-muted">
+                    Ownership indexed through {chainDetails[chain].label} block{" "}
                     {formatInteger(detail.data.indexingStatus.indexedBlock)}.
                   </p>
                 )}
-                <dl className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl border border-line bg-white p-4">
-                    <dt className="text-xs font-bold text-muted">Minted</dt>
-                    <dd className="mt-2 text-sm font-extrabold text-ink">
-                      {transferDate(token.mintTimestamp)}
-                    </dd>
-                  </div>
-                  <div className="rounded-2xl border border-line bg-white p-4">
-                    <dt className="text-xs font-bold text-muted">Mint block</dt>
-                    <dd className="mt-2 text-sm font-extrabold text-ink">
-                      {formatInteger(token.mintBlock)}
-                    </dd>
-                  </div>
-                </dl>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <a
-                    href={`https://opensea.io/assets/${token.chain}/${token.contractAddress}/${token.tokenId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2"
-                  >
-                    View on OpenSea{" "}
-                    <ExternalLink aria-hidden="true" size={14} />
-                  </a>
-                  <a
-                    href={`${explorer}/token/${token.contractAddress}?a=${token.tokenId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-5 py-3 text-sm font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum"
-                  >
-                    View on {chain === "base" ? "BaseScan" : "Etherscan"}{" "}
-                    <ExternalLink aria-hidden="true" size={14} />
-                  </a>
-                </div>
-              </div>
-            </div>
+              </DetailPanel>
+            )}
 
-            <IslandHostingHistory
-              chainId={token.chainId}
-              collection={token.contractAddress}
-              tokenId={token.tokenId}
-            />
-
-            <section className="mt-12" aria-labelledby="island-history">
-              <h2
-                id="island-history"
-                className="display text-2xl text-ink sm:text-3xl"
-              >
-                Transfer history
-              </h2>
-              <p className="mt-2 text-sm font-medium text-muted">
-                From the first mint to the latest transfer.
-              </p>
-              {transfers.isLoading ? (
-                <p role="status" className="mt-5 text-sm text-muted">
-                  Loading transfers…
-                </p>
-              ) : transfers.isError && !transfers.data ? (
-                <div className="mt-5">
-                  <QueryError
-                    message="Transfer history could not be loaded."
-                    onRetry={() => void transfers.refetch()}
-                  />
-                </div>
-              ) : (
-                <ol className="mt-5 divide-y divide-line overflow-hidden rounded-card border border-line bg-white">
-                  {transfers.data?.pages
-                    .flatMap((page) => page.items)
-                    .map((transfer) => (
-                      <TransactionRow
-                        as="li"
-                        key={transfer.id}
-                        className="px-5"
-                        title={
-                          transfer.from === zeroAddress
-                            ? "Minted"
-                            : transfer.to === zeroAddress
-                              ? "Burned"
-                              : "Transferred"
-                        }
-                        tone="success"
-                        status={
-                          <>
-                            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted">
-                              {transfer.from === zeroAddress ? (
-                                <span>Mint</span>
-                              ) : (
-                                <Link
-                                  to={islandOwnerHref(
-                                    transfer.from,
-                                    collectionId
-                                  )}
-                                  className="rounded text-ethereum hover:underline focus-visible:ring-2 focus-visible:ring-ethereum"
-                                >
-                                  {shortAddress(transfer.from)}
-                                </Link>
-                              )}
-                              <ArrowRight aria-hidden="true" size={12} />
-                              {transfer.to === zeroAddress ? (
-                                <span>Burn</span>
-                              ) : (
-                                <Link
-                                  to={islandOwnerHref(
-                                    transfer.to,
-                                    collectionId
-                                  )}
-                                  className="rounded text-ethereum hover:underline focus-visible:ring-2 focus-visible:ring-ethereum"
-                                >
-                                  {shortAddress(transfer.to)}
-                                </Link>
-                              )}
-                            </p>
-                            <p className="mt-1">
-                              {transferDate(transfer.blockTimestamp)}
-                            </p>
-                          </>
-                        }
-                        href={`${explorer}/tx/${transfer.transactionHash}`}
-                        linkLabel="View transfer transaction"
-                      />
-                    ))}
-                </ol>
-              )}
-              {transfers.isError && transfers.data && (
-                <div className="mt-5">
-                  <QueryError
-                    message="More transfers could not be loaded."
-                    onRetry={() =>
-                      void (transfers.isFetchNextPageError
-                        ? transfers.fetchNextPage()
-                        : transfers.refetch())
-                    }
-                  />
-                </div>
-              )}
-              {transfers.hasNextPage && (
-                <button
-                  type="button"
-                  disabled={transfers.isFetchingNextPage}
-                  onClick={() => void transfers.fetchNextPage()}
-                  className="mt-5 inline-flex items-center gap-2 rounded-full border border-line bg-white px-5 py-3 text-sm font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum disabled:opacity-60"
-                >
-                  {transfers.isFetchingNextPage && (
-                    <Loader2
-                      aria-hidden="true"
-                      className="animate-spin"
-                      size={14}
+            {tab === "journey" && (
+              <DetailPanel idPrefix="island" id="journey">
+                <h2 className="mt-5 font-display text-xl">
+                  The journey so far
+                </h2>
+                {transfers.isLoading ? (
+                  <p role="status" className="mt-3 text-[13px] text-muted">
+                    Loading the journey…
+                  </p>
+                ) : transfers.isError && !transfers.data ? (
+                  <div className="mt-4">
+                    <QueryError
+                      message="The journey could not be loaded."
+                      onRetry={() => void transfers.refetch()}
                     />
-                  )}{" "}
-                  Load more transfers
-                </button>
-              )}
-            </section>
-          </>
-        )}
-      </div>
+                  </div>
+                ) : (
+                  <Journey steps={steps} />
+                )}
+                {transfers.isError && transfers.data && (
+                  <div className="mt-4">
+                    <QueryError
+                      message="More transfers could not be loaded."
+                      onRetry={() =>
+                        void (transfers.isFetchNextPageError
+                          ? transfers.fetchNextPage()
+                          : transfers.refetch())
+                      }
+                    />
+                  </div>
+                )}
+                {transfers.hasNextPage && (
+                  <button
+                    type="button"
+                    disabled={transfers.isFetchingNextPage}
+                    onClick={() => void transfers.fetchNextPage()}
+                    className={cn(
+                      PILL,
+                      "mt-4 border border-ink/15 bg-white text-ink hover:bg-line/30 disabled:opacity-60"
+                    )}
+                  >
+                    {transfers.isFetchingNextPage && (
+                      <Loader2
+                        aria-hidden="true"
+                        className="animate-spin"
+                        size={14}
+                      />
+                    )}
+                    Show more moves
+                  </button>
+                )}
+                <IslandAirdropInfo token={token} name={name} />
+              </DetailPanel>
+            )}
+
+            <DetailLinks
+              links={[
+                {
+                  label: "OpenSea",
+                  href: `https://opensea.io/assets/${token.chain}/${token.contractAddress}/${token.tokenId}`
+                },
+                {
+                  label: chain === "base" ? "BaseScan" : "Etherscan",
+                  href: `${explorer}/token/${token.contractAddress}?a=${token.tokenId}`
+                },
+                latest && {
+                  label: "Latest transfer",
+                  href: `${explorer}/tx/${latest.transactionHash}`
+                }
+              ]}
+            />
+          </div>
+        </div>
+
+        <IslandHostingHistory
+          chainId={token.chainId}
+          collection={token.contractAddress}
+          tokenId={token.tokenId}
+        />
+      </article>
     </main>
   );
 }

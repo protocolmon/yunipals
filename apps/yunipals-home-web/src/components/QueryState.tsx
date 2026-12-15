@@ -1,6 +1,7 @@
 import { AlertCircle, RefreshCw } from "lucide-react";
 
 import { TokenCardSkeleton } from "@/components/TokenCard";
+import { cn } from "@/lib/utils";
 
 type QueryErrorProps = {
   message?: string;
@@ -30,13 +31,20 @@ export function QueryError({
 
 export function TokenGridSkeleton({
   count = 8,
-  variant
+  variant,
+  className
 }: {
   count?: number;
   variant?: "token";
+  className?: string;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4",
+        className
+      )}
+    >
       {Array.from({ length: count }, (_, index) =>
         variant === "token" ? (
           <TokenCardSkeleton key={index} />

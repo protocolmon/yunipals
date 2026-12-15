@@ -13,6 +13,7 @@ export const proposal: ProposalDefinition = {
     avatar
   },
   publishedAt: "2026-11-11",
+  status: "accepted",
   cover,
   Landing: lazy(() =>
     import("./Landing").then((module) => ({ default: module.Landing }))
