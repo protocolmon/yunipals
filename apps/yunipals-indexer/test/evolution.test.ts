@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   adventureOdds,
   serumCatalogue,
@@ -162,6 +162,7 @@ describe("approved evolution rules", () => {
       expect(await store.get("card", id)).toMatchObject({
         pendingAdventure: "41"
       });
+    const writes = vi.spyOn(store, "put");
     await applyEvolutionEvent(store, "AdventureSettled", {
       requestId: "41",
       tokenId: "2",
@@ -169,6 +170,12 @@ describe("approved evolution rules", () => {
       serumId: 121,
       presenceId: 1
     });
+    expect(
+      writes.mock.calls
+        .filter(([domain]) => domain === "card")
+        .map(([, id]) => id)
+        .sort()
+    ).toEqual(["1", "2", "3"]);
     expect(await store.get("card", "2")).toMatchObject({
       pendingAdventure: null,
       unused: { serumId: 121 }

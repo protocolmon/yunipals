@@ -50,9 +50,13 @@ export async function applyEvolutionEvent(
     const previous = await store.get("adventure", request);
     for (const member of (previous?.crew ?? []) as string[]) {
       const id = String(member);
+      // One version per card and event. The survivor is updated with its dose below.
+      if (id === token) continue;
       await update("card", id, {
         pendingAdventure: null,
-        ...(id !== token ? { burned: true, owner: null, unused: null } : {})
+        burned: true,
+        owner: null,
+        unused: null
       });
     }
     await update("adventure", request, { ...a, settled: true });
