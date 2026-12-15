@@ -5,7 +5,7 @@ import { argumentsOf,postgresFrom,writeReport,safeFailure } from './metadata/sup
 import { assertRecoveryDatabase,assertRecoveryRuntimeEnvironment } from './metadata/recovery.js';
 import { sqlIdentifier } from '../lib/offchain/sql.js';
 import { collectionSlugs } from '../lib/constants.js';
-import { performanceIndexes } from '../lib/offchain/api-indexes.js';
+import { ensurePerformanceIndexes } from '../lib/offchain/api-indexes.js';
 
 const args=argumentsOf({resume:{type:'boolean',default:false},report:{type:'string',default:'docs/metadata-migration/step-4-derived.json'}});
 const {pool,env}=await postgresFrom(String(args['env-file']));
@@ -38,13 +38,9 @@ try{
     await client.query('SET statement_timeout=0');await client.query("SET work_mem='128MB'");
     if(!report.phases.apiIndexes){
       console.log(JSON.stringify({phase:'apiIndexes'}));const start=performance.now();
-      for(const sql of performanceIndexes){
-        await client.query(sql.replace('CREATE INDEX CONCURRENTLY','CREATE INDEX'));
-        const name=sql.match(/NOT EXISTS (\w+)/)![1];
-        assert.equal((await client.query('SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass($1)',[`metadata.${name}`])).rows[0]?.indisvalid,true,name);
-      }
+      const indexes=await ensurePerformanceIndexes(client,'offline');
       await client.query('ANALYZE metadata.token_search');
-      report.phases.apiIndexes={elapsedSeconds:(performance.now()-start)/1000,indexes:performanceIndexes.length};await writeReport(String(args.report),report);
+      report.phases.apiIndexes={elapsedSeconds:(performance.now()-start)/1000,indexes};await writeReport(String(args.report),report);
     }
     if(!report.phases.marketplace){
       console.log(JSON.stringify({phase:'marketplace'}));const start=performance.now();

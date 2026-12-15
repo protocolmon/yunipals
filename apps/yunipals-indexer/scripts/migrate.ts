@@ -1,4 +1,4 @@
-import { performanceIndexes } from "../lib/offchain/api-indexes.js";
+import { ensurePerformanceIndexes } from "../lib/offchain/api-indexes.js";
 import { pool, closePool } from "../lib/offchain/db.js";
 import { migrations } from "../lib/offchain/migrations.js";
 import { bnbReadSchemaStatements } from "../lib/bnb/read-schema.js";
@@ -89,7 +89,7 @@ try {
   }
   await client.query("COMMIT");
 
-  for (const sql of performanceIndexes) await client.query(sql);
+  await ensurePerformanceIndexes(client, "concurrent");
   await client.query("ANALYZE metadata.token_search");
   console.log(`Applied ${migrations.length} idempotent migrations`);
 } catch (error) {
