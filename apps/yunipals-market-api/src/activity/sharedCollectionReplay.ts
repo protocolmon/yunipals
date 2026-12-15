@@ -39,6 +39,17 @@ export type SharedCollectionSaleConfiguration = {
   policy: string;
   confirmationPolicy: Policy;
 };
+// Registration, replay and activity must bind the same owner-configured depth.
+// Base consumes the latest completely indexed block.
+export function collectionSaleConfirmationPolicy(
+  chain: OpenSeaChain,
+  confirmations: number
+): Policy {
+  return chain === "base"
+    ? { kind: "latest" }
+    : { kind: "depth", subsequentBlocks: confirmations };
+}
+
 export function sharedCollectionSaleConfiguration(
   reader: Pick<IndexerReader, "release">,
   config: SharedCollectionSaleConfiguration

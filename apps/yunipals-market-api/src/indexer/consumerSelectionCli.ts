@@ -2,6 +2,7 @@ import { marketplaceChains } from "@protopals/yunipals-market-core/registry";
 import { createPool } from "@/db/pool";
 import { readEnvironment, readSaleReplayEnvironment } from "@/environment";
 import { bnbValidationPolicy } from "@/bnb/validation";
+import { collectionSaleConfirmationPolicy } from "@/activity/sharedCollectionReplay";
 import { sharedBnbSaleRuntimeConfiguration } from "@/activity/sharedBnbReplay";
 import { buildProductionBnbPolicy } from "@/productionRuntime";
 import {
@@ -106,10 +107,10 @@ try {
         startBlock: policy.start_block,
         confirmations: policy.confirmations,
         policy: policy.policy,
-        confirmationPolicy:
-          sale.chain === "base"
-            ? { kind: "latest" }
-            : { kind: "depth", subsequentBlocks: policy.confirmations }
+        confirmationPolicy: collectionSaleConfirmationPolicy(
+          sale.chain,
+          policy.confirmations
+        )
       }
     };
   }

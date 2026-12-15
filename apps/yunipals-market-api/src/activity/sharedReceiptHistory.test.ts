@@ -4,11 +4,12 @@ import { collectionAbi } from "@protopals/yunipals-market-core/collectionAbi";
 import { marketplaceChains } from "@protopals/yunipals-market-core/registry";
 import { manifestDigest } from "@protopals/yunipals-indexer-server/identity";
 import type { IndexerReader } from "@protopals/yunipals-indexer-server/readers";
+import { readSaleActivityBinding } from "@/indexer/saleActivityRead";
 import { sharedCollectionSaleConfiguration } from "./sharedCollectionReplay";
 import { sharedBnbSaleConfiguration } from "./sharedBnbReplay";
 
 function reader(
-  chain: "base" | "bnb",
+  chain: "base" | "bnb" | "ethereum" | "polygon",
   receiptStartBlock?: string
 ): Pick<IndexerReader, "release"> {
   const definition = marketplaceChains[chain];
@@ -36,7 +37,10 @@ function reader(
             abiHash: manifestDigest(collectionAbi),
             events: ["Transfer"],
             receiptRequirement: "full",
-            policies: [{ kind: "finalized" }],
+            policies: [
+              { kind: "finalized" },
+              { kind: "depth", subsequentBlocks: 20 }
+            ],
             ...(receiptStartBlock === undefined ? {} : { receiptStartBlock })
           }
         ]
@@ -86,3 +90,63 @@ test("BNB registration binds the receipt floor but preserves complete ownership 
   assert.equal(floored.receiptStartBlock, "120");
   assert.notEqual(floored.configurationHash, baseline.configurationHash);
 });
+
+for (const chain of ["ethereum", "polygon"] as const) {
+  test(`${chain} production activity verifies the registered depth and rejects mismatched proof bindings`, async () => {
+    const source = reader(chain);
+    const policy = { kind: "depth", subsequentBlocks: 20 } as const;
+    const config = {
+      chain,
+      startBlock: "100",
+      confirmations: 20,
+      policy: "sales-depth-20",
+      confirmationPolicy: policy
+    };
+    const registration = sharedCollectionSaleConfiguration(source, config);
+    const completed = { number: "150", hash: `0x${"56".repeat(32)}` };
+    const row = {
+      reader_mode: "unified",
+      environment: "production",
+      chain_id: marketplaceChains[chain].chainId,
+      start_block: config.startBlock,
+      policy: config.policy,
+      confirmations: config.confirmations,
+      block_number: completed.number,
+      block_hash: completed.hash,
+      cursor: { completed },
+      release_id: source.release.id,
+      consumer: registration.consumer,
+      source_id: registration.definition.sourceId,
+      confirmation_policy: policy,
+      configuration_hash: registration.configurationHash
+    };
+    const indexer = {
+      ...source,
+      async page(id: string, actual: unknown) {
+        assert.equal(id, row.source_id);
+        assert.deepEqual(actual, policy);
+      },
+      async status() {
+        return { readiness: { reason: "ready" }, anchor: completed };
+      }
+    } as unknown as IndexerReader;
+    const check = (changes: Record<string, unknown>) =>
+      readSaleActivityBinding(
+        {
+          query: async () => ({ rows: [{ ...row, ...changes }] })
+        } as unknown as Parameters<typeof readSaleActivityBinding>[0],
+        chain,
+        indexer
+      );
+    assert.equal(await check({}), true);
+    for (const invalid of [
+      { confirmations: 1 },
+      { confirmation_policy: { kind: "latest" } },
+      { confirmation_policy: { kind: "depth", subsequentBlocks: 1 } },
+      { release_id: "wrong" },
+      { configuration_hash: "wrong" },
+      { block_hash: "wrong" }
+    ])
+      assert.equal(await check(invalid), false);
+  });
+}

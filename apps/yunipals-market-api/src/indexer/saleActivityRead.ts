@@ -10,7 +10,10 @@ import {
   type CanonicalPageOptions
 } from "@protopals/yunipals-indexer-server/readers";
 
-import { sharedCollectionSaleConfiguration } from "@/activity/sharedCollectionReplay";
+import {
+  collectionSaleConfirmationPolicy,
+  sharedCollectionSaleConfiguration
+} from "@/activity/sharedCollectionReplay";
 import {
   sharedBnbSaleConfiguration,
   sharedBnbSaleRuntimeConfiguration
@@ -115,17 +118,16 @@ export async function readSaleActivityBinding(
     const bnbConfig = sharedBnbSaleRuntimeConfiguration(
       row.environment === "production" ? "production" : "staging"
     );
+    // Preserve explicit finalized registrations while verifying depth-based
+    // workers against the same settings used at registration and replay.
     const expectedPolicy =
       chain === "bnb"
         ? bnbConfig.confirmationPolicy
-        : chain === "base"
-          ? { kind: "latest" as const }
-          : row.environment === "production"
-            ? { kind: "finalized" as const }
-            : {
-                kind: "depth" as const,
-                subsequentBlocks: row.confirmations!
-              };
+        : chain !== "base" &&
+            row.environment === "production" &&
+            row.confirmation_policy.kind === "finalized"
+          ? { kind: "finalized" as const }
+          : collectionSaleConfirmationPolicy(chain, row.confirmations!);
     if (
       manifestDigest(expectedPolicy) !== manifestDigest(row.confirmation_policy)
     )
