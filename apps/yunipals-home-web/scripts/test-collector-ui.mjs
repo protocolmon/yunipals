@@ -133,22 +133,53 @@ try {
       .isDisabled(),
     true
   );
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Filter collection" });
-  await dialog.getByRole("checkbox", { name: "Water", exact: true }).check();
-  await dialog.getByRole("tab", { name: "Color", exact: true }).click();
-  await dialog.getByRole("checkbox", { name: "Blue", exact: true }).check();
+  // The collection's filter bar, offering what the collector API filters:
+  // no Horn, Extras or collection-wide counts.
+  for (const name of ["Type", "Color", "Rarity", "Chain"])
+    await page
+      .locator("main")
+      .getByRole("button", { name, exact: true })
+      .waitFor();
+  for (const name of ["Horn", "Extras"])
+    assert.equal(
+      await page
+        .locator("main")
+        .getByRole("button", { name, exact: true })
+        .count(),
+      0
+    );
+  await page.getByRole("button", { name: "All traits", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const pane = (name) =>
+    dialog
+      .getByRole("navigation", { name: "Traits" })
+      .getByRole("button", { name: new RegExp(`^${name}`) })
+      .click();
+  await pane("Type");
+  await dialog.getByRole("button", { name: /^Water/ }).click();
+  await pane("Color");
+  await dialog.getByRole("button", { name: /^Blue/ }).click();
+  await pane("Rarity");
+  assert.equal(
+    await dialog.getByRole("group", { name: "Rarity score type" }).count(),
+    0,
+    "capped points only"
+  );
+  const minimum = dialog.getByLabel("Minimum capped rarity points");
+  await minimum.fill("110.00");
+  await minimum.press("Enter");
+  const maximum = dialog.getByLabel("Maximum capped rarity points");
+  await maximum.fill("130");
+  await maximum.press("Enter");
+  await pane("Chain");
   await dialog
-    .getByRole("checkbox", { name: "Ethereum", exact: true })
-    .uncheck();
-  await dialog
-    .getByRole("checkbox", { name: "Polygon", exact: true })
-    .uncheck();
-  await dialog.getByRole("checkbox", { name: /BNB/ }).check();
-  await dialog.getByRole("textbox", { name: "Minimum RP" }).fill("110.00");
-  await dialog.getByRole("textbox", { name: "Maximum RP" }).fill("130");
+    .getByRole("group", { name: "Chains" })
+    .getByRole("button", { name: /BNB/ })
+    .click();
   const beforeApply = requests.length;
-  await dialog.getByRole("button", { name: "Apply filters" }).click();
+  await dialog
+    .getByRole("button", { name: "Show Yunipals", exact: true })
+    .click();
   await expectCards(3);
   assert.equal(requests.length - beforeApply, 1);
   assert.ok((await hrefs()).every((href) => href.includes("/bnb/")));
@@ -159,7 +190,8 @@ try {
   );
 
   await page
-    .getByRole("button", { name: "Clear filters", exact: true })
+    .getByLabel("Filters in use")
+    .getByRole("button", { name: "Clear all", exact: true })
     .click();
   await expectCards(24);
   const beforeSearch = requests.length;
@@ -177,9 +209,7 @@ try {
   report.tests.push("debounced exact ID search, empty state, browser history");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page
-    .getByRole("button", { name: "Clear filters", exact: true })
-    .click();
+  await page.getByRole("searchbox").fill("");
   await expectCards(24);
   const filterButton = page.getByRole("button", {
     name: "Filters",
@@ -201,41 +231,33 @@ try {
         ?.includes("/base/")
   );
   report.tests.push("mobile collection navigation keeps holdings scoped");
+  // A phone's one Filters button opens the sheet: a menu of what the
+  // collector filters, each with a screen of its own, applied on Show.
   await filterButton.click();
   await dialog.waitFor();
-  const typeTab = dialog.getByRole("tab", { name: "Type", exact: true });
-  const colorTab = dialog.getByRole("tab", { name: "Color", exact: true });
-  await typeTab.click();
-  const traitPanel = dialog.getByRole("tabpanel");
-  await page.waitForFunction(() => {
-    const panel = document.querySelector('[role="tabpanel"]');
-    return panel && panel.scrollHeight - panel.clientHeight >= 120;
+  const menu = (await dialog.getByRole("button").allInnerTexts()).join(" ");
+  for (const name of ["Type", "Color", "Rarity", "Chain"])
+    assert.ok(menu.includes(name), `${name} in the phone menu`);
+  for (const name of ["Shortcuts", "Horn", "Extras"])
+    assert.ok(!menu.includes(name), `no ${name} in the phone menu`);
+  await dialog.getByRole("button", { name: /^Type/ }).first().click();
+  await dialog.getByRole("button", { name: /^Water/ }).click();
+  await dialog
+    .getByRole("button", { name: "Show Yunipals", exact: true })
+    .click();
+  await page.waitForURL(/type=Water/i);
+  await dialog.waitFor({ state: "hidden" });
+  const chosenButton = page.getByRole("button", {
+    name: "Filters 1",
+    exact: true
   });
-  await traitPanel.evaluate((element) => {
-    element.scrollTop = 120;
-  });
-  await typeTab.press("ArrowRight");
-  assert.equal(await colorTab.getAttribute("aria-selected"), "true");
-  await colorTab.press("ArrowLeft");
-  assert.equal(await typeTab.getAttribute("aria-selected"), "true");
-  await page.waitForFunction(
-    () => document.querySelector('[role="tabpanel"]')?.scrollTop === 120
-  );
-  assert.equal(await traitPanel.evaluate((element) => element.scrollTop), 120);
-  const scrollLayout = await dialog.evaluate((element) => ({
-    dialogOverflow: getComputedStyle(element).overflowY,
-    scrollRegions: [...element.querySelectorAll("*")].filter(
-      (child) => getComputedStyle(child).overflowY === "auto"
-    ).length
-  }));
-  assert.deepEqual(scrollLayout, {
-    dialogOverflow: "hidden",
-    scrollRegions: 1
-  });
+  await chosenButton.waitFor();
+  await chosenButton.click();
+  await dialog.waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await dialog.isVisible(), false);
   assert.equal(
-    await filterButton.evaluate((button) => document.activeElement === button),
+    await chosenButton.evaluate((button) => document.activeElement === button),
     true
   );
   assert.equal(
@@ -248,8 +270,13 @@ try {
     path: "/tmp/yunipals-collector-mobile.png",
     fullPage: true
   });
+  await page
+    .getByLabel("Filters in use")
+    .getByRole("button", { name: "Clear all", exact: true })
+    .click();
+  await page.waitForFunction(() => !/type=/i.test(location.search));
   report.tests.push(
-    "single-scroll mobile filter tabs, independent position, keyboard navigation, Escape and focus restoration"
+    "mobile Filters sheet offers the collector's filters, applies on Show, Escape and focus restoration"
   );
 
   // A canceled slower request must not replace the subsequently selected view.

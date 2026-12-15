@@ -20,7 +20,8 @@ const selectVariants = cva(
 );
 
 interface SelectProps
-  extends ComponentPropsWithoutRef<typeof SelectPrimitive.Root>,
+  extends
+    ComponentPropsWithoutRef<typeof SelectPrimitive.Root>,
     Pick<
       ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>,
       | "id"
@@ -33,6 +34,8 @@ interface SelectProps
     >,
     VariantProps<typeof selectVariants> {
   placeholder?: string;
+  /** Shown on the button in place of the chosen item's text. */
+  display?: ReactNode;
   children: ReactNode;
 }
 
@@ -43,6 +46,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       className,
       variant,
       placeholder,
+      display,
       id,
       "aria-label": ariaLabel,
       "aria-labelledby": ariaLabelledBy,
@@ -77,7 +81,9 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           className={cn(selectVariants({ variant }), className, "pr-4")}
         >
           <span className="min-w-0 truncate">
-            <SelectPrimitive.Value placeholder={placeholder} />
+            <SelectPrimitive.Value placeholder={placeholder}>
+              {display}
+            </SelectPrimitive.Value>
           </span>
           <SelectPrimitive.Icon asChild>
             <ChevronDown

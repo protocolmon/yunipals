@@ -28,6 +28,22 @@ const client = (() => {
   }
 })();
 
+/** Whether this site has a marketplace to ask for listings and prices. */
+export const marketCatalogConfigured = Boolean(client);
+
+/**
+ * How many match filters with sale or price filters on, from the first
+ * page of the catalog: a count before the filters are shown.
+ */
+export async function fetchMarketTotal(
+  filters: CollectionFilters,
+  signal?: AbortSignal
+) {
+  if (!client) throw new Error("The marketplace is not configured.");
+  validateCatalogFilters(filters);
+  return (await client.catalog(filters, undefined, signal)).total;
+}
+
 export function useMarketCatalog(filters: CollectionFilters, enabled = true) {
   const queries = useQueryClient();
   const changes = useConfirmedSettlements();
@@ -84,7 +100,7 @@ export function useMarketCatalog(filters: CollectionFilters, enabled = true) {
     [query.data, changes, filterKey]
   );
   return {
-    configured: Boolean(client),
+    configured: marketCatalogConfigured,
     validationError,
     queryKey,
     query: { ...query, data }

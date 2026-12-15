@@ -58,6 +58,24 @@ try {
     await locator.click();
     await page.getByRole("option", { name: option, exact: true }).click();
   };
+  // Chains and sale filters sit in the filter bar's popovers.
+  const popover = async (name, group) => {
+    const panel = page.getByRole("group", { name: group, exact: true });
+    if (!(await panel.isVisible()))
+      await page
+        .locator("main")
+        .getByRole("button", { name, exact: true })
+        .click();
+    return panel;
+  };
+  const chain = async (name) =>
+    (await popover("Chain", "Chains"))
+      .getByRole("button", { name, exact: true })
+      .click();
+  const sale = async (name) =>
+    (await popover("For sale", "For sale"))
+      .getByRole("button", { name })
+      .click();
   await visit("edition=og");
   assert.ok(
     (await page.getByText("Price unavailable", { exact: true }).count()) > 0
@@ -81,9 +99,9 @@ try {
     .locator('article a[href^="/collection/ethereum/"]')
     .first()
     .waitFor();
-  await page.getByRole("button", { name: "Solana", exact: true }).click();
+  await chain("Solana");
   await waitQuery("chain", "solana");
-  await page.getByRole("button", { name: "Ethereum", exact: true }).click();
+  await chain("Ethereum");
   await page.waitForFunction(
     () =>
       new URLSearchParams(location.search).getAll("chain").join(",") ===
@@ -91,17 +109,13 @@ try {
   );
 
   // Cancel leaves both chains intact; applying a range requires explicit review.
-  await page
-    .getByRole("button", { name: "Choose sale and price filters" })
-    .click();
+  await sale("Choose sale and price filters");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
     "ethereum",
     "solana"
   ]);
-  await page
-    .getByRole("button", { name: "Choose sale and price filters" })
-    .click();
+  await sale("Choose sale and price filters");
   let dialog = page.locator("dialog[open]");
   await dialog
     .getByRole("textbox", { name: "Minimum listing price" })
@@ -129,9 +143,7 @@ try {
 
   // All-chain sale filtering and manual overrides of the restore selection.
   await visit("edition=og");
-  await page
-    .getByRole("button", { name: "Choose sale and price filters" })
-    .click();
+  await sale("Choose sale and price filters");
   await page.getByRole("button", { name: "Apply to supported chains" }).click();
   await waitQuery("sale", "listed");
   assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
@@ -139,7 +151,7 @@ try {
     "polygon",
     "bnb"
   ]);
-  await page.getByRole("button", { name: "Ethereum", exact: true }).click();
+  await chain("Ethereum");
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();
@@ -174,37 +186,47 @@ try {
     .click();
   await waitQuery("chain", null);
 
-  // Mobile: the scope review edits the drawer draft; cancellation changes no URL.
+  // Mobile: the sale popover's scope review; cancellation changes no URL,
+  // and applying it is explicit.
   await page.setViewportSize({ width: 390, height: 844 });
   await visit("edition=og&chain=solana");
-  await page.getByRole("button", { name: /^Filters/ }).click();
-  const drawer = page.getByRole("dialog", {
-    name: "Filter collection",
-    exact: true
-  });
-  await drawer
-    .getByRole("button", { name: "Switch to supported chains" })
-    .click();
+  assert.equal(
+    await page
+      .locator("main")
+      .getByRole("button", { name: "Chain", exact: true })
+      .count(),
+    0,
+    "phone traits and chains are in the Filters sheet"
+  );
+  await sale("Switch to supported chains");
   dialog = page.locator("dialog[open]");
+  await dialog.waitFor();
   await page.keyboard.press("Escape");
-  assert.equal(await drawer.isVisible(), true);
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(
+    await page
+      .getByRole("group", { name: "For sale", exact: true })
+      .isVisible(),
+    true,
+    "Escape closes only the review"
+  );
   assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
     "solana"
   ]);
-  await drawer
-    .getByRole("button", { name: "Switch to supported chains" })
-    .click();
+  await sale("Switch to supported chains");
   await page
     .locator("dialog[open]")
     .getByRole("button", { name: "Apply to supported chains" })
     .click();
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "solana"
-  ]);
-  await drawer
-    .getByRole("button", { name: "Apply filters", exact: true })
-    .click();
   await waitQuery("sale", "listed");
+  assert.equal(
+    new URL(page.url()).searchParams.getAll("chain").includes("solana"),
+    false
+  );
+  // Applying the price step closes the sale menu, uncovering the chips.
+  await page
+    .getByRole("group", { name: "For sale", exact: true })
+    .waitFor({ state: "detached" });
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();

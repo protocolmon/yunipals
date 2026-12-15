@@ -1,12 +1,32 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { BookOpen, Route } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
-import { QueryError } from "@/components/QueryState";
+import { Address, DateToggle, HEADING } from "@/components/detail/atoms";
+import { Journey, type JourneyStep } from "@/components/detail/Journey";
+import {
+  ARTWORK_FRAME,
+  BackButton,
+  COLUMNS,
+  DetailHeader,
+  DetailLinks,
+  DetailLoading,
+  DetailMessage,
+  DetailPanel,
+  DetailTabs,
+  Facts,
+  Flags,
+  FRAME,
+  NOTICE,
+  PILL,
+  RarityPoints,
+  SHELL
+} from "@/components/detail/layout";
 import { TokenArtwork } from "@/components/TokenArtwork";
-import { usePageMetadata } from "@/hooks/usePageMetadata";
 import { useCollectibleAnalytics } from "@/hooks/useCollectibleAnalytics";
-import { formatDecimal, formatUpdatedAt, shortAddress } from "@/lib/format";
+import { usePageMetadata } from "@/hooks/usePageMetadata";
+import { formatUpdatedAt, shortAddress } from "@/lib/format";
 import {
   fetchExomonToken,
   isSolanaAddress,
@@ -14,15 +34,29 @@ import {
   SolanaApiError,
   solanaCacheVersion
 } from "@/lib/solanaIndexer";
+import { cn } from "@/lib/utils";
 
-function attributeValue(value: unknown, displayType?: string) {
+const EXOMON_COLLECTION = "/?chain=solana";
+const HIDDEN_TRAITS = [
+  "rarity points",
+  "rarity points capped",
+  "rarity capped"
+];
+
+type ExomonTab = "story" | "journey";
+
+function traitValue(value: unknown, displayType?: string) {
   if (displayType === "date" && typeof value === "number")
-    return new Date(value * 1000).toLocaleDateString();
-  return value === null || value === undefined ? "—" : String(value);
+    return <DateToggle timestamp={value} />;
+  return value === null || value === undefined ? "Unknown" : String(value);
 }
 
+const collector = (address: string) => `/collector/solana/${address}`;
+
+/** An Exomon's own page, in the same design as an OG Yunipal's. */
 export function ExomonDetailPage() {
   const { tokenId = "" } = useParams();
+  const [tab, setTab] = useState<ExomonTab>("story");
   const valid = isSolanaAddress(tokenId);
   const detail = useQuery({
     enabled: valid,
@@ -43,211 +77,238 @@ export function ExomonDetailPage() {
       : "Exomon on Solana — Yunipals"
   );
 
+  const backToCollection = (
+    <Link
+      to={EXOMON_COLLECTION}
+      className={cn(PILL, "border border-ink/15 bg-white text-ink")}
+    >
+      Back to Exomon
+    </Link>
+  );
   if (!valid)
     return (
-      <main className="mx-auto min-h-[65vh] max-w-6xl px-4 py-12">
-        <QueryError message="This Solana mint address is invalid." />
-        <Link
-          to="/?chain=solana"
-          className="mt-5 inline-block font-bold text-badge"
-        >
-          Back to Exomon
-        </Link>
-      </main>
+      <DetailMessage
+        title="That mint address is not valid"
+        body="A Solana mint address is a long string of letters and digits. Check the address and try again."
+        actions={backToCollection}
+      />
     );
-  if (detail.isPending)
-    return (
-      <main className="mx-auto min-h-[65vh] max-w-6xl px-4 py-12">
-        <div className="grid gap-8 lg:grid-cols-2">
-          <div className="aspect-square animate-pulse rounded-card bg-line" />
-          <div className="h-64 animate-pulse rounded-card bg-line" />
-        </div>
-      </main>
-    );
+  if (detail.isPending) return <DetailLoading label="Loading Exomon" />;
   if (detail.isError) {
-    const message =
-      detail.error instanceof SolanaApiError && detail.error.status === 404
-        ? "This mint is not in the Exomon collection."
-        : detail.error instanceof SolanaApiError && detail.error.status === 503
-          ? "Ownership for this Exomon is temporarily unavailable. Please try again after the next index scan."
-          : "Exomon details are temporarily unavailable.";
+    const status =
+      detail.error instanceof SolanaApiError ? detail.error.status : 0;
     return (
-      <main className="mx-auto min-h-[65vh] max-w-6xl px-4 py-12">
-        <QueryError message={message} onRetry={() => void detail.refetch()} />
-        <Link
-          to="/?chain=solana"
-          className="mt-5 inline-block font-bold text-badge"
-        >
-          Back to Exomon
-        </Link>
-      </main>
+      <DetailMessage
+        title={
+          status === 404
+            ? "This Exomon could not be found"
+            : "This Exomon could not be loaded"
+        }
+        body={
+          status === 404
+            ? "This mint is not in the Exomon collection."
+            : status === 503
+              ? "Ownership for this Exomon is temporarily unavailable. Please try again after the next index scan."
+              : "Exomon details are temporarily unavailable."
+        }
+        actions={
+          <>
+            {status !== 404 && (
+              <button
+                type="button"
+                onClick={() => void detail.refetch()}
+                className={cn(PILL, "bg-ink text-white")}
+              >
+                Try again
+              </button>
+            )}
+            {backToCollection}
+          </>
+        }
+      />
     );
   }
 
   const { token, observedChanges } = detail.data;
-  const attributes = (token.attributes ?? []).filter(
-    (attribute) =>
-      !["rarity points", "rarity points capped", "rarity capped"].includes(
-        attribute.trait_type.toLowerCase()
-      )
+  const name = token.name ?? "Exomon";
+  const description = token.document?.description?.trim() || null;
+  const traits = (token.attributes ?? []).filter(
+    (attribute) => !HIDDEN_TRAITS.includes(attribute.trait_type.toLowerCase())
   );
+  const capped =
+    token.rarityPointsCapped !== null &&
+    token.rarityPoints !== null &&
+    token.rarityPointsCapped !== token.rarityPoints;
+
+  // Observed changes, oldest first, then where it lives today.
+  const steps: JourneyStep[] = [...observedChanges]
+    .sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt))
+    .map((change, index) => ({
+      key: `${change.observedAt}-${index}`,
+      when: (
+        <DateToggle timestamp={Date.parse(change.observedAt) / 1000} withTime />
+      ),
+      title: change.burnt ? (
+        "Burned"
+      ) : change.owner ? (
+        <>
+          {change.previousBurnt ? "Active again with" : "Moved in with"}{" "}
+          <Address value={change.owner} href={collector(change.owner)} />
+        </>
+      ) : (
+        "Owner changed"
+      ),
+      note: change.previousOwner ? (
+        <>
+          From{" "}
+          <Address
+            value={change.previousOwner}
+            href={collector(change.previousOwner)}
+          />
+        </>
+      ) : (
+        "No previous owner seen"
+      )
+    }));
+  steps.push(
+    token.burned
+      ? {
+          key: "now",
+          current: true,
+          when: "Today",
+          title: "Burned",
+          note: "It has no collector now."
+        }
+      : {
+          key: "now",
+          current: true,
+          when: "Today",
+          title: token.owner ? (
+            <>
+              Lives with{" "}
+              <Address value={token.owner} href={collector(token.owner)} />
+            </>
+          ) : (
+            "Owner unavailable"
+          ),
+          note: formatUpdatedAt(token.ownershipObservedAt)
+        }
+  );
+
   return (
-    <main className="min-h-[65vh] bg-gradient-to-b from-sky/20 to-white px-4 py-10 sm:py-14">
-      <div className="mx-auto max-w-6xl">
-        <Link
-          to="/?chain=solana"
-          className="text-sm font-bold text-badge hover:underline"
-        >
-          ← Exomon collection
-        </Link>
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div className="aspect-square overflow-hidden rounded-card border border-line bg-white">
-            <TokenArtwork
-              src={token.image}
-              alt={token.name ?? "Exomon"}
-              eager
+    <main className={SHELL}>
+      <article className={FRAME}>
+        <BackButton fallback={EXOMON_COLLECTION} />
+        <div className={cn(COLUMNS, "mt-5")}>
+          <div
+            className={cn(
+              ARTWORK_FRAME,
+              "aspect-square",
+              token.burned && "opacity-70 grayscale"
+            )}
+          >
+            <TokenArtwork src={token.image} alt={`${name} artwork`} eager />
+          </div>
+
+          <div className="min-w-0">
+            <DetailHeader
+              chain="solana"
+              eyebrow="Solana · Exomon"
+              name={name}
+              muted={!token.name}
+              id={{
+                display: `Mint ${shortAddress(token.tokenId)}`,
+                value: token.tokenId,
+                label: `Copy mint address ${token.tokenId}`
+              }}
+              aside={
+                <>
+                  <RarityPoints
+                    points={token.rarityPointsCapped ?? token.rarityPoints}
+                    raw={capped ? token.rarityPoints : null}
+                  />
+                  <Flags
+                    flags={[
+                      token.burned && {
+                        key: "burned",
+                        label: "Burned",
+                        tone: "text-red-600"
+                      }
+                    ]}
+                  />
+                </>
+              }
+            />
+
+            <DetailTabs
+              idPrefix="exomon"
+              label="Exomon page sections"
+              tab={tab}
+              onChange={setTab}
+              tabs={[
+                { id: "story", label: "Story", Icon: BookOpen },
+                { id: "journey", label: "Journey", Icon: Route }
+              ]}
+            />
+
+            {tab === "story" && (
+              <DetailPanel idPrefix="exomon" id="story">
+                {token.burned && (
+                  <p
+                    role="status"
+                    className={cn(
+                      NOTICE,
+                      "border-red-200 bg-red-50 text-red-900"
+                    )}
+                  >
+                    This Exomon was burned. Its traits are kept as a record.
+                  </p>
+                )}
+                {description && (
+                  <p className="mt-4 text-base leading-[1.65] text-ink/90 first-letter:float-left first-letter:pr-2 first-letter:pt-1.5 first-letter:font-display first-letter:text-[46px] first-letter:leading-[.8] first-letter:text-grape">
+                    {description}
+                  </p>
+                )}
+                <h2 className={HEADING}>Traits</h2>
+                {traits.length ? (
+                  <Facts
+                    facts={traits.map((attribute) => ({
+                      label: attribute.trait_type,
+                      value: traitValue(attribute.value, attribute.display_type)
+                    }))}
+                  />
+                ) : (
+                  <p className="mt-2 text-[13px] text-muted">
+                    Traits are unavailable for this Exomon.
+                  </p>
+                )}
+              </DetailPanel>
+            )}
+
+            {tab === "journey" && (
+              <DetailPanel idPrefix="exomon" id="journey">
+                <h2 className="mt-5 font-display text-xl">
+                  The journey so far
+                </h2>
+                <p className="mt-1 text-[13px] text-muted">
+                  Owner changes seen between index scans, not a complete
+                  transfer history.
+                </p>
+                <Journey steps={steps} />
+              </DetailPanel>
+            )}
+
+            <DetailLinks
+              links={[
+                {
+                  label: "Solscan",
+                  href: `https://solscan.io/token/${encodeURIComponent(token.tokenId)}`
+                }
+              ]}
             />
           </div>
-          <div>
-            <span className="rounded-full bg-sky/50 px-3 py-1 text-xs font-extrabold uppercase text-ink">
-              Solana · Exomon
-            </span>
-            <h1 className="display mt-4 text-4xl text-ink sm:text-5xl">
-              {token.name ?? "Exomon"}
-            </h1>
-            <p className="mt-3 break-all text-sm text-muted">
-              Mint {token.tokenId}
-            </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <div className="rounded-card border border-line bg-white px-5 py-4">
-                <p className="text-xs font-bold uppercase text-muted">
-                  Capped rarity
-                </p>
-                <p className="mt-1 text-2xl font-black text-ink">
-                  {token.rarityPointsCapped
-                    ? formatDecimal(token.rarityPointsCapped)
-                    : "—"}
-                </p>
-              </div>
-              <div className="rounded-card border border-line bg-white px-5 py-4">
-                <p className="text-xs font-bold uppercase text-muted">
-                  Raw rarity
-                </p>
-                <p className="mt-1 text-2xl font-black text-ink">
-                  {token.rarityPoints ? formatDecimal(token.rarityPoints) : "—"}
-                </p>
-              </div>
-            </div>
-            {token.document?.description && (
-              <p className="mt-5 leading-relaxed text-muted">
-                {token.document.description}
-              </p>
-            )}
-            <div className="mt-6 rounded-card border border-line bg-white p-5">
-              <h2 className="font-extrabold text-ink">Current status</h2>
-              <p className="mt-2 text-sm text-muted">
-                {token.burned ? (
-                  "Burned · no current owner"
-                ) : token.owner ? (
-                  <>
-                    Owned by{" "}
-                    <Link
-                      to={`/collector/solana/${token.owner}`}
-                      className="font-bold text-badge hover:underline"
-                      title={token.owner}
-                    >
-                      {shortAddress(token.owner)}
-                    </Link>
-                  </>
-                ) : (
-                  "Owner unavailable"
-                )}
-              </p>
-              <p className="mt-2 text-xs text-muted">
-                {formatUpdatedAt(token.ownershipObservedAt)}
-              </p>
-            </div>
-            <a
-              href={`https://solscan.io/token/${encodeURIComponent(token.tokenId)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-badge hover:underline"
-            >
-              View mint on Solscan <ExternalLink size={15} />
-            </a>
-          </div>
         </div>
-        <div className="mt-10 grid gap-8 lg:grid-cols-2">
-          <section>
-            <h2 className="display text-2xl text-ink">Traits</h2>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {attributes.length ? (
-                attributes.map((attribute, index) => (
-                  <div
-                    key={`${attribute.trait_type}-${index}`}
-                    className="min-w-0 rounded-card border border-line bg-white p-4"
-                  >
-                    <p
-                      className="truncate text-xs font-bold uppercase text-muted"
-                      title={attribute.trait_type}
-                    >
-                      {attribute.trait_type}
-                    </p>
-                    <p className="mt-1 break-words text-sm font-bold text-ink">
-                      {attributeValue(attribute.value, attribute.display_type)}
-                    </p>
-                  </div>
-                ))
-              ) : (
-                <p className="text-sm text-muted">Traits unavailable.</p>
-              )}
-            </div>
-          </section>
-          <section>
-            <h2 className="display text-2xl text-ink">
-              Observed ownership changes
-            </h2>
-            <p className="mt-2 text-sm text-muted">
-              These are changes seen between index scans, not a complete
-              transfer history.
-            </p>
-            <div className="mt-4 rounded-card border border-line bg-white">
-              {observedChanges.length ? (
-                observedChanges.map((change, index) => (
-                  <div
-                    key={`${change.observedAt}-${index}`}
-                    className="border-b border-line p-4 text-sm last:border-b-0"
-                  >
-                    <p className="font-bold text-ink">
-                      {change.burnt
-                        ? "Burned"
-                        : change.previousBurnt
-                          ? "Active again"
-                          : "Owner changed"}
-                    </p>
-                    <p className="mt-1 break-all text-muted">
-                      {change.previousOwner
-                        ? shortAddress(change.previousOwner)
-                        : "No previous owner"}{" "}
-                      →{" "}
-                      {change.owner
-                        ? shortAddress(change.owner)
-                        : "No current owner"}
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                      {new Date(change.observedAt).toLocaleString()}
-                    </p>
-                  </div>
-                ))
-              ) : (
-                <p className="p-5 text-sm text-muted">
-                  No ownership change has been observed since indexing began.
-                </p>
-              )}
-            </div>
-          </section>
-        </div>
-      </div>
+      </article>
     </main>
   );
 }

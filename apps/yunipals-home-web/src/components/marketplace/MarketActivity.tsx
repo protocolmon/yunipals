@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { BadgeCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getAddress } from "viem";
 
@@ -17,7 +18,16 @@ import { cn } from "@/lib/utils";
 const button =
   "rounded-full border border-line bg-white px-4 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50";
 
-export function MarketActivity({ scope }: { scope: ActivityScope }) {
+/** default: its own page section; tab: inside the Yunipal page's Market tab. */
+export type MarketActivityVariant = "default" | "tab";
+
+export function MarketActivity({
+  scope,
+  variant = "default"
+}: {
+  scope: ActivityScope;
+  variant?: MarketActivityVariant;
+}) {
   let key: string;
   try {
     key = activityScopeKey(scope);
@@ -29,10 +39,16 @@ export function MarketActivity({ scope }: { scope: ActivityScope }) {
       </p>
     );
   }
-  return <ActivityForScope key={key} scope={scope} />;
+  return <ActivityForScope key={key} scope={scope} variant={variant} />;
 }
 
-function ActivityForScope({ scope }: { scope: ActivityScope }) {
+function ActivityForScope({
+  scope,
+  variant
+}: {
+  scope: ActivityScope;
+  variant: MarketActivityVariant;
+}) {
   const { configured, queryKey, query, invalidated } = useMarketActivity(scope);
   const queries = useQueryClient();
   const first = invalidated ? undefined : query.data?.pages[0];
@@ -46,9 +62,19 @@ function ActivityForScope({ scope }: { scope: ActivityScope }) {
     void queries.resetQueries({ queryKey, exact: true });
   };
   return (
-    <section aria-label="Sale history" className="mt-8">
+    <section
+      aria-label="Sale history"
+      className={variant === "tab" ? "mt-7" : "mt-8"}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="display text-2xl text-ink">Confirmed sales</h2>
+        {variant === "tab" ? (
+          <h2 className="flex items-center gap-2 font-display text-xl text-ink">
+            <BadgeCheck aria-hidden="true" size={18} className="text-grape" />
+            Confirmed sales
+          </h2>
+        ) : (
+          <h2 className="display text-2xl text-ink">Confirmed sales</h2>
+        )}
         {configured && (
           <button
             type="button"

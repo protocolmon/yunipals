@@ -111,6 +111,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  collection-filters:
+    name: Collection filter browser checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Install pinned browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser-tools" --ignore-scripts --no-audit --no-fund playwright-core@1.65.0
+          node "$RUNNER_TEMP/browser-tools/node_modules/playwright-core/cli.js" install --with-deps chromium
+      # Starts its own fixture server; nothing leaves the runner.
+      - name: Filter bar, trait explorer and phone sheet
+        run: pnpm --filter @protopals/yunipals-home-web test:collection:filters:ui --playwright "$RUNNER_TEMP/browser-tools/node_modules/playwright-core/index.mjs"
+
   marketplace-postgres:
     name: Marketplace PostgreSQL
     runs-on: ubuntu-24.04

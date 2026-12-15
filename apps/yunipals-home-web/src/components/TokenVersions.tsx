@@ -8,6 +8,7 @@ import {
   monsterAssetKey
 } from "@/lib/monsterVersions";
 import type { YunipalToken } from "@/lib/yunipalsIndexer";
+import { Parachute } from "@/components/ui/Parachute";
 
 /** Relationship reads are limited to an individual Base NFT's detail page. */
 export function TokenVersionInfo({ token }: { token: YunipalToken }) {
@@ -39,34 +40,42 @@ export function TokenVersionInfo({ token }: { token: YunipalToken }) {
   if (!enabled) return null;
   if (capabilities.isError || summary.isError)
     return (
-      <p className="mt-5 text-sm text-muted">
+      <p className="mt-4 text-[13px] text-muted">
         Original NFT information is temporarily unavailable.
       </p>
     );
   if (!original || info?.role !== "airdrop") return null;
+  const originalChain = collectionChainDetails[original.chain].label;
   return (
     <section
-      className="mt-5 rounded-card border border-line bg-white p-5"
+      className="mt-4 rounded-2xl border border-bluex/15 bg-bluex/5 px-4 py-3 text-[13px] leading-relaxed text-ink/80"
       aria-label="Original NFT"
     >
-      <h2 className="font-bold text-ink">Airdropped from an original NFT</h2>
-      <p className="mt-2 text-sm text-muted">
-        This Base monster was airdropped based on the original NFT on{" "}
-        {collectionChainDetails[original.chain].label}. Each NFT has its own
-        owner. Buying or transferring one does not include the other.
+      <h2 className="flex items-center gap-1.5 font-bold text-bluex">
+        <Parachute className="h-3.5 w-3.5 shrink-0" />
+        Airdropped from an original on {originalChain}
+      </h2>
+      <p className="mt-1">
+        Each NFT has its own owner. Buying or transferring one does not include
+        the other.
       </p>
-      <Link
-        to={`/collection/${original.chain}/${original.tokenId}`}
-        className="mt-3 inline-flex rounded-full border border-line px-4 py-2 text-sm font-bold text-ethereum focus-visible:ring-2 focus-visible:ring-ethereum"
-      >
-        View {collectionChainDetails[original.chain].label} original
-        {original.chain !== "solana" && ` #${original.tokenId}`}
-        {original.unavailable
-          ? " · Ownership unavailable"
-          : original.burned
-            ? " · Burned"
-            : ""}
-      </Link>
+      <p className="mt-2">
+        <Link
+          to={`/collection/${original.chain}/${original.tokenId}`}
+          className="rounded font-bold text-ink underline underline-offset-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-badge"
+        >
+          View {originalChain} original
+          {original.chain !== "solana" && ` #${original.tokenId}`} →
+        </Link>
+        {original.burned && !original.unavailable && (
+          <span className="ml-2 text-[10px] font-extrabold uppercase tracking-widest text-red-600">
+            Burned
+          </span>
+        )}
+        {original.unavailable && (
+          <span className="ml-2 text-muted">Ownership unavailable</span>
+        )}
+      </p>
     </section>
   );
 }
