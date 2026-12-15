@@ -25,7 +25,7 @@ type PendingAction = {
 export function useEvolutionActions() {
   const account = useAccount();
   const client = usePublicClient({ chainId: environment.portalChainId });
-  const wallet = useWalletClient();
+  const wallet = useWalletClient({ query: { enabled: false } });
   const queries = useQueryClient();
   const [review, setReview] = useState<{
     quote: EvolutionQuote;
@@ -34,6 +34,7 @@ export function useEvolutionActions() {
     crew?: CrewSelection;
   } | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [checkingHash, setCheckingHash] = useState<Hex>();
   const [phase, setPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -48,6 +49,7 @@ export function useEvolutionActions() {
     setReview(null);
     setError(null);
     setPending(null);
+    setCheckingHash(undefined);
     try {
       const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
       if (
@@ -79,7 +81,14 @@ export function useEvolutionActions() {
   );
   const clearPending = useCallback(() => savePending(null), [savePending]);
   useEffect(() => {
-    if (!pending || pending.requestId || !client) return;
+    // Only poll a transaction submitted here or explicitly resumed by its owner.
+    if (
+      !pending ||
+      pending.hash !== checkingHash ||
+      pending.requestId ||
+      !client
+    )
+      return;
     let stopped = false;
     const poll = async () => {
       try {
@@ -125,7 +134,7 @@ export function useEvolutionActions() {
       stopped = true;
       clearInterval(timer);
     };
-  }, [pending, client, key, queries, savePending]);
+  }, [pending, checkingHash, client, key, queries, savePending]);
   async function run(action: () => Promise<void>) {
     if (busy.current) return;
     busy.current = true;
@@ -154,7 +163,7 @@ export function useEvolutionActions() {
     crew?: CrewSelection
   ) {
     return run(async () => {
-      if (!account.address || !wallet.data || !client)
+      if (!account.address || !client)
         throw new Error("Connect your wallet to continue.");
       if (account.chainId !== environment.portalChainId)
         throw new Error("Switch your wallet to the card's network.");
@@ -162,6 +171,8 @@ export function useEvolutionActions() {
         throw new Error("Wait for your previous transaction to be confirmed.");
       const owner = account.address;
       setPhase("Checking your cards and fees…");
+      if (!(await wallet.refetch({ throwOnError: true })).data)
+        throw new Error("Connect your wallet to continue.");
       const quote = await fetchEvolutionQuote(
         kind,
         tokenId,
@@ -285,6 +296,7 @@ export function useEvolutionActions() {
         maxFeePerGas: BigInt(quote.fees.maxFeePerGas),
         maxPriorityFeePerGas: BigInt(quote.fees.maxPriorityFeePerGas)
       });
+      setCheckingHash(hash);
       savePending({ hash, kind: quote.kind, tokenId: selected.tokenId });
       setReview(null);
       void queries.invalidateQueries({ queryKey: ["evolution"] });
@@ -296,6 +308,10 @@ export function useEvolutionActions() {
     review,
     closeReview: () => setReview(null),
     pending,
+    resume:
+      pending && !pending.requestId && checkingHash !== pending.hash
+        ? () => setCheckingHash(pending.hash)
+        : undefined,
     clearPending,
     phase,
     error

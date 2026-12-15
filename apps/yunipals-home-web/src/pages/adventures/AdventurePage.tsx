@@ -1,15 +1,11 @@
 import { BoosterArtwork } from "@/pages/boosters/BoosterCollection";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useAccount, useReadContract, useSwitchChain } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useQuery } from "@tanstack/react-query";
-import { formatEther, isAddress } from "viem";
+import { formatEther } from "viem";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import {
-  adventureAbi,
-  evolutionAbi
-} from "@protopals/yunipals-market-core/evolutionAbi";
 import { z } from "zod";
 import {
   crewAdventureOdds,
@@ -20,14 +16,12 @@ import {
   serumRarities,
   serumPresences,
   serumDefinition,
-  sponsoredSerumLimit,
-  sponsoredFusionLimit,
   fusionPresenceOdds
 } from "@protopals/yunipals-market-core/serums";
 import { environment } from "@/environment";
 import { useEvolutionActions } from "@/hooks/useEvolutionActions";
 import {
-  fetchAdventureCard,
+  fetchAdventureView,
   evolutionRequest,
   presencePreviews
 } from "@/lib/evolution";
@@ -41,6 +35,7 @@ import {
   AdventureCardTile,
   adventureButton
 } from "./AdventureCards";
+import { useAdventureOverview } from "./useAdventureOverview";
 import { AdventureJourney } from "./AdventureJourney";
 import { AdventureFinishGallery } from "./AdventureFinishGallery";
 import { DailyCrewBuilder } from "./DailyCrewBuilder";
@@ -54,24 +49,8 @@ export function AdventurePage() {
   const switcher = useSwitchChain();
   const navigate = useNavigate();
   const actions = useEvolutionActions();
-  const adventurePause = useReadContract({
-    address: isAddress(environment.adventuresAddress)
-      ? environment.adventuresAddress
-      : undefined,
-    abi: adventureAbi,
-    functionName: "randomnessPaused",
-    chainId: environment.portalChainId,
-    query: { enabled: environment.evolutionEnabled, refetchInterval: 10000 }
-  });
-  const evolutionPause = useReadContract({
-    address: isAddress(environment.evolutionAddress)
-      ? environment.evolutionAddress
-      : undefined,
-    abi: evolutionAbi,
-    functionName: "requestsPaused",
-    chainId: environment.portalChainId,
-    query: { enabled: environment.evolutionEnabled, refetchInterval: 10000 }
-  });
+  const overview = useAdventureOverview();
+  const status = overview.isError ? undefined : overview.data;
   const [choosing, setChoosing] = useState(false);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -79,39 +58,17 @@ export function AdventurePage() {
   const query = useQuery({
     queryKey: ["evolution", "card", tokenId],
     enabled: environment.evolutionEnabled && validId,
-    queryFn: ({ signal }) => fetchAdventureCard(tokenId!, signal),
-    refetchInterval: 5000,
+    queryFn: ({ signal }) => fetchAdventureView(tokenId!, signal),
+    refetchInterval: ({ state }) =>
+      state.error ||
+      state.data?.card.reservedBy ||
+      state.data?.card.pendingGrade ||
+      (actions.pending && !actions.resume)
+        ? 5000
+        : 30000,
     retry: 1
   });
   const card = query.data?.card;
-  const sponsorship = useQuery({
-    queryKey: ["evolution", "sponsorship"],
-    enabled: environment.evolutionEnabled,
-    queryFn: async ({ signal }) =>
-      z
-        .object({
-          limit: z.literal(sponsoredSerumLimit),
-          used: z.number().int().min(0).max(sponsoredSerumLimit),
-          remaining: z.number().int().min(0).max(sponsoredSerumLimit)
-        })
-        .parse(await evolutionRequest("/sponsorship", signal)),
-    refetchInterval: 10000,
-    retry: 1
-  });
-  const fusionSponsorship = useQuery({
-    queryKey: ["evolution", "sponsorship", "fusion"],
-    enabled: environment.evolutionEnabled,
-    queryFn: async ({ signal }) =>
-      z
-        .object({
-          limit: z.literal(sponsoredFusionLimit),
-          used: z.number().int().min(0).max(sponsoredFusionLimit),
-          remaining: z.number().int().min(0).max(sponsoredFusionLimit)
-        })
-        .parse(await evolutionRequest("/sponsorship?kind=fusion", signal)),
-    refetchInterval: 10000,
-    retry: 1
-  });
   useEffect(() => {
     setChoosing(false);
   }, [tokenId, account.address]);
@@ -170,6 +127,7 @@ export function AdventurePage() {
   const owned = card?.owner.toLowerCase() === account.address?.toLowerCase();
   const cooldown = card ? Math.max(0, card.nextAdventureAt - now) : 0;
   const unavailable =
+    query.isError ||
     !owned ||
     card?.graded ||
     !!card?.reservedBy ||
@@ -284,11 +242,12 @@ export function AdventurePage() {
         </div>
       ) : (
         <>
-          {(adventurePause.data !== false || evolutionPause.data !== false) && (
+          {(status?.adventurePaused !== false ||
+            status?.evolutionPaused !== false) && (
             <p role="status" className="my-6 rounded-2xl bg-lavender/20 p-5">
-              {adventurePause.data || evolutionPause.data
+              {status?.adventurePaused || status?.evolutionPaused
                 ? "Adventures and alchemy are not fully open yet. You can explore the cards and serum styles while paused actions remain unavailable."
-                : "Checking availability. Actions stay unavailable until the network confirms they are open."}
+                : "Checking availability. Actions will unlock when the latest details are available."}
             </p>
           )}
           {validId && query.isPending && (
@@ -333,11 +292,18 @@ export function AdventurePage() {
                 className="grid items-center gap-8 rounded-3xl bg-lavender/20 p-5 sm:p-8 md:grid-cols-2"
               >
                 <div className="mx-auto w-full max-w-sm">
-                  <BoosterArtwork
-                    uri={card.metadataURI}
-                    label={`Current artwork of Yunipal #${card.tokenId}`}
-                    interactive
-                  />
+                  {query.data?.gradedImage ? (
+                    <ExpandableCardArtwork
+                      image={query.data.gradedImage}
+                      label={`Graded Yunipal #${card.tokenId}`}
+                    />
+                  ) : (
+                    <BoosterArtwork
+                      uri={card.metadataURI}
+                      label={`Current artwork of Yunipal #${card.tokenId}`}
+                      interactive
+                    />
+                  )}
                 </div>
                 <div>
                   <p className="text-sm text-muted">
@@ -445,13 +411,13 @@ export function AdventurePage() {
                     </p>
                   )}
                   <AdventureCrewRequirements
+                    daily={overview}
                     card={card}
                     owned={owned}
                     open={
-                      adventurePause.isError ||
-                      adventurePause.data === undefined
+                      query.isError || status?.adventurePaused === undefined
                         ? undefined
-                        : !adventurePause.data
+                        : !status.adventurePaused
                     }
                     busy={Boolean(actions.phase)}
                   />
@@ -525,7 +491,7 @@ export function AdventurePage() {
                           className={cn(adventureButton, "mt-4")}
                           disabled={
                             unavailable ||
-                            evolutionPause.data !== false ||
+                            status?.evolutionPaused !== false ||
                             card.localDoses >= 11 ||
                             !canWallet
                           }
@@ -533,16 +499,16 @@ export function AdventurePage() {
                             void actions.prepare("serum", card.tokenId)
                           }
                         >
-                          {sponsorship.data && !sponsorship.isError
-                            ? sponsorship.data.remaining > 0
+                          {status
+                            ? status.serumRemaining > 0
                               ? "Drink serum · AI sponsored"
                               : "Drink serum · 0.10 USDC"
                             : "Drink serum · review fee"}
                         </button>
-                        {sponsorship.data && !sponsorship.isError && (
+                        {status && (
                           <p className="mt-2 text-sm text-muted">
-                            {sponsorship.data.remaining > 0
-                              ? `${sponsorship.data.remaining} of 1,000 sponsored uses remain at the latest confirmed update. Your slot is reserved when consumption is accepted onchain. Gas and any randomness fee still apply.`
+                            {status.serumRemaining > 0
+                              ? `${status.serumRemaining} of 1,000 sponsored uses remain at the latest confirmed update. Your slot is reserved when consumption is accepted onchain. Gas and any randomness fee still apply.`
                               : "All 1,000 sponsored uses have been claimed. The standard AI fee applies."}
                           </p>
                         )}
@@ -613,7 +579,7 @@ export function AdventurePage() {
                       className={cn(adventureButton, "mt-4")}
                       disabled={
                         unavailable ||
-                        evolutionPause.data !== false ||
+                        status?.evolutionPaused !== false ||
                         card.level >= 2 ||
                         !canWallet
                       }
@@ -621,10 +587,10 @@ export function AdventurePage() {
                     >
                       Choose fusion partner
                     </button>
-                    {fusionSponsorship.data && !fusionSponsorship.isError && (
+                    {status && (
                       <p className="mt-2 text-sm">
-                        {fusionSponsorship.data.remaining > 0
-                          ? `${fusionSponsorship.data.remaining} of 1,000 sponsored fusions remain. AI fee: 0 USDC; gas and randomness fees still apply. Your slot is reserved when the fusion is accepted onchain.`
+                        {status.fusionRemaining > 0
+                          ? `${status.fusionRemaining} of 1,000 sponsored fusions remain. AI fee: 0 USDC; gas and randomness fees still apply. Your slot is reserved when the fusion is accepted onchain.`
                           : "All 1,000 sponsored fusions have been claimed. The standard 0.10 USDC AI fee applies."}
                       </p>
                     )}
@@ -704,21 +670,31 @@ export function AdventurePage() {
               Switch network
             </button>
           ) : null}
-          {(actions.phase || actions.pending) && (
-            <p role="status" className="mt-5 rounded-2xl bg-lavender/20 p-4">
-              {actions.phase ??
-                (progress?.settled
-                  ? Number(progress.serumId)
-                    ? "A serum was found! Your card is updating."
-                    : "Nothing found this time. Your previous unused serum stays."
-                  : progress?.status === "completed"
-                    ? "Transformation complete."
-                    : progress?.status === "randomness"
-                      ? "Waiting for the finish and transformation randomness to settle…"
-                      : actions.pending?.requestId
-                        ? "Request accepted. Your card will update automatically."
-                        : "Transaction sent. Waiting for confirmation…")}
-            </p>
+          {actions.resume ? (
+            <button
+              type="button"
+              className={cn(adventureButton, "mt-5")}
+              onClick={actions.resume}
+            >
+              Check pending transaction
+            </button>
+          ) : (
+            (actions.phase || actions.pending) && (
+              <p role="status" className="mt-5 rounded-2xl bg-lavender/20 p-4">
+                {actions.phase ??
+                  (progress?.settled
+                    ? Number(progress.serumId)
+                      ? "A serum was found! Your card is updating."
+                      : "Nothing found this time. Your previous unused serum stays."
+                    : progress?.status === "completed"
+                      ? "Transformation complete."
+                      : progress?.status === "randomness"
+                        ? "Waiting for the finish and transformation randomness to settle…"
+                        : actions.pending?.requestId
+                          ? "Request accepted. Your card will update automatically."
+                          : "Transaction sent. Waiting for confirmation…")}
+              </p>
+            )
           )}
           {actions.error && (
             <p role="alert" className="mt-4 text-red-700">

@@ -87,7 +87,7 @@ it("reads a real registered evolution manifest and fails closed on missing cover
       CREATE TABLE evolution_ready.chain_checkpoint(chain_id integer, block_number bigint, block_hash text, parent_hash text, timestamp bigint);
       CREATE TABLE evolution_ready.chain_block(chain_id integer, block_number bigint, block_hash text);
       CREATE TABLE evolution_ready.indexer_source(id text, chain_id integer, manifest_hash text, definition text);
-      CREATE TABLE evolution_ready.canonical_event(chain_id integer,address text,name text,args jsonb,block_number bigint);
+      CREATE TABLE evolution_ready.canonical_event(chain_id integer,address text,name text,args jsonb,block_number bigint,source_id text DEFAULT 'evolution:8453:evolution');
     `);
     await db.query(
       "INSERT INTO evolution_ready._ponder_meta VALUES ('app',$1)",

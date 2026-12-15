@@ -124,6 +124,27 @@ export async function evolutionRequest(path: string, signal?: AbortSignal) {
   }
   return response.json() as Promise<unknown>;
 }
+// Display data is deliberately insufficient to authorize a transaction.
+const adventureViewSchema = evolutionCardSchema.omit({
+  artwork: true,
+  historyHash: true
+});
+export type AdventureView = z.infer<typeof adventureViewSchema>;
+export async function fetchAdventureView(id: string, signal?: AbortSignal) {
+  const view = z
+    .object({
+      card: adventureViewSchema,
+      timestamp: z.number(),
+      gradedImage: z.string().optional()
+    })
+    .parse(await evolutionRequest(`/cards/${id}/view`, signal));
+  if (
+    view.card.tokenId !== id ||
+    view.card.graded !== Boolean(view.gradedImage)
+  )
+    throw new Error("Card details are not ready.");
+  return view;
+}
 export async function fetchAdventureCard(id: string, signal?: AbortSignal) {
   return z
     .object({ card: evolutionCardSchema, timestamp: z.number() })

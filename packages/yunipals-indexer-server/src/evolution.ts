@@ -88,7 +88,7 @@ export class EvolutionReader {
           await db.query<{ artworkHash: string; metadataHash: string }>(
             `SELECT DISTINCT args::jsonb->>'artworkHash' AS "artworkHash", args::jsonb->>'metadataHash' AS "metadataHash"
          FROM ${schema}.canonical_event WHERE chain_id=8453 AND address=$1
-         AND name='EvolutionCompleted' AND block_number<=$2
+         AND source_id='evolution:8453:evolution' AND name='EvolutionCompleted' AND block_number<=$2
          AND (args::jsonb->>'artworkHash'=$3 OR args::jsonb->>'metadataHash'=$3)`,
             [source.address, boundary, hash]
           )

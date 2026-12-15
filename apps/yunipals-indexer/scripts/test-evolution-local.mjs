@@ -44,6 +44,7 @@ import { registerEvolutionRoutes } from "../lib/evolution/routes.ts";
 import { PortalAssets } from "../lib/portals/assets.ts";
 import { PortalChain, portalJson } from "../lib/portals/chain.ts";
 
+const metadataBaseURI = "https://evolution.test/fixture/variants/";
 const singularity = process.env.EVOLUTION_TEST_SINGULARITY === "1";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const rpc = "http://127.0.0.1:8559",
@@ -151,9 +152,33 @@ async function ingest(receipt) {
         log.logIndex,
         log.address.toLowerCase() === cards.toLowerCase()
           ? "boosters:boostermonsters"
-          : "evolution:fixture"
+          : log.address.toLowerCase() === adventures.toLowerCase()
+            ? "evolution:8453:adventures"
+            : "evolution:8453:evolution"
       ]
     );
+    // Mirror the immutable mint records used by the indexed card view.
+    if (decoded.eventName === "MonsterMinted") {
+      const prefix = `8453:${cards.toLowerCase()}:`;
+      await db.query(
+        `INSERT INTO evolution_local.booster_monster
+          (id,token_id,original_key,type_key,variant_id,monster_type,color,horn,glitter,is_original,mint_block)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          prefix + args.tokenId,
+          args.tokenId,
+          prefix + args.originalTokenId,
+          args.packTypeId,
+          args.variantId,
+          args.monsterType,
+          args.color,
+          args.horn,
+          args.glitter,
+          args.isOriginal,
+          receipt.blockNumber.toString()
+        ]
+      );
+    }
     const store = {
       get: async (domain, id) =>
         (
@@ -198,8 +223,13 @@ try {
     }
   }
   await db.exec(`CREATE SCHEMA evolution_local;
+    CREATE TABLE evolution_local.booster_type(id text PRIMARY KEY, pack_type_id text, metadata_base_uri text);
+    CREATE TABLE evolution_local.booster_monster(id text PRIMARY KEY, token_id text, original_key text,
+      type_key text, variant_id integer, monster_type integer, color integer, horn integer, glitter integer,
+      is_original boolean, mint_block bigint);
     CREATE TABLE evolution_local.canonical_event(chain_id integer,address text,name text,args text,block_number bigint,transaction_index integer,log_index integer,source_id text);
-    CREATE TABLE evolution_local.evolution_projection_version(deployment text,domain text,entity text,value jsonb,block_number bigint,transaction_index integer,log_index integer);${evolutionWorkerSchema}`);
+    CREATE TABLE evolution_local.evolution_projection_version(deployment text,domain text,entity text,value jsonb,block_number bigint,transaction_index integer,log_index integer,
+      UNIQUE(entity,block_number,transaction_index,log_index));${evolutionWorkerSchema}`);
   const { multicall3Bytecode } = await import(
     new URL("../node_modules/viem/_esm/constants/contracts.js", import.meta.url)
       .href
@@ -263,7 +293,7 @@ try {
       supplyCap: 0n,
       artworkHash: keccak256(toHex("test")),
       manifestURI: "ipfs://test",
-      metadataBaseURI: "ipfs://test/"
+      metadataBaseURI
     },
     {
       types: Array.from({ length: 11 }, (_, i) => i + 1),
@@ -274,6 +304,10 @@ try {
     }
   ]);
   await send(packs, "PackRegistry", "activate", [1n]);
+  await db.query(
+    "INSERT INTO evolution_local.booster_type VALUES ('1','1',$1)",
+    [metadataBaseURI]
+  );
   grading = await proxy("PortalGrading", [
     account.address,
     cards,
@@ -420,6 +454,17 @@ try {
       timestamp: Number(block.timestamp),
       cards: cards.toLowerCase(),
       ownershipSourceId: "boosters:boostermonsters",
+      release: {
+        manifest: {
+          sources: [
+            {
+              id: "portals:8453:grading",
+              address: grading.toLowerCase(),
+              enabled: true
+            }
+          ]
+        }
+      },
       evolution: evolution.toLowerCase(),
       adventures: adventures.toLowerCase()
     });
@@ -451,6 +496,9 @@ try {
     runtime: async () => runtime
   });
   // Base artworks are already published by pack setup; only completed evolved outputs use the guarded route.
+  app.get("/fixture/variants/:file", (c) =>
+    c.json({ name: "Yunipal", image: input.uri })
+  );
   app.get(
     "/fixture/base.png",
     () => new Response(image, { headers: { "Content-Type": "image/png" } })
@@ -464,6 +512,8 @@ try {
   assert.equal((await get(`/owners/${account.address}`)).cards.length, 4);
   const requirements = await get("/crew");
   assert.equal(requirements.enabled, true);
+  const { crew } = await get("/overview");
+  assert.deepEqual(crew, { ...requirements, timestamp: crew.timestamp });
   const adventureQuote = await get(
     `/quote?kind=adventure&tokenId=1&crew=1,3,4&day=${day}&owner=${account.address}`
   );
@@ -522,6 +572,10 @@ try {
     );
   }
   const found = (await get("/cards/1")).card;
+  const indexed = (await get("/cards/1/view")).card;
+  assert.deepEqual(indexed.sources, found.sources);
+  assert.deepEqual(indexed.unused, found.unused);
+  assert.equal(indexed.owner, found.owner.toLowerCase());
   assert.ok(found.unused);
   assert.equal(found.pendingAdventure, null);
   let generated = 0,
@@ -782,6 +836,10 @@ try {
   assert.equal(completed.completed, true);
   await page.waitForURL(`**/adventures/cards/${completed.resultTokenId}`);
   const fused = (await get(`/cards/${completed.resultTokenId}`)).card;
+  const fusedView = (await get(`/cards/${completed.resultTokenId}/view`)).card;
+  assert.deepEqual(fusedView.history, fused.history);
+  assert.deepEqual(fusedView.sources, fused.sources);
+  assert.equal(fusedView.metadataURI, fused.metadataURI);
   await page.locator(".has-selective-holo").first().waitFor();
   const layers = (await (await app.request(fused.metadataURI)).json()).yunipals
     .holo;

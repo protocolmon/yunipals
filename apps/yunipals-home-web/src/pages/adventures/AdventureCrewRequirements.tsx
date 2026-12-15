@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -7,26 +6,27 @@ import {
   isCrewNewborn
 } from "@protopals/yunipals-market-core/serums";
 
-import { environment } from "@/environment";
 import {
   crewCardUnavailable,
   dailyCrewLabels,
-  dailyCrewImages,
-  fetchDailyCrew
+  dailyCrewImages
 } from "@/lib/dailyCrew";
-import type { AdventureCard } from "@/lib/evolution";
+import type { AdventureView } from "@/lib/evolution";
 import { cn } from "@/lib/utils";
+import type { useAdventureOverview } from "./useAdventureOverview";
 import { adventureButton } from "./AdventureCards";
 
 const slots = [0, 1, 2];
 
 export function AdventureCrewRequirements({
   card,
+  daily,
   owned,
   open,
   busy
 }: {
-  card: AdventureCard;
+  card: AdventureView;
+  daily: ReturnType<typeof useAdventureOverview>;
   owned: boolean;
   open: boolean | undefined;
   busy: boolean;
@@ -39,13 +39,7 @@ export function AdventureCrewRequirements({
     );
     return () => clearInterval(timer);
   }, []);
-  const daily = useQuery({
-    queryKey: ["evolution", "daily-crew"],
-    queryFn: ({ signal }) => fetchDailyCrew(signal),
-    enabled: environment.evolutionEnabled,
-    refetchInterval: 15000
-  });
-  const rules = daily.data;
+  const rules = daily.data?.crew;
   const current = rules?.day === Math.floor(now / 86400);
   const ready = Boolean(
     rules?.enabled && rules.ready && current && !daily.isError

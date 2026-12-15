@@ -28,6 +28,9 @@ import { PortalUserError } from "../portals/errors.js";
 import type { EvolutionReadContext } from "../../../../packages/yunipals-indexer-server/src/evolution.js";
 import type { PoolClient } from "pg";
 import { isUnsupportedEvolutionCard } from "./chain.js";
+import { createPortalArtifactRuntime } from "../portals/artifact-runtime.js";
+import { publishedCard } from "../portals/published-card.js";
+import { readAdventureOverview, readAdventureView } from "./views.js";
 import { crewAvailability } from "./crewAvailability.js";
 import {
   createEvolutionAssetRuntime,
@@ -209,6 +212,29 @@ export function registerEvolutionRoutes(
       })
     );
   });
+  // Display routes must never initialize the transaction runtime, even when
+  // the index is catching up. Quotes still use live checks below.
+  router.get("/v1/evolution/overview", async () =>
+    reply(await getAssets().reader.snapshot(readAdventureOverview))
+  );
+  let publications: ReturnType<typeof createPortalArtifactRuntime> | undefined;
+  router.get("/v1/evolution/cards/:id/view", async (c) => {
+    const id = uint.parse(c.req.param("id"));
+    const { grade, ...view } = await getAssets().reader.snapshot((db, ctx) =>
+      readAdventureView(db, ctx, id)
+    );
+    if (!grade) return reply(view);
+    const { store, assets } = (publications ??= createPortalArtifactRuntime());
+    if (store.deployment !== `8453:${grade.grading}`)
+      throw new Error("Grading deployment changed.");
+    const published = await publishedCard(store, assets.origin, id);
+    const slab = published?.publication.find(
+      (p) => p.requestId === grade.requestId
+    )?.result.slab;
+    if (!slab || slab.rawArtworkHash !== grade.artworkHash)
+      throw new PortalUserError("The grade is being published.", 503);
+    return reply({ ...view, gradedImage: slab.uri });
+  });
   router.get("/v1/evolution/cards/:id", async (c) => {
     const id = BigInt(uint.parse(c.req.param("id")));
     return reply(
@@ -222,11 +248,11 @@ export function registerEvolutionRoutes(
   });
   router.get("/v1/evolution/jobs/:id", async (c) => {
     const id = uint.parse(c.req.param("id"));
-    return reply(await (await get()).reader.projection("job", id));
+    return reply(await getAssets().reader.projection("job", id));
   });
   router.get("/v1/evolution/adventures/:id", async (c) => {
     const id = uint.parse(c.req.param("id"));
-    return reply(await (await get()).reader.projection("adventure", id));
+    return reply(await getAssets().reader.projection("adventure", id));
   });
   router.get("/v1/evolution/owners/:owner", async (c) => {
     const owner = c.req.param("owner").toLowerCase();
