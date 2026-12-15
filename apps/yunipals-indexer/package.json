@@ -60,6 +60,8 @@
     "metadata:reconcile": "tsx scripts/reconcile-metadata-source.ts",
     "metadata:reconcile:review": "tsx scripts/review-metadata-reconciliation.ts",
     "metadata:cache:backup": "tsx scripts/backup-metadata-cache.ts",
+    "cache:checkpoints": "tsx scripts/retain-checkpoint-cache.ts",
+    "test:cache:checkpoints": "node --import tsx scripts/test-checkpoint-retention-postgres.mjs",
     "metadata:cache:check": "tsx scripts/check-metadata-cache-backup.ts",
     "metadata:ownership:check": "tsx scripts/audit-metadata-ownership.ts",
     "metadata:base:check": "tsx scripts/audit-base-metadata-events.ts",

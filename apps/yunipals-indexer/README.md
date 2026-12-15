@@ -179,6 +179,40 @@ Set `PROJECTION_STORAGE_PATH` to a path on PostgreSQL's actual data filesystem w
 
 For a full logical restore onto different storage, use `pg_restore --no-tablespaces` to place objects in the target database's default tablespace, or create the intended tablespace locations before restoring. An application metadata archive is separate from a full database backup.
 
+### Checkpoint cache retention
+
+The application keeps a short window of chain headers. Ponder also stores
+historical blocks and the ranges that it considers complete. Deleting a header
+without updating its range can make replay skip that block.
+
+Run `pnpm cache:checkpoints --chain <chain-id> --batch 1000` with
+`DATABASE_URL` set to preview one batch in a read-only transaction. This
+tool targets the pinned Ponder 0.17.5 sync schema with an every-block filter
+and log filters. It considers at most 10,000 blocks from the oldest contiguous
+range. It preserves at least 30 days, a day before the oldest cross-chain
+recovery timestamp, and 4,096 heights before the oldest safe checkpoint.
+Older releases can therefore hold back pruning. Checkpoint discovery includes
+all schemas in the database, including rollback copies.
+
+The report counts candidate headers and headers protected by logs,
+transactions, receipts, traces, factory addresses or cached RPC results.
+The block filter will need to refetch the entire trimmed prefix on a deep
+replay, including any protected headers. Log coverage stays intact.
+
+Before applying, verify a restorable backup, the restart points of any
+external consumers and the available replay budget. Rehearse on an isolated
+restore. Stop all sync clients and prevent reconnects for the maintenance
+window. Preview again, then repeat the command with `--apply <digest>`
+from that preview. The tool refuses other client sessions, locks the sync
+tables without waiting and updates headers and coverage in one transaction.
+Each batch needs a fresh preview. Check the indexer and its consumers after
+restart. Restore the backup if a replay cannot be completed within budget.
+Deleted space is reusable after vacuum and can remain allocated to PostgreSQL.
+
+Run `pnpm test:cache:checkpoints` with PostgreSQL 16 server tools on PATH
+for an isolated replay test. It uses a temporary Unix socket, synthetic data,
+and a simulated RPC transport.
+
 ## Application workers
 
 Application caches and metadata workers consume the shared indexer; they do not scan chain logs.
