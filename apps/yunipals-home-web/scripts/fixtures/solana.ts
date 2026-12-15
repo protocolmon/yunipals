@@ -1,4 +1,5 @@
 import type { ExomonToken } from "@/lib/solanaIndexer";
+import { compareDecimal } from "./collector";
 
 const prefix = "/__fixtures/indexer";
 const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -176,8 +177,10 @@ export function solanaFixtureResponse(url: URL): FixtureResponse | null {
           Number(token.rarityPointsCapped) >=
             Number(params.get("rarityCappedMin"))) &&
         (!params.get("rarityCappedMax") ||
-          Number(token.rarityPointsCapped) <=
-            Number(params.get("rarityCappedMax"))) &&
+          compareDecimal(
+            token.rarityPointsCapped ?? "0",
+            params.get("rarityCappedMax")!
+          ) <= 0) &&
         (!params.get("rarityMin") ||
           Number(token.rarityPoints) >= Number(params.get("rarityMin"))) &&
         (!params.get("rarityMax") ||

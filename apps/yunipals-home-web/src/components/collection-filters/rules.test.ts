@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { normalizeCollectorRarityRange } from "@/lib/collector";
 import type { CollectionFilters } from "@/lib/collectionBrowserFilters";
-import { startFilters } from "./model";
+import {
+  availableFlags,
+  RARITY_LEVELS,
+  selectedLevel,
+  startFilters,
+  toggleFlag
+} from "./model";
 import {
   chainPossible,
   clashes,
@@ -90,4 +97,48 @@ test("only rules-known choices are named as narrowing a list", () => {
   };
   assert.equal(narrowedBy(filters, "Horn"), "Ghost Unidragon");
   assert.equal(clashes(filters).length, 0);
+});
+
+test("level presets exclude the next tier without dropping decimal scores", () => {
+  for (const [index, level] of RARITY_LEVELS.entries()) {
+    const range = normalizeCollectorRarityRange(
+      level.min ? String(level.min) : "",
+      level.max ?? ""
+    );
+    assert.equal(selectedLevel({ ...startFilters(), ...range }), level);
+    if (!index) continue;
+    const threshold = RARITY_LEVELS[index - 1].min;
+    assert.throws(() =>
+      normalizeCollectorRarityRange(String(threshold), range.rarityMax)
+    );
+    assert.doesNotThrow(() =>
+      normalizeCollectorRarityRange(
+        `${threshold - 1}.999999999999999`,
+        range.rarityMax
+      )
+    );
+    assert.equal(
+      selectedLevel({
+        ...startFilters(),
+        ...range,
+        rarityMax: String(threshold)
+      }),
+      undefined
+    );
+  }
+});
+
+test("Special uses the indexed trait and can be cleared independently", () => {
+  const facets = [
+    {
+      kind: "categorical" as const,
+      traitType: "Special",
+      values: [{ value: "Yes", count: 2 }]
+    }
+  ];
+  const [special] = availableFlags(facets);
+  const current = pick({ Color: ["Red"] });
+  const next = toggleFlag(special, current, facets);
+  assert.deepEqual(next.traits.Special, ["Yes"]);
+  assert.deepEqual(toggleFlag(special, next, facets).traits, current.traits);
 });

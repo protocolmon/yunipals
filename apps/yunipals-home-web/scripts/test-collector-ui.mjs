@@ -156,6 +156,29 @@ try {
       .getByRole("button", { name: new RegExp(`^${name}`) })
       .click();
   await pane("Type");
+  await dialog.getByRole("button", { name: "Not grouped yet" }).click();
+  const group = dialog.getByRole("region", { name: "Not grouped yet" });
+  assert.doesNotMatch(await group.innerText(), /[0-9]+ Yunipals/);
+  const selectAll = group.getByRole("button", { name: /^Select all/ });
+  assert.ok(
+    await selectAll.isDisabled(),
+    "bulk selection respects the API limit"
+  );
+  const searchTypes = dialog.getByRole("searchbox", { name: "Search Type" });
+  await searchTypes.fill("Fixture type 1");
+  await selectAll.click();
+  await searchTypes.fill("Fixture type 2");
+  assert.ok(await selectAll.isDisabled(), "already selected types count too");
+  await searchTypes.fill("");
+  for (let n = 20; n <= 28; n++)
+    await group
+      .getByRole("button", { name: `Fixture type ${n}`, exact: true })
+      .click();
+  assert.ok(await group.getByRole("button", { name: "Water" }).isDisabled());
+  await dialog.getByRole("button", { name: "Clear Type", exact: true }).click();
+  report.tests.push(
+    "collector categories omit public totals and enforce 20 values"
+  );
   await dialog.getByRole("button", { name: /^Water/ }).click();
   await pane("Color");
   await dialog.getByRole("button", { name: /^Blue/ }).click();

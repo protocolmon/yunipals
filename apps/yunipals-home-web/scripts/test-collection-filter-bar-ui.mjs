@@ -210,6 +210,19 @@ try {
   assert.equal(await water.count(), 0);
   checks.push("Clear all keeps the edition and the sort");
 
+  await bar(page, "Rarity").click();
+  const levelOne = page
+    .getByRole("group", { name: "Rarity level" })
+    .getByRole("button", { name: /Level 1.*Under 200/ });
+  await levelOne.click();
+  // 36 EVM tokens and five Solana tokens are below 200. The sixth has 200.
+  await waitForStatus(page, "41 OG Yunipals");
+  await page.getByPlaceholder("Below 200").waitFor();
+  await levelOne.click();
+  await page.keyboard.press("Escape");
+  await waitForStatus(page, "72 OG Yunipals");
+  checks.push("Level 1 excludes exactly 200 points");
+
   // The explorer closes from the dimmed page around it, applying nothing.
   await page.getByRole("button", { name: "All traits", exact: true }).click();
   await page.getByRole("dialog").waitFor();
@@ -258,14 +271,23 @@ try {
   await page.waitForFunction(() =>
     document.activeElement?.textContent?.includes("For sale")
   );
-  await page
+  await bar(page, "All traits").click();
+  await dialog
     .getByRole("button", { name: "Remove sale and price filters", exact: true })
     .click();
-  await page.waitForFunction(
-    () => !new URL(location.href).searchParams.has("sale")
+  const restored = dialog.getByRole("button", { name: "Show 72 Yunipals" });
+  await restored.waitFor();
+  assert.equal(
+    params(page).get("sale"),
+    "listed",
+    "preview keeps the URL intact"
   );
+  await restored.click();
+  await waitForStatus(page, "72 OG Yunipals");
+  assert.equal(params(page).has("chain"), false);
+  assert.equal(params(page).has("sale"), false);
   checks.push(
-    "sale menu keeps the Solana price step and closes once it is applied"
+    "clearing a sale filter counts the restored Solana results before Show"
   );
 
   /* Desktop: OG Base and TCG -------------------------------------------- */

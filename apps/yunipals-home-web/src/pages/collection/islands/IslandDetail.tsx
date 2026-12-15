@@ -147,7 +147,6 @@ export function IslandDetail({
 
   const holder = token.staking?.staker ?? token.owner;
   const moves = transfers.data?.pages.flatMap((page) => page.items) ?? [];
-  const latest = moves.at(-1);
   const steps: JourneyStep[] = moves.map((transfer) => {
     const minted = transfer.from === ZERO_ADDRESS;
     const burned = transfer.to === ZERO_ADDRESS;
@@ -448,9 +447,9 @@ export function IslandDetail({
                   label: chain === "base" ? "BaseScan" : "Etherscan",
                   href: `${explorer}/token/${token.contractAddress}?a=${token.tokenId}`
                 },
-                latest && {
+                token.lastTransactionHash && {
                   label: "Latest transfer",
-                  href: `${explorer}/tx/${latest.transactionHash}`
+                  href: `${explorer}/tx/${token.lastTransactionHash}`
                 }
               ]}
             />

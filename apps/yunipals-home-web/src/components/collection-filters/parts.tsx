@@ -365,6 +365,7 @@ export function ValueList({
   byVersion = false,
   possible = () => true,
   ruledOutBy = "your other filters",
+  limit,
   counts = true
 }: {
   facet: CategoricalTraitFacet | undefined;
@@ -377,6 +378,7 @@ export function ValueList({
   ruledOutBy?: string;
   /** Off where the counts are not for these cards. */
   counts?: boolean;
+  limit?: number;
 }) {
   const [search, setSearch] = useState("");
   const all = useMemo(
@@ -408,6 +410,7 @@ export function ValueList({
     (item) => possible(item.value) || selected.includes(item.value)
   );
   const out = shown.filter((item) => !open.includes(item));
+  const atLimit = limit !== undefined && selected.length >= limit;
   const valueRow = (item: { value: string; count: number }) => {
     const checked = selected.includes(item.value);
     const clash = checked && !possible(item.value);
@@ -427,6 +430,7 @@ export function ValueList({
           <input
             type="checkbox"
             checked={checked}
+            disabled={!checked && atLimit}
             onChange={() => onToggle(item.value)}
             className="h-4 w-4 shrink-0 rounded accent-ink"
           />
@@ -461,6 +465,11 @@ export function ValueList({
     : [{ name: undefined as string | undefined, items: open }];
   return (
     <div>
+      {atLimit && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          Choose up to {limit} values per trait.
+        </p>
+      )}
       {all.length > SEARCH_FROM && (
         <label className="relative mb-2 block">
           <span className="sr-only">Search {facet.traitType}</span>
@@ -529,6 +538,8 @@ export function ColorSwatches({ state }: { state: FilterState }) {
         ))}
       </div>
     );
+  const limit = state.offer?.traitLimit;
+  const atLimit = limit !== undefined && selected.length >= limit;
   const swatchButton = (item: { value: string; count: number }) => {
     const on = selected.includes(item.value);
     const clash = on && !possible(item.value);
@@ -537,12 +548,13 @@ export function ColorSwatches({ state }: { state: FilterState }) {
         key={item.value}
         type="button"
         aria-pressed={on}
+        disabled={!on && atLimit}
         title={`${item.value}${showsCounts(state) ? ` · ${formatInteger(item.count)}` : ""}${SWATCH_PHOTOS[item.value]?.from ? ` · from ${SWATCH_PHOTOS[item.value].from}` : ""}${clash ? " · Not with your other filters" : ""}`}
         onClick={() =>
           state.setFilters(toggleTraitValue(state.filters, "Color", item.value))
         }
         className={cn(
-          "flex flex-col items-center gap-1 rounded-xl p-1",
+          "flex flex-col items-center gap-1 rounded-xl p-1 disabled:opacity-50",
           clash && "bg-amber-50 ring-1 ring-amber-300",
           FOCUS
         )}
@@ -570,6 +582,11 @@ export function ColorSwatches({ state }: { state: FilterState }) {
   };
   return (
     <div>
+      {atLimit && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          Choose up to {limit} values per trait.
+        </p>
+      )}
       <div
         role="group"
         aria-label="Color"
@@ -856,7 +873,7 @@ export function LevelPicker({ state }: { state: FilterState }) {
                       ...filters,
                       rarityMode: "capped",
                       rarityMin: level.min ? String(level.min) : "",
-                      rarityMax: level.max ? String(level.max) : ""
+                      rarityMax: level.max ?? ""
                     }
               )
             }
@@ -917,6 +934,9 @@ export function RarityRange({ state }: { state: FilterState }) {
   const [max, setMax] = useState(filters.rarityMax);
   useEffect(() => setMin(filters.rarityMin), [filters.rarityMin]);
   useEffect(() => setMax(filters.rarityMax), [filters.rarityMax]);
+  // Keep the API's inclusive decimal bound out of the editable field.
+  const presetMax = selectedLevel(filters)?.max;
+  const showPreset = presetMax && max === presetMax;
   const mode = filters.rarityMode;
   const raw = state.offer?.rawRarity ?? true;
   const [error, setError] = useState("");
@@ -1005,12 +1025,14 @@ export function RarityRange({ state }: { state: FilterState }) {
             type="number"
             min={0}
             step="any"
-            value={max}
+            value={showPreset ? "" : max}
             onChange={(event) => setMax(event.target.value)}
             onBlur={() => apply()}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? errorId : undefined}
-            placeholder="Max"
+            placeholder={
+              showPreset ? `Below ${formatInteger(Number(presetMax))}` : "Max"
+            }
             className={input}
           />
         </label>

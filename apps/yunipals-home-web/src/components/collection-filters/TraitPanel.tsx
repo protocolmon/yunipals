@@ -134,6 +134,7 @@ export function TraitPanel({
   );
   const pane = !compact && openPane === MENU ? (panes[0] ?? MENU) : openPane;
   const counts = showsCounts(state);
+  const limit = state.offer?.traitLimit;
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<Order>("version");
   const menuFlags = compact ? [] : MENU_FLAGS;
@@ -273,12 +274,13 @@ export function TraitPanel({
         <button
           type="button"
           aria-pressed={on}
+          disabled={!on && limit !== undefined && selected.length >= limit}
           title={clash ? `Not with ${narrowedBy(filters, pane)}` : undefined}
           onClick={() =>
             setFilters(toggleTraitValue(filters, pane, item.value))
           }
           className={cn(
-            "relative flex w-full items-center gap-2 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm",
+            "relative flex w-full items-center gap-2 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm disabled:opacity-50",
             FOCUS,
             clash
               ? CLASH
@@ -508,9 +510,16 @@ export function TraitPanel({
               </button>
             )}
           </div>
+          {limit !== undefined && (
+            <p className="mb-2 text-xs text-muted">
+              Choose up to {limit} values per trait.
+            </p>
+          )}
           {sortBy === "version" ? (
             <TypeGroups
               compact={compact}
+              counts={counts}
+              limit={limit}
               groups={groupByVersion(open, (item) => item.value)}
               selected={selected}
               onSelect={(next) =>

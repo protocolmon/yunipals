@@ -91,7 +91,7 @@ export function endsIn(order: MarketOrder, now = Date.now()) {
 }
 
 /**
- * The asking price and the best offer side by side, at the top of the page
+ * The asking price and the highest known offer side by side, at the top of the page
  * while a Yunipal is listed or has offers, with the two things the viewer can
  * do.
  */
@@ -102,11 +102,17 @@ export function PriceSection({
   market: TokenMarket;
   actions: MarketActions;
 }) {
-  const { listing, bestOffer: best, owns } = market;
-  if (market.status !== "ready" || (!listing && !best)) return null;
+  const { listing, offer, owns, listingState, offersComplete } = market;
+  const listingNote =
+    listingState === "unlisted"
+      ? "Not listed"
+      : listingState === "updating"
+        ? "Listings updating"
+        : "Listings unavailable";
+  if (market.status !== "ready" || (!listing && !offer)) return null;
   const ownListing = listing && market.actionFor(listing) === "own";
   const listingAction = listing ? market.actionFor(listing) : null;
-  const offerAction = best ? market.actionFor(best) : null;
+  const offerAction = offer ? market.actionFor(offer) : null;
 
   // The first button: buy the listing, or cancel your own.
   const first =
@@ -136,16 +142,16 @@ export function PriceSection({
       </button>
     ) : null);
 
-  // The second button: accept the best offer as the owner, or make one.
+  // The second button: accept the displayed offer as the owner, or make one.
   const second =
-    owns && best && offerAction === "accept" ? (
+    owns && offer && offerAction === "accept" ? (
       <button
         type="button"
         className={PRIMARY}
-        onClick={(event) => actions.accept(best, event.currentTarget)}
+        onClick={(event) => actions.accept(offer, event.currentTarget)}
       >
         <Check aria-hidden="true" size={16} />
-        Accept best offer
+        {offersComplete ? "Accept best offer" : "Accept offer"}
       </button>
     ) : !owns && (market.canCreate || market.canOfferAfterConnect) ? (
       <button
@@ -164,13 +170,13 @@ export function PriceSection({
 
   // Both numbers sit side by side; one number alone shares its row with the
   // buttons.
-  const split = Boolean(listing && best);
+  const split = Boolean(listing && offer);
   const stat = "font-display text-[26px] leading-tight";
   const unit = "ml-1.5 text-[0.57em]";
   const big =
     "[&>button]:h-10 [&>button]:flex-1 [&>button]:justify-center [&>button]:whitespace-nowrap [&>button]:px-3 [&>button]:text-sm";
   const listed = listing && price(listing);
-  const offered = best && price(best);
+  const offered = offer && price(offer);
   return (
     <section
       aria-label="Price"
@@ -193,10 +199,11 @@ export function PriceSection({
             </p>
           </div>
         )}
-        {best && offered && (
+        {offer && offered && (
           <div className={cn(split && "pl-4")}>
             <p className={LABEL}>
-              {listing ? "Best offer" : "Not listed · Best offer"}
+              {!listing && `${listingNote} · `}
+              {offersComplete ? "Best offer" : "Offer"}
             </p>
             <p
               className={cn(stat, listing ? "text-ink/55" : "text-ink")}
@@ -206,9 +213,12 @@ export function PriceSection({
               <span className={unit}>{offered.currency}</span>
             </p>
             <p className="flex items-center gap-1 text-[13px] text-muted">
-              {endsIn(best)}
-              <OpenSeaAttribution order={best} compact />
+              {endsIn(offer)}
+              <OpenSeaAttribution order={offer} compact />
             </p>
+            {!offersComplete && (
+              <p className="text-xs text-muted">Some offers may be missing.</p>
+            )}
           </div>
         )}
       </div>

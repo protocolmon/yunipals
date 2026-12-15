@@ -64,7 +64,10 @@ try {
     if (!(await panel.isVisible()))
       await page
         .locator("main")
-        .getByRole("button", { name, exact: true })
+        .getByRole("button", {
+          name: name === "Chain" ? /^Chain(?:\s*\d+)?$/ : name,
+          exact: true
+        })
         .click();
     return panel;
   };

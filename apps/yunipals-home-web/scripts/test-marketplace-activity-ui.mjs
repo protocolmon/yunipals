@@ -562,15 +562,15 @@ try {
 
   partial = false;
   await page.goto(`${app.origin}/collection/bnb/${template.asset.tokenId}`);
-  await count(25);
+  await page.getByRole("tab", { name: "Journey" }).click();
   await page
-    .getByRole("heading", { name: "Transfer history", exact: true })
-    .waitFor();
-  await page
-    .getByText("No transfers have been indexed for this lifecycle.", {
+    .getByText("No transfers have been indexed for this lifecycle yet.", {
       exact: true
     })
     .waitFor();
+  const marketTab = page.getByRole("tab", { name: /^Market/ });
+  await marketTab.click();
+  await count(25);
   await page
     .getByText(/Recorded sales for this token ID, including earlier lifecycles/)
     .waitFor();
@@ -614,6 +614,7 @@ try {
   invalidIdentity = true;
   const beforeInvalid = requests.length;
   await page.reload();
+  await marketTab.click();
   await page
     .getByText(
       "Sale history is unavailable because the NFT or wallet identity could not be verified.",
@@ -625,6 +626,7 @@ try {
   await page.goto(
     `${app.origin}/collection/polygon/${reports.polygon.saleObservations[3].asset.tokenId}`
   );
+  await marketTab.click();
   await count(1);
   await records.first().getByText(/WETH/, { exact: false }).first().waitFor();
   assert.ok((await links())[0].startsWith("https://polygonscan.com/tx/"));
