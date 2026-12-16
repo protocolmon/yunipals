@@ -3,14 +3,14 @@ export const NATIVE_APPROVAL_INTERVAL_MS = 2_000;
 
 type Timer = ReturnType<typeof setTimeout>;
 
-export type NativeApproval = {
+export type PeriodicTask = {
   /** Stops scheduling further runs; a run in progress finishes. */
   requestStop(): void;
   /** Stops scheduling and waits for a run in progress to finish. */
   stop(): Promise<void>;
 };
 
-export type NativeApprovalOptions = {
+export type PeriodicTaskOptions = {
   onError?: (error: unknown) => void | Promise<void>;
   setTimer?: (callback: () => void, ms: number) => Timer;
   clearTimer?: (timer: Timer) => void;
@@ -24,12 +24,20 @@ export type NativeApprovalOptions = {
  */
 export function startNativeApproval(
   task: () => Promise<void>,
+  options: PeriodicTaskOptions = {}
+): PeriodicTask {
+  return startPeriodicTask(task, NATIVE_APPROVAL_INTERVAL_MS, options);
+}
+
+export function startPeriodicTask(
+  task: () => Promise<void>,
+  intervalMs: number,
   {
     onError = () => {},
     setTimer = (callback, ms) => setTimeout(callback, ms),
     clearTimer = (timer) => clearTimeout(timer)
-  }: NativeApprovalOptions = {}
-): NativeApproval {
+  }: PeriodicTaskOptions = {}
+): PeriodicTask {
   let stopping = false;
   let timer: Timer | undefined;
   let release: (() => void) | undefined;
@@ -41,7 +49,7 @@ export function startNativeApproval(
         resolve();
       };
       release = finish;
-      timer = setTimer(finish, NATIVE_APPROVAL_INTERVAL_MS);
+      timer = setTimer(finish, intervalMs);
     });
   const done = (async () => {
     while (!stopping) {

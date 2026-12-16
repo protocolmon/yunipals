@@ -113,6 +113,42 @@ The [support-worker env](../../ops/unified-indexer/support.env.example) and [gra
 
 There is currently no general fresh-install CLI that provisions all application roles, metadata archive data, global publication and application-specific grants/selection together. Those inputs must be supplied by the database/application owner before enabling the relevant readers. The available [archive restore command](scripts/backup-metadata-source.ts) accepts `--env-file`, `--release` and `--input`; it requires a real archive backup. An empty Solana schema is not a replacement for that data. The ingestion command remains usable independently of optional application readers once its own database, archive and RPC prerequisites are ready.
 
+## OG metadata on a new installation
+
+Replay each OG contract from its [deployment block](lib/constants.ts) through the current chain head. Keep indexing transfers, burns and sales afterward. These [checkpoints](lib/metadata/og-coverage.ts) describe the historical mints, including tokens that later burned. Using a last mint block as a start or stop block would lose history.
+
+| OG collection | First block to index | Last observed mint block | Mint events |
+| --- | ---: | ---: | ---: |
+| Ethereum | 12,134,519 | 21,640,142 | 36,686 |
+| Base | 22,224,075 | 27,898,793 | 440,194 |
+| Polygon | 21,814,218 | 65,887,107 | 15,970 |
+| BNB | 7,579,197 | 47,224,183 | 580,093 |
+
+Chain events establish ownership and mint identity. Rendering OG traits also requires the historical source archive. Import the original sources or restore a trusted source snapshot into a new candidate release. A source snapshot alone cannot replace chain replay. For a full private database restore, verify the saved chain checkpoints and resume indexing from the restored state.
+
+### Restore a source snapshot
+
+Use the archive schema and a fresh candidate name. Verify the file against a SHA-256 digest obtained independently from its publisher before importing. Run these commands from the repository root with the archive path, expected digest and candidate name set in the shell.
+
+```sh
+set -eu
+printf '%s  %s\n' "$EXPECTED_SHA256" "$ARCHIVE_PATH" | sha256sum --check -
+pnpm --filter @protopals/yunipals-indexer exec tsx scripts/backup-metadata-source.ts \
+  --env-file .env --release "$CANDIDATE" --input "$ARCHIVE_PATH"
+pnpm --filter @protopals/yunipals-indexer exec tsx scripts/metadata-source-status.ts \
+  --env-file .env --release "$CANDIDATE"
+```
+
+The [source importer](scripts/metadata/source-backup.ts) checks records and the archive footer. Validate the candidate, rebuild its bindings against indexed mints and complete the normal archive activation and chain readiness checks before enabling readers. Keep recovery bundles and raw archive exports private. A public download needs a separate export limited to redistributable metadata and public chain identifiers, a versioned manifest with counts and digests, and a tested importer. Never upload wallet preferences, credentials, source descriptors or raw database backups.
+
+### When the worker reduces scanning
+
+With `METADATA_SOURCE_MODE=archive` and the full worker role, each OG collection starts with discovery enabled. Once the verified chain checkpoint reaches its last mint, the worker compares the indexed mint count and last block with this table. It checks mint transactions and logs, lifecycle bindings, the active renderer, document shape and stored hashes. Base also checks the latest metadata event. Only explicit `source_missing` results can count as historical gaps, up to 5 on Ethereum and 70 on BNB. These remain unavailable and are reported separately in the `OG metadata coverage` log.
+
+A complete collection switches to daily verification. An incomplete collection or failed check keeps the normal paged discovery schedule and retries verification after 15 minutes. A restart, archive switch or new verified recovery checkpoint requires fresh verification. Extra mints switch discovery back on at the next check. Review the checkpoints if minting resumes.
+
+The worker samples up to eight eligible unburned token URIs per chain at startup and every 24 hours. Job processing, recent native Base metadata changes and approval continue independently. Base TCG mints use their own pipeline. Solana keeps its separate ownership snapshot and archive requirements.
+
 ## Configuration
 
 | File                                | Contents                                                                                                      |

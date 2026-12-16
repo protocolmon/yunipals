@@ -13,6 +13,7 @@ import { enqueuePublications, claimPublications, publishJob } from "../lib/metad
 import { canonicalPublicationSql, metadataReadRelation, metadataScanReadRelation } from "../lib/metadata/read-source.js";
 import { publicationAvailableSql } from "../lib/metadata/publication.js";
 import { legacyMetadataRouter } from "../lib/api/legacy-metadata.js";
+import { inspectOgCoverage } from "../lib/metadata/og-coverage.js";
 import { auditArchiveUris } from "../lib/metadata/uri-audit.js";
 import { collections, ZERO_ADDRESS } from "../lib/constants.js";
 import { argumentsOf, postgresFrom, safeFailure, writeReport } from "./metadata/support.js";
@@ -62,6 +63,19 @@ try {
     const [a,b]=await Promise.all([claimPublications(pool,1),claimPublications(pool,1)]);const job=a[0]??b[0];assert.ok(job);assert.equal(a.length+b.length,1);
     assert.equal(await publishJob(pool,'binding_check',job),'published');
     assert.equal(await publishJob(pool,'binding_check',job),'claim_lost');
+    const coverage = () => inspectOgCoverage(pool, "binding_check", release, "ethereum");
+    assert.deepEqual(await coverage(), { mints: 1, lastMint: 100, published: 1, missing: 0 });
+    await pool.query("DELETE FROM metadata.token_publication WHERE collection='ethereum'");
+    assert.equal((await coverage()).published, 0);
+    await pool.query("UPDATE metadata.publication_cursor SET token_id='',next_scan_at=now()");
+    assert.equal(await enqueuePublications(pool, "binding_check", 100, async () => false), 0);
+    assert.equal(await enqueuePublications(pool, "binding_check"), 1);
+    const [repair] = await claimPublications(pool, 1);
+    assert.equal(await publishJob(pool, "binding_check", repair), "published");
+    assert.equal((await coverage()).published, 1);
+    await pool.query("UPDATE metadata.publication_cursor SET token_id='',next_scan_at=now()");
+    assert.equal(await enqueuePublications(pool, "binding_check"), 0);
+    passed.push("partial restore repairs a missing publication with an unchanged job key exactly once");
     let metadata=(await pool.query("SELECT * FROM metadata.token_metadata JOIN metadata.token_publication USING(collection,token_id,lifecycle)")).rows[0];
     assert.equal(metadata.fetch_status,'not_requested');assert.equal(metadata.fetched_at,null);assert.equal(metadata.publication_status,'published');
     assert.equal(metadata.document.address,undefined);assert.equal((await pool.query("SELECT count(*)::int AS n FROM metadata.metadata_revision")).rows[0].n,0);
@@ -195,8 +209,11 @@ try {
       await enqueuePublications(pool,'binding_check');const job=(await claimPublications(pool,10)).find(job=>job.collection==='base');assert.ok(job);return publishJob(pool,'binding_check',job);
     }
     assert.equal(await publishBase(),'published');
+    const baseCoverage = () => inspectOgCoverage(pool, "binding_check", release, "base");
+    assert.equal((await baseCoverage()).published, 1);
     const before=(await pool.query("SELECT count(*)::int AS n FROM metadata_source.render_revision")).rows[0].n;
     await commitBaseMetadataRange(pool,'base_metadata_v1',101n,101n,hash('b'),[{...mint,eventName:'Update',transactionHash:hash('5'),blockHash:hash('b'),blockNumber:'101'}]);
+    assert.equal((await baseCoverage()).published, 0);
     for(const relation of [metadataReadRelation,metadataScanReadRelation])assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${relation} m WHERE m.collection='base'`)).rows[0].n,0);
     assert.equal(await publishBase(),'published');assert.equal((await pool.query("SELECT count(*)::int AS n FROM metadata_source.render_revision")).rows[0].n,before);
     for(const relation of [metadataReadRelation,metadataScanReadRelation])assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${relation} m WHERE m.collection='base'`)).rows[0].n,1);
