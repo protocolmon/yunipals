@@ -49,6 +49,8 @@ export type FilterState = {
   metadata?: { available: number; missing: number };
   /** What the page's cards can be filtered by; everything when left out. */
   offer?: FilterOffer;
+  /** Sale and price filters, where the marketplace prices these cards. */
+  market?: boolean;
 };
 
 /**
@@ -370,7 +372,8 @@ export function activeFilters(
   chains?: readonly CollectionChain[]
 ): ActiveFilter[] {
   const chips: ActiveFilter[] = [];
-  for (const chain of filters.chains)
+  // Chains a sale filter narrowed to come back with its chip, not one each.
+  for (const chain of filters.marketReturnChains ? [] : filters.chains)
     chips.push({
       key: `chain:${chain}`,
       label: chainLabel(chain),
@@ -472,9 +475,24 @@ export function marketLabel(
       ? catalogCurrencies(chain).find((item) => item.key === filters.currency)
           ?.symbol
       : undefined;
-  if (filters.priceMin || filters.priceMax)
-    return `${sale} · ${filters.priceMin || "0"}–${filters.priceMax || "Any"}${currency ? ` ${currency}` : ""}`;
-  return currency ? `${sale} · ${currency}` : sale;
+  // With no chain chip beside it, the chip says where the price is.
+  const where =
+    currency && chain && filters.marketReturnChains
+      ? ` on ${chainLabel(chain)}`
+      : "";
+  // A range open at one end says so: "From 0.1 ETH", "Up to 0.07 WETH".
+  const { priceMin: min, priceMax: max } = filters;
+  const range =
+    min && max
+      ? `${min}–${max}`
+      : min
+        ? `From ${min}`
+        : max
+          ? `Up to ${max}`
+          : "";
+  if (range)
+    return `${sale} · ${range}${currency ? ` ${currency}` : ""}${where}`;
+  return currency ? `${sale} · ${currency}${where}` : sale;
 }
 
 /* Colour swatches -------------------------------------------------------- */

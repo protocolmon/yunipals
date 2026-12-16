@@ -121,8 +121,24 @@ export function TcgFilterBar({
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         )}
       </div>
-      {(summary || chosen > 0) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* Kept even when empty, so the first filter chosen does not move
+          the cards: at a chip's height, and on a phone, a line of chips that
+          swipes under the count. */}
+      {compact ? (
+        <div className="space-y-2">
+          {summary}
+          {/* A chip and the swiping row's padding under it. */}
+          <div className="min-h-8">
+            <ActiveChips
+              state={state}
+              oneLine
+              chipsOf={tcgChips}
+              reset={reset}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
           {summary}
           <ActiveChips state={state} chipsOf={tcgChips} reset={reset} />
         </div>

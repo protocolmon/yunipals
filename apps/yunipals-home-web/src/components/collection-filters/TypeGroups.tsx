@@ -23,6 +23,7 @@ const yunipals = (group: Group) =>
  */
 export function TypeGroups({
   compact = false,
+  tab: chosen,
   groups,
   counts,
   limit,
@@ -33,6 +34,11 @@ export function TypeGroups({
 }: {
   /** On phones the category tabs are smaller, so they take fewer rows. */
   compact?: boolean;
+  /**
+   * The category shown, where the caller picks it with a control of its
+   * own, such as a phone's select; the tabs row is then left out.
+   */
+  tab?: string;
   groups: Group[];
   counts: boolean;
   limit?: number;
@@ -41,7 +47,8 @@ export function TypeGroups({
   renderItem: (item: Item) => ReactNode;
   listClassName?: string;
 }) {
-  const [tab, setTab] = useState("All");
+  const [own, setTab] = useState("All");
+  const tab = chosen ?? own;
   // A search can leave the open category empty: "All" then shows the matches.
   const current = groups.find((group) => group.name === tab);
   const picked = (group: Group) =>
@@ -49,41 +56,43 @@ export function TypeGroups({
 
   return (
     <div>
-      <div
-        role="group"
-        aria-label="Categories"
-        className="mb-3 flex flex-wrap gap-1.5"
-      >
-        {[{ name: "All", items: [] as Item[] }, ...groups].map((group) => {
-          const on = (current?.name ?? "All") === group.name;
-          const count = group.name === "All" ? 0 : picked(group);
-          return (
-            <button
-              key={group.name}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setTab(group.name)}
-              className={cn(
-                PILL,
-                compact ? "h-7 px-2.5 text-xs" : "h-8 px-3",
-                on ? PILL_ON : PILL_OFF
-              )}
-            >
-              {group.name}
-              {count > 0 && (
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 text-[10px]",
-                    on ? "bg-white text-ink" : "bg-ink text-white"
-                  )}
-                >
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {chosen === undefined && (
+        <div
+          role="group"
+          aria-label="Categories"
+          className="mb-3 flex flex-wrap gap-1.5"
+        >
+          {[{ name: "All", items: [] as Item[] }, ...groups].map((group) => {
+            const on = (current?.name ?? "All") === group.name;
+            const count = group.name === "All" ? 0 : picked(group);
+            return (
+              <button
+                key={group.name}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setTab(group.name)}
+                className={cn(
+                  PILL,
+                  compact ? "h-7 px-2.5 text-xs" : "h-8 px-3",
+                  on ? PILL_ON : PILL_OFF
+                )}
+              >
+                {group.name}
+                {count > 0 && (
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-[10px]",
+                      on ? "bg-white text-ink" : "bg-ink text-white"
+                    )}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className={cn("overflow-y-auto pr-1", listClassName)}>
         {current ? (
           <CategoryView

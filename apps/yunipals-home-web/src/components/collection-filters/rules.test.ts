@@ -5,6 +5,7 @@ import { normalizeCollectorRarityRange } from "@/lib/collector";
 import type { CollectionFilters } from "@/lib/collectionBrowserFilters";
 import {
   availableFlags,
+  marketLabel,
   RARITY_LEVELS,
   selectedLevel,
   startFilters,
@@ -141,4 +142,20 @@ test("Special uses the indexed trait and can be cleared independently", () => {
   const next = toggleFlag(special, current, facets);
   assert.deepEqual(next.traits.Special, ["Yes"]);
   assert.deepEqual(toggleFlag(special, next, facets).traits, current.traits);
+});
+
+test("a price range open at one end says so", () => {
+  const eth = {
+    ...startFilters(),
+    sale: "listed" as const,
+    currency: "native" as const,
+    chains: ["ethereum" as const],
+    marketReturnChains: ["ethereum" as const, "solana" as const]
+  };
+  const label = (priceMin: string, priceMax: string) =>
+    marketLabel({ ...eth, priceMin, priceMax });
+  assert.equal(label("0", ""), "For sale · From 0 ETH on Ethereum");
+  assert.equal(label("", "0.07"), "For sale · Up to 0.07 ETH on Ethereum");
+  assert.equal(label("0.05", "0.5"), "For sale · 0.05–0.5 ETH on Ethereum");
+  assert.equal(label("", ""), "For sale · ETH on Ethereum");
 });

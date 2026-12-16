@@ -132,14 +132,8 @@ export function updateCollectionChains(
 ): CollectionFilters {
   const currentChains = effectiveCollectionChains(current).join(",");
   const nextChains = effectiveCollectionChains(next).join(",");
-  // Applying the reviewed scope must retain its price/currency selections.
-  if (
-    includesSolana(current) &&
-    !includesSolana(next) &&
-    next.marketReturnChains?.join(",") === currentChains &&
-    hasMarketFilters(next)
-  )
-    return next;
+  // A sale filter narrowing the chains keeps its price and currency.
+  if (narrowsForSale(current, next)) return next;
   if (currentChains === nextChains)
     return current.marketReturnChains && !hasMarketFilters(next)
       ? {
@@ -160,14 +154,94 @@ export function updateCollectionChains(
   return includesSolana(updated) ? clearMarketFilters(updated) : updated;
 }
 
-export function applySupportedMarketFilters(
-  current: CollectionFilters,
-  next: evm.CollectionFilters
+const sameChains = (a: readonly string[], b: readonly string[]) =>
+  [...a].sort().join(",") === [...b].sort().join(",");
+
+/** The chains shown, reading none picked as every chain in scope. */
+function shownChains(
+  filters: CollectionFilters,
+  scope: readonly CollectionChain[]
+) {
+  return effectiveCollectionChains(
+    filters.chains.length ? filters : { ...filters, chains: [...scope] }
+  );
+}
+
+/**
+ * Whether `next` is a sale filter's own narrowing of the chains `current`
+ * shows: every chain with listings, or one chain for a currency. It keeps
+ * the chains to go back to, as they were before the first narrowing. A
+ * chain picked by hand is never one: it ends the way back instead.
+ */
+function narrowsForSale(current: CollectionFilters, next: CollectionFilters) {
+  const back = next.marketReturnChains;
+  if (!back || !hasMarketFilters(next)) return false;
+  if (
+    !sameChains(
+      back,
+      current.marketReturnChains ?? effectiveCollectionChains(current)
+    )
+  )
+    return false;
+  const shown = effectiveCollectionChains(next);
+  if (!shown.length || !shown.every(isIndexedChain)) return false;
+  // Solana alone gives way to every chain of the collection with listings.
+  const supported = back.filter(isIndexedChain);
+  if (shown.length === 1 && next.currency !== "all")
+    return !supported.length || supported.includes(shown[0]);
+  // Every chain with listings, which no currency or price can span.
+  const unpriced =
+    next.currency === "all" &&
+    !next.priceMin &&
+    !next.priceMax &&
+    !isPriceSort(next.sort);
+  return unpriced && (!supported.length || sameChains(shown, supported));
+}
+
+/**
+ * Yunipals for sale, or not listed, at once. Solana has no listings, so it
+ * leaves the view; clearing the sale filters brings back the chains shown
+ * before. A price and its currency go, as they belong to one chain.
+ */
+export function showSale(
+  filters: CollectionFilters,
+  sale: "listed" | "unlisted",
+  /** The collection's chains, which none picked means. */
+  scope: readonly CollectionChain[]
 ): CollectionFilters {
+  const back = filters.marketReturnChains ?? shownChains(filters, scope);
+  const supported = back.filter(isIndexedChain);
+  const chains = supported.length ? supported : scope.filter(isIndexedChain);
   return {
-    ...next,
+    ...evm.clearMarketFilters(toEvmCollectionFilters(filters)),
+    sale,
+    chains,
     excludedChains: [],
-    marketReturnChains: effectiveCollectionChains(current)
+    marketReturnChains: sameChains(chains, back) ? undefined : back
+  };
+}
+
+/**
+ * Listings in one currency of one chain, which a price range and a price
+ * sort need. Bounds go, as they were in another currency; a price sort
+ * stays.
+ */
+export function showPricedIn(
+  filters: CollectionFilters,
+  chain: (typeof indexedChains)[number],
+  currency: "native" | "weth",
+  scope: readonly CollectionChain[]
+): CollectionFilters {
+  const back = filters.marketReturnChains ?? shownChains(filters, scope);
+  return {
+    ...filters,
+    sale: "listed",
+    currency,
+    priceMin: "",
+    priceMax: "",
+    chains: [chain],
+    excludedChains: [],
+    marketReturnChains: sameChains([chain], back) ? undefined : back
   };
 }
 

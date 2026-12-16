@@ -17,8 +17,9 @@ const {
   parseCollectionFilters,
   serializeCollectionFilters,
   exomonCollectionRedirect,
-  applySupportedMarketFilters,
   clearMarketFilters,
+  showPricedIn,
+  showSale,
   toEvmCollectionFilters,
   updateCollectionChains,
   includesSolana
@@ -457,9 +458,8 @@ test("chain exclusions survive serialization and constrain pages, counts and fac
 });
 
 test("OG includes Solana in All and preserves mixed selections and exclusions", async () => {
-  const { scopeEditionQuery, collectionViewQuery } = await import(
-    "@/lib/collectionEdition"
-  );
+  const { scopeEditionQuery, collectionViewQuery } =
+    await import("@/lib/collectionEdition");
   const all = scopeEditionQuery(new URLSearchParams("edition=og"));
   assert.deepEqual(all.getAll("chain"), [
     "ethereum",
@@ -492,40 +492,111 @@ test("OG includes Solana in All and preserves mixed selections and exclusions", 
   );
 });
 
-test("confirmed market scope preserves amounts and restores chains after clearing, including reload", () => {
+const OG = ["ethereum", "polygon", "bnb", "solana"] as const;
+
+test("one tap shows every listing without Solana, and clearing it brings Solana back", () => {
   const original = parseCollectionFilters(
-    new URLSearchParams("chain=ethereum&chain=solana&t.Color=Blue")
+    new URLSearchParams(
+      "chain=ethereum&chain=polygon&chain=bnb&chain=solana&t.Color=Blue"
+    )
   );
-  const reviewed = applySupportedMarketFilters(original, {
-    ...toEvmCollectionFilters(original),
-    sale: "listed",
-    currency: "native",
-    priceMin: "0.1",
-    sort: "price-asc"
-  });
-  const applied = updateCollectionChains(original, reviewed);
-  assert.deepEqual(applied.chains, ["ethereum"]);
-  assert.equal(applied.priceMin, "0.1");
-  assert.equal(applied.sort, "price-asc");
-  const reloaded = parseCollectionFilters(serializeCollectionFilters(applied));
+  const listed = updateCollectionChains(
+    original,
+    showSale(original, "listed", OG)
+  );
+  assert.deepEqual(listed.chains, ["ethereum", "polygon", "bnb"]);
+  assert.equal(listed.sale, "listed");
+  assert.equal(includesSolana(listed), false);
+  const reloaded = parseCollectionFilters(serializeCollectionFilters(listed));
   const restored = updateCollectionChains(
     reloaded,
     clearMarketFilters(reloaded)
   );
-  assert.deepEqual(restored.chains, ["ethereum", "solana"]);
+  assert.deepEqual(restored.chains, original.chains);
   assert.equal(restored.marketReturnChains, undefined);
   assert.deepEqual(restored.traits.Color, ["Blue"]);
   assert.equal(restored.sale, "all");
+});
+
+test("a currency narrows to its chain, keeps a price sort and amounts, and clears back to every chain", () => {
+  const original = parseCollectionFilters(
+    new URLSearchParams("chain=ethereum&chain=solana")
+  );
+  const listed = updateCollectionChains(
+    original,
+    showSale(original, "listed", OG)
+  );
+  const priced = updateCollectionChains(listed, {
+    ...showPricedIn(listed, "ethereum", "native", OG),
+    sort: "price-asc"
+  });
+  assert.deepEqual(priced.chains, ["ethereum"]);
+  assert.equal(priced.currency, "native");
+  assert.equal(priced.sort, "price-asc");
+  const ranged = updateCollectionChains(priced, { ...priced, priceMin: "0.1" });
+  assert.equal(ranged.priceMin, "0.1");
+  const weth = updateCollectionChains(
+    ranged,
+    showPricedIn(ranged, "ethereum", "weth", OG)
+  );
+  assert.equal(weth.currency, "weth");
+  assert.equal(weth.priceMin, "", "bounds never carry over to a currency");
+  const reloaded = parseCollectionFilters(serializeCollectionFilters(weth));
+  assert.deepEqual(
+    updateCollectionChains(reloaded, clearMarketFilters(reloaded)).chains,
+    ["ethereum", "solana"]
+  );
+});
+
+test("a price sort straight from every chain names its currency and chain", () => {
+  const original = parseCollectionFilters(
+    new URLSearchParams("chain=ethereum&chain=polygon&chain=bnb&chain=solana")
+  );
+  const sorted = updateCollectionChains(original, {
+    ...showPricedIn(original, "bnb", "native", OG),
+    sort: "price-desc"
+  });
+  assert.deepEqual(sorted.chains, ["bnb"]);
+  assert.equal(sorted.sort, "price-desc");
+  assert.deepEqual(sorted.marketReturnChains, OG);
+});
+
+test("Solana alone gives way to every chain with listings", () => {
+  const solana = parseCollectionFilters(new URLSearchParams("chain=solana"));
+  const listed = updateCollectionChains(solana, showSale(solana, "listed", OG));
+  assert.deepEqual(listed.chains, ["ethereum", "polygon", "bnb"]);
+  assert.deepEqual(
+    updateCollectionChains(listed, clearMarketFilters(listed)).chains,
+    ["solana"]
+  );
+});
+
+test("a price never spreads to chains picked by hand", () => {
+  const original = parseCollectionFilters(
+    new URLSearchParams("chain=ethereum&chain=polygon&chain=solana")
+  );
+  const priced = updateCollectionChains(
+    original,
+    showPricedIn(original, "polygon", "weth", OG)
+  );
+  const ranged = { ...priced, priceMax: "2" };
+  const widened = updateCollectionChains(ranged, {
+    ...ranged,
+    chains: ["ethereum", "polygon"]
+  });
+  assert.equal(widened.currency, "all");
+  assert.equal(widened.priceMax, "");
+  assert.equal(widened.marketReturnChains, undefined);
 });
 
 test("manual chain changes cancel automatic restoration; trait changes retain it", () => {
   const original = parseCollectionFilters(
     new URLSearchParams("chain=ethereum&chain=polygon&chain=bnb&chain=solana")
   );
-  const applied = applySupportedMarketFilters(original, {
-    ...toEvmCollectionFilters(original),
-    sale: "listed"
-  });
+  const applied = updateCollectionChains(
+    original,
+    showSale(original, "listed", OG)
+  );
   const traitChange = updateCollectionChains(applied, {
     ...applied,
     traits: { Color: ["Red"] }

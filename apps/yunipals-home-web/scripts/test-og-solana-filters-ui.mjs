@@ -111,28 +111,27 @@ try {
       "ethereum,solana"
   );
 
-  // Cancel leaves both chains intact; applying a range requires explicit review.
-  await sale("Choose sale and price filters");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "ethereum",
-    "solana"
-  ]);
-  await sale("Choose sale and price filters");
-  let dialog = page.locator("dialog[open]");
-  await dialog
-    .getByRole("textbox", { name: "Minimum listing price" })
-    .fill("0.1");
-  await dialog
-    .getByRole("button", { name: "Apply to supported chains" })
-    .click();
-  await waitQuery("priceMin", "0.1");
+  // A currency narrows to its chain at once; a range applies in it, and
+  // clearing brings Solana back, after a reload too.
+  const price = async (name) =>
+    (await popover("Price", "Price"))
+      .getByRole("radio", { name, exact: true })
+      .click();
+  await price("ETH on Ethereum");
+  await waitQuery("currency", "native");
   assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
     "ethereum"
   ]);
+  assert.equal(await page.locator("dialog[open]").count(), 0, "no dialog");
+  const priceMenu = await popover("Price", "Price");
+  await priceMenu
+    .getByRole("textbox", { name: "Minimum listing price" })
+    .fill("0.1");
+  await priceMenu.getByRole("button", { name: "Show listings" }).click();
+  await waitQuery("priceMin", "0.1");
   await page
-    .getByRole("status")
-    .filter({ hasText: "Solana excluded" })
+    .locator("main p[aria-live=polite]")
+    .filter({ hasText: "Solana has no listings" })
     .waitFor();
   await page.reload();
   await page
@@ -144,10 +143,13 @@ try {
       "ethereum,solana"
   );
 
-  // All-chain sale filtering and manual overrides of the restore selection.
+  // For sale is one tap over every chain; a chain picked by hand afterwards
+  // ends the way back.
   await visit("edition=og");
-  await sale("Choose sale and price filters");
-  await page.getByRole("button", { name: "Apply to supported chains" }).click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: "For sale", exact: true })
+    .click();
   await waitQuery("sale", "listed");
   assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
     "ethereum",
@@ -164,33 +166,28 @@ try {
     "bnb"
   ]);
 
-  // Price sorting from All asks for one chain, without silently choosing it.
+  // A price sort over every chain asks which currency, without choosing one.
   await visit("edition=og");
   await select(
     page.getByRole("combobox", { name: "Sort collection" }),
     "Price: low to high"
   );
-  dialog = page.locator("dialog[open]");
-  await dialog
-    .getByRole("button", { name: "Apply to supported chains" })
-    .click();
-  await dialog.getByRole("alert").waitFor();
-  await select(
-    dialog.getByRole("combobox", { name: "Chains to filter" }),
-    "BNB Chain"
-  );
-  await dialog
-    .getByRole("button", { name: "Apply to supported chains" })
+  const question = page.getByRole("region", { name: "Sort by price" });
+  await question.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("sort"), null);
+  await question
+    .getByRole("button", { name: "BNB on BNB Chain", exact: true })
     .click();
   await waitQuery("sort", "price-asc");
   assert.equal(new URL(page.url()).searchParams.get("currency"), "native");
+  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), ["bnb"]);
+  await question.waitFor({ state: "detached" });
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();
   await waitQuery("chain", null);
 
-  // Mobile: the sale popover's scope review; cancellation changes no URL,
-  // and applying it is explicit.
+  // Mobile: Solana alone gives way to every chain with listings in one tap.
   await page.setViewportSize({ width: 390, height: 844 });
   await visit("edition=og&chain=solana");
   assert.equal(
@@ -201,35 +198,15 @@ try {
     0,
     "phone traits and chains are in the Filters sheet"
   );
-  await sale("Switch to supported chains");
-  dialog = page.locator("dialog[open]");
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  assert.equal(
-    await page
-      .getByRole("group", { name: "For sale", exact: true })
-      .isVisible(),
-    true,
-    "Escape closes only the review"
-  );
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "solana"
-  ]);
-  await sale("Switch to supported chains");
   await page
-    .locator("dialog[open]")
-    .getByRole("button", { name: "Apply to supported chains" })
+    .locator("main")
+    .getByRole("button", { name: "For sale", exact: true })
     .click();
   await waitQuery("sale", "listed");
   assert.equal(
     new URL(page.url()).searchParams.getAll("chain").includes("solana"),
     false
   );
-  // Applying the price step closes the sale menu, uncovering the chips.
-  await page
-    .getByRole("group", { name: "For sale", exact: true })
-    .waitFor({ state: "detached" });
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();
@@ -249,7 +226,7 @@ try {
     )
   );
   console.log(
-    "OG Solana desktop/mobile filtering, explicit price scope, reload restoration and manual chain overrides passed."
+    "OG Solana desktop/mobile filtering, one-tap sale filters, currency choice, reload restoration and manual chain overrides passed."
   );
 } finally {
   await browser.close();

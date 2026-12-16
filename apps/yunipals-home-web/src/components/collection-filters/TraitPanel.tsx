@@ -2,7 +2,12 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Search, Sparkles } from "lucide-react";
 
 import { ChainLogo } from "@/components/ui/ChainLogo";
-import type { CollectionFilters } from "@/lib/collectionBrowserFilters";
+import { Select, SelectItem } from "@/components/ui/select";
+import {
+  clearMarketFilters,
+  hasMarketFilters,
+  type CollectionFilters
+} from "@/lib/collectionBrowserFilters";
 import { formatInteger } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -17,6 +22,7 @@ import {
   FLAG_TRAITS,
   findFacet,
   isFlagOn,
+  marketLabel,
   offers,
   rarityLabel,
   scopeChains,
@@ -51,6 +57,7 @@ import {
   toggleShortcut
 } from "./shortcuts";
 import { anyPossible, chainPossible, narrowedBy, possibleIn } from "./rules";
+import { PriceFilters } from "./SaleFilters";
 import { SheetMenu, SheetScreen } from "./SheetMenu";
 import { traitPhoto } from "./traitPhotos";
 import { TypeGroups } from "./TypeGroups";
@@ -85,6 +92,7 @@ const PANES = [
   "Rarity",
   "Extras",
   "Chain",
+  "Price",
   ...MORE_TRAITS.filter(
     (name) =>
       !CHAIN_TRAIT_TYPES.includes(name) && !EXTRA_TRAIT_TYPES.includes(name)
@@ -103,6 +111,11 @@ const ORDER_LABELS: Record<Order, string> = {
   common: "Most",
   rare: "Rarest",
   name: "A–Z"
+};
+/** A phone's sort menu has room to say more. */
+const ORDER_NAMES: Record<Order, string> = {
+  ...ORDER_LABELS,
+  common: "Most common"
 };
 
 export function TraitPanel({
@@ -126,17 +139,20 @@ export function TraitPanel({
   className?: string;
 }) {
   const { filters, setFilters, facets } = state;
-  const panes = PANES.filter(
-    (name) =>
-      offers(state, name) &&
-      (["Shortcuts", "Rarity", "Extras", "Chain"].includes(name) ||
-        findFacet(facets, name))
+  const panes = PANES.filter((name) =>
+    name === "Price"
+      ? Boolean(state.market)
+      : offers(state, name) &&
+        (["Shortcuts", "Rarity", "Extras", "Chain"].includes(name) ||
+          findFacet(facets, name))
   );
   const pane = !compact && openPane === MENU ? (panes[0] ?? MENU) : openPane;
   const counts = showsCounts(state);
   const limit = state.offer?.traitLimit;
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<Order>("version");
+  // A phone picks the Types' category from a menu, not a row of tabs.
+  const [group, setGroup] = useState("All");
   const menuFlags = compact ? [] : MENU_FLAGS;
   // Only Types come by version; other traits fall back to most common, or
   // A–Z where the page shows no counts.
@@ -166,30 +182,55 @@ export function TraitPanel({
     name === "Shortcuts"
       ? SHORTCUTS.filter((item) => shortcutOn(item, filters)).length +
         selectedValues(filters, "Glitter").length
-      : name === "Rarity"
-        ? Number(Boolean(filters.rarityMin || filters.rarityMax))
-        : name === "Extras"
-          ? availableFlags(facets).filter(
-              (flag) => !menuFlags.includes(flag.id) && isFlagOn(flag, filters)
-            ).length +
-            Number(filters.metadata !== "all") +
-            EXTRA_TRAIT_TYPES.reduce(
-              (sum, item) => sum + selectedValues(filters, item).length,
-              0
-            )
-          : name === "Chain"
-            ? filters.chains.length +
-              (filters.excludedChains ?? []).length +
-              CHAIN_TRAIT_TYPES.reduce(
+      : name === "Price"
+        ? Number(hasMarketFilters(filters))
+        : name === "Rarity"
+          ? Number(Boolean(filters.rarityMin || filters.rarityMax))
+          : name === "Extras"
+            ? availableFlags(facets).filter(
+                (flag) =>
+                  !menuFlags.includes(flag.id) && isFlagOn(flag, filters)
+              ).length +
+              Number(filters.metadata !== "all") +
+              EXTRA_TRAIT_TYPES.reduce(
                 (sum, item) => sum + selectedValues(filters, item).length,
                 0
               )
-            : selectedValues(filters, name).length;
+            : name === "Chain"
+              ? filters.chains.length +
+                (filters.excludedChains ?? []).length +
+                CHAIN_TRAIT_TYPES.reduce(
+                  (sum, item) => sum + selectedValues(filters, item).length,
+                  0
+                )
+              : selectedValues(filters, name).length;
   const selected = selectedValues(filters, pane);
   const possible = useMemo(() => possibleIn(filters, pane), [filters, pane]);
   // Picked values stay in place even when they clash, so they can be unticked.
   const open = values.filter(
     (item) => possible(item.value) || selected.includes(item.value)
+  );
+  const versionGroups = groupByVersion(open, (item) => item.value);
+  // A search can empty the category chosen: "All" then shows the matches.
+  const shownGroup = versionGroups.some((item) => item.name === group)
+    ? group
+    : "All";
+  const searchField = (className: string) => (
+    <label className={cn("relative", className)}>
+      <span className="sr-only">Search {pane}</span>
+      <Search
+        aria-hidden="true"
+        size={14}
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+      />
+      <input
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder={`Search ${values.length} values`}
+        className="h-9 w-full rounded-xl border border-line pl-9 pr-3 text-sm outline-none focus:border-badge focus:ring-2 focus:ring-badge/20"
+      />
+    </label>
   );
   const out = values.filter((item) => !open.includes(item));
   /** What a menu row says is picked, or what it would offer. */
@@ -206,6 +247,10 @@ export function TraitPanel({
       return on.length ? on.join(", ") : "OG, Crystals, Ghost, Glitter…";
     }
     if (name === "Rarity") return rarityLabel(filters) ?? "Any rarity";
+    if (name === "Price")
+      return hasMarketFilters(filters)
+        ? marketLabel(filters, scopeChains(state))
+        : "For sale, a currency and a price range";
     if (name === "Extras") {
       const on = [
         ...availableFlags(facets)
@@ -249,6 +294,7 @@ export function TraitPanel({
         []
       );
     if (name === "Rarity") return { ...filters, rarityMin: "", rarityMax: "" };
+    if (name === "Price") return clearMarketFilters(filters);
     if (name === "Extras")
       return [
         ...availableFlags(facets).map((flag) => flag.traitType),
@@ -347,6 +393,7 @@ export function TraitPanel({
           onClick={() => {
             onPane(name);
             setSearch("");
+            setGroup("All");
           }}
           className={cn(
             compact
@@ -459,57 +506,95 @@ export function TraitPanel({
         </div>
       )}
       {pane === "Chain" && <ChainPane state={state} />}
+      {pane === "Price" && <PriceFilters state={state} draft />}
       {facet && !FLAG_TRAITS.includes(pane) && (
         <>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <label className="relative min-w-[12rem] flex-1">
-              <span className="sr-only">Search {pane}</span>
-              <Search
-                aria-hidden="true"
-                size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={`Search ${values.length} values`}
-                className="h-9 w-full rounded-xl border border-line pl-9 pr-3 text-sm outline-none focus:border-badge focus:ring-2 focus:ring-badge/20"
-              />
-            </label>
-            <div
-              role="group"
-              aria-label="Order"
-              className="flex rounded-full bg-line/50 p-0.5"
-            >
-              {orders.map((item) => (
+          {compact ? (
+            <div className="mb-3 space-y-2">
+              {searchField("block")}
+              <div className="flex gap-2">
+                {sortBy === "version" && (
+                  <Select
+                    aria-label="Category"
+                    value={shownGroup}
+                    onValueChange={setGroup}
+                    className="h-9 min-w-0 flex-1 px-3 text-xs"
+                  >
+                    {["All", ...versionGroups.map((item) => item.name)].map(
+                      (name) => {
+                        const count =
+                          versionGroups
+                            .find((item) => item.name === name)
+                            ?.items.filter((item) =>
+                              selected.includes(item.value)
+                            ).length ?? 0;
+                        return (
+                          <SelectItem key={name} value={name}>
+                            {name === "All"
+                              ? "All types"
+                              : count
+                                ? `${name} (${count})`
+                                : name}
+                          </SelectItem>
+                        );
+                      }
+                    )}
+                  </Select>
+                )}
+                <Select
+                  aria-label="Order"
+                  value={sortBy}
+                  onValueChange={(next) => setOrder(next as Order)}
+                  className="h-9 min-w-0 flex-1 px-3 text-xs"
+                >
+                  {orders.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {ORDER_NAMES[item]}
+                    </SelectItem>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          ) : (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {searchField("min-w-[12rem] flex-1")}
+              <div
+                role="group"
+                aria-label="Order"
+                className="flex rounded-full bg-line/50 p-0.5"
+              >
+                {orders.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={sortBy === item}
+                    onClick={() => setOrder(item)}
+                    className={cn(
+                      "h-8 rounded-full px-3 text-xs font-bold",
+                      FOCUS,
+                      sortBy === item
+                        ? "bg-white text-ink shadow-sm"
+                        : "text-muted"
+                    )}
+                  >
+                    {ORDER_LABELS[item]}
+                  </button>
+                ))}
+              </div>
+              {selected.length > 0 && !compact && (
                 <button
-                  key={item}
                   type="button"
-                  aria-pressed={sortBy === item}
-                  onClick={() => setOrder(item)}
+                  onClick={() => setFilters(setTraitValues(filters, pane, []))}
                   className={cn(
-                    "h-8 rounded-full px-3 text-xs font-bold",
-                    FOCUS,
-                    sortBy === item
-                      ? "bg-white text-ink shadow-sm"
-                      : "text-muted"
+                    "text-xs font-bold text-muted underline",
+                    FOCUS
                   )}
                 >
-                  {ORDER_LABELS[item]}
+                  Clear {pane}
                 </button>
-              ))}
+              )}
             </div>
-            {selected.length > 0 && !compact && (
-              <button
-                type="button"
-                onClick={() => setFilters(setTraitValues(filters, pane, []))}
-                className={cn("text-xs font-bold text-muted underline", FOCUS)}
-              >
-                Clear {pane}
-              </button>
-            )}
-          </div>
+          )}
           {limit !== undefined && (
             <p className="mb-2 text-xs text-muted">
               Choose up to {limit} values per trait.
@@ -520,7 +605,8 @@ export function TraitPanel({
               compact={compact}
               counts={counts}
               limit={limit}
-              groups={groupByVersion(open, (item) => item.value)}
+              tab={compact ? shownGroup : undefined}
+              groups={versionGroups}
               selected={selected}
               onSelect={(next) =>
                 setFilters(setTraitValues(filters, pane, next))
@@ -563,6 +649,7 @@ export function TraitPanel({
         onOpen={(name) => {
           onPane(name);
           setSearch("");
+          setGroup("All");
         }}
       />
     );
