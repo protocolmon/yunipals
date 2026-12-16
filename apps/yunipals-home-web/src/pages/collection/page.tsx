@@ -23,8 +23,11 @@ import {
 import { useAccount } from "wagmi";
 
 import { Select, SelectItem } from "@/components/ui/select";
-import { CollectionMarketFilters } from "@/components/CollectionMarketScopeDialog";
-import { FilterBar, SaleMenu } from "@/components/collection-filters/FilterBar";
+import { FilterBar } from "@/components/collection-filters/FilterBar";
+import {
+  canSortByPrice,
+  PriceSortQuestion
+} from "@/components/collection-filters/SaleFilters";
 import type { FilterState } from "@/components/collection-filters/model";
 import { usePhoneScreen } from "@/components/collection-filters/hooks/usePhoneScreen";
 import { TcgFilterBar } from "@/components/collection-filters/TcgFilterBar";
@@ -80,7 +83,6 @@ import {
 } from "@/lib/yunipalsIndexer";
 
 import { boosterAddresses } from "@/lib/boosters";
-import { CollectionMarketScopeDialog } from "@/components/CollectionMarketScopeDialog";
 import { CollectionEmptyState } from "@/components/CollectionEmptyState";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { parseTcgCollectionFilters } from "@/lib/tcgCollectionFilters";
@@ -253,9 +255,8 @@ function CollectionExplorer() {
   const edition = collectionEdition(collectionQuery);
   const definition = collectionDefinitions[edition];
   const editionChains = collectionEditionChains(edition);
-  const [marketScopeSort, setMarketScopeSort] = useState<CollectionSort | null>(
-    null
-  );
+  // A price sort waiting for its currency, asked over the cards.
+  const [priceSort, setPriceSort] = useState<CollectionSort | null>(null);
   const isTcg = edition === "tcg";
   const [migrationNotice] = useState(() =>
     collectionMigrationNotice(searchParams)
@@ -478,7 +479,8 @@ function CollectionExplorer() {
     setFilters: setBarFilters,
     facets: barFacets,
     chains: editionChains,
-    metadata: isTcg ? undefined : facetsQuery.data?.metadata
+    metadata: isTcg ? undefined : facetsQuery.data?.metadata,
+    market: marketEnabled
   };
   function refreshCatalog() {
     setSelectedTrade(null);
@@ -572,6 +574,12 @@ function CollectionExplorer() {
     );
   }
 
+  // A sale filter left Solana out; clearing it brings Solana back.
+  const solanaLeftOut =
+    !isTcg &&
+    marketFiltered &&
+    !withSolana &&
+    Boolean(filters.marketReturnChains?.includes("solana"));
   const collectionStatus = (
     <p className="text-sm font-medium text-muted" aria-live="polite">
       {isTcg
@@ -584,9 +592,11 @@ function CollectionExplorer() {
               : `${formatInteger(gridItems.length)} TCG card${gridItems.length === 1 ? "" : "s"}${packCards.query.hasNextPage ? " loaded" : ""}`
         : incompleteEmptyResults
           ? "Listings temporarily unavailable"
-          : totalMatches !== undefined
-            ? `${formatInteger(totalMatches)} ${selectedChain === "solana" ? "Exomon" : "OG Yunipals"}`
-            : "Loading collection…"}
+          : catalogError
+            ? "Results paused"
+            : totalMatches !== undefined
+              ? `${formatInteger(totalMatches)} ${selectedChain === "solana" ? "Exomon" : "OG Yunipals"}`
+              : "Loading collection…"}
       {catalogPage &&
         !incompleteEmptyResults &&
         filters.sale === "listed" &&
@@ -594,6 +604,8 @@ function CollectionExplorer() {
       {!isTcg &&
         gridItems.length > 0 &&
         ` · ${formatInteger(gridItems.length)} loaded`}
+      {/* Said here, not on a line of its own that would move the cards. */}
+      {solanaLeftOut && " · Solana has no listings"}
     </p>
   );
   // A phone's bar fits the filters, sale and sort on one line with the
@@ -609,8 +621,10 @@ function CollectionExplorer() {
         value={filters.sort}
         onValueChange={(value) => {
           const sort = value as CollectionSort;
-          if (withSolana && isPriceSort(sort)) {
-            setMarketScopeSort(sort);
+          setPriceSort(null);
+          // Over several chains, a price sort asks which currency first.
+          if (isPriceSort(sort) && !canSortByPrice(barState)) {
+            setPriceSort(sort);
             return;
           }
           setFilters({
@@ -636,10 +650,7 @@ function CollectionExplorer() {
           <SelectItem
             key={option.value}
             value={option.value}
-            disabled={
-              isPriceSort(option.value) &&
-              (!catalog.configured || (!withSolana && !selectedChain))
-            }
+            disabled={isPriceSort(option.value) && !catalog.configured}
           >
             {sortLabel(option)}
           </SelectItem>
@@ -940,12 +951,6 @@ function CollectionExplorer() {
                 ? "Exomon collection"
                 : definition.label}
           </h2>
-          {filters.marketReturnChains && marketFiltered && (
-            <p role="status" className="mb-4 text-sm text-muted">
-              Solana excluded because its prices and listings are unavailable.
-              Clear sale and price filters to restore your previous chains.
-            </p>
-          )}
           {!isTcg && facetsQuery.isError && (
             <p role="alert" className="mb-4 text-sm text-muted">
               Trait filters could not be loaded.{" "}
@@ -972,35 +977,25 @@ function CollectionExplorer() {
           ) : (
             <FilterBar
               state={barState}
-              sale={
-                marketEnabled && (
-                  <SaleMenu active={marketFiltered}>
-                    {(close) => (
-                      <CollectionMarketFilters
-                        filters={filters}
-                        onChange={setFilters}
-                        onScopeApplied={close}
-                      />
-                    )}
-                  </SaleMenu>
-                )
-              }
               sort={sortControl}
               summary={collectionStatus}
-              results={collectionResults}
+              results={
+                <>
+                  {priceSort && (
+                    <PriceSortQuestion
+                      state={barState}
+                      sort={priceSort}
+                      onDone={() => setPriceSort(null)}
+                    />
+                  )}
+                  {collectionResults}
+                </>
+              }
             />
           )}
         </div>
       </section>
 
-      {marketScopeSort && (
-        <CollectionMarketScopeDialog
-          filters={filters}
-          initialSort={marketScopeSort}
-          onApply={setFilters}
-          onClose={() => setMarketScopeSort(null)}
-        />
-      )}
       {selectedTrade && (
         <TradeReviewDialog
           order={selectedTrade.order}

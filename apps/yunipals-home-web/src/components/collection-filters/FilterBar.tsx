@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowRight, LayoutGrid, Tag } from "lucide-react";
+import { ArrowRight, LayoutGrid } from "lucide-react";
 
 import {
   cloneCollectionFilters,
@@ -42,48 +42,19 @@ import {
   ValueList
 } from "./parts";
 import { narrowedBy, possibleIn } from "./rules";
+import { ForSaleButton, PriceMenu } from "./SaleFilters";
 import { MENU, TraitPanel } from "./TraitPanel";
 
 /** Extras left out of the bar to keep it short; the explorer has them. */
 const EXPLORER_ONLY_FLAGS = ["celestial"];
 
 /**
- * The sale and price filters, in a menu of their own. They get the menu's
- * close, to close it once a choice made in a dialog is applied.
- */
-export function SaleMenu({
-  active,
-  children
-}: {
-  /** Whether a sale or price filter is on. */
-  active: boolean;
-  children: (close: () => void) => ReactNode;
-}) {
-  return (
-    <Popover
-      label={
-        <>
-          <Tag aria-hidden="true" size={14} />
-          For sale
-        </>
-      }
-      name="For sale"
-      active={active ? 1 : 0}
-      badge={false}
-      width="w-[22rem]"
-      panelClassName="overflow-hidden p-0"
-    >
-      {children}
-    </Popover>
-  );
-}
-
-/**
  * The filter bar over the cards, and the trait explorer in a dialog for a
  * deeper look. The bar applies each choice at once. The explorer's choices
  * are a draft until "Show N Yunipals", which says how many match first.
  *
- * The page brings its own sale filters (a `SaleMenu`), sort, count and
+ * With `state.market`, For sale and Price follow the traits; on a phone,
+ * Price is in the Filters sheet. The page brings its own sort, count and
  * cards; the state's offer leaves out filters its cards cannot take.
  */
 export function FilterBar({
@@ -97,7 +68,7 @@ export function FilterBar({
   state: FilterState;
   /** The page previews a phone: the explorer opens at phone width too. */
   phone?: boolean;
-  /** Sale filters after the traits, such as a `SaleMenu`. */
+  /** Other sale filters after the traits, where `state.market` is off. */
   sale?: ReactNode;
   sort?: ReactNode;
   summary?: ReactNode;
@@ -270,7 +241,12 @@ export function FilterBar({
               <Popover
                 label="Chain"
                 active={
-                  filters.chains.length + (filters.excludedChains ?? []).length
+                  // Chains a sale filter narrowed to are its own, not picked
+                  // here: counting them would widen the bar as it turns on.
+                  filters.marketReturnChains
+                    ? 0
+                    : filters.chains.length +
+                      (filters.excludedChains ?? []).length
                 }
                 width="w-[24rem]"
               >
@@ -300,15 +276,33 @@ export function FilterBar({
             </button>
           </>
         )}
-        {sale}
+        {state.market ? (
+          <>
+            <ForSaleButton state={state} />
+            {!compact && <PriceMenu state={state} />}
+          </>
+        ) : (
+          sale
+        )}
         {sort && (
           <div className="ml-auto flex min-w-0 justify-end [&>button]:max-w-full">
             {sort}
           </div>
         )}
       </div>
-      {(summary || activeFilters(filters).length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {/* Kept even when empty, so the first filter chosen does not move
+          the cards: at a chip's height, and on a phone, a line of chips that
+          swipes under the count. */}
+      {compact ? (
+        <div className="space-y-2">
+          {summary}
+          {/* A chip and the swiping row's padding under it. */}
+          <div className="min-h-8">
+            <ActiveChips state={state} oneLine />
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
           {summary}
           <ActiveChips state={state} />
         </div>

@@ -614,6 +614,7 @@ export function ActiveChips({
   className,
   clearAll = true,
   inSheet = false,
+  oneLine = false,
   chipsOf = activeFilters,
   reset = resetFilters
 }: {
@@ -623,6 +624,11 @@ export function ActiveChips({
   clearAll?: boolean;
   /** One row that swipes, over a phone sheet's buttons. */
   inSheet?: boolean;
+  /**
+   * One row that swipes, with a clash explained under it: a phone's bar
+   * keeps the row's place, so choosing a filter adds no line.
+   */
+  oneLine?: boolean;
   /** The chips of a filter profile; the OG profile's by default. */
   chipsOf?: (
     filters: CollectionFilters,
@@ -638,14 +644,28 @@ export function ActiveChips({
     found.find((clash) => clash.chip.key === key);
   const sentences = clashSentences(found);
   if (chips.length === 0) return null;
-  return (
+  const swipes = inSheet || oneLine;
+  const note = sentences.length > 0 && (
+    <p
+      role="status"
+      className="flex basis-full items-start gap-1.5 text-xs font-semibold text-amber-800"
+    >
+      <TriangleAlert aria-hidden="true" size={13} className="mt-px shrink-0" />
+      <span>
+        {sentences[0]}
+        {sentences.length > 1 && ` (and ${sentences.length - 1} more)`}. No
+        Yunipal has these together: remove one of the marked filters.
+      </span>
+    </p>
+  );
+  const row = (
     <div
       className={cn(
         "flex items-center gap-1.5",
-        inSheet
+        swipes
           ? "flex-nowrap overflow-x-auto pb-1 [scrollbar-width:none] [&>*]:shrink-0 [&>*]:whitespace-nowrap"
           : "flex-wrap",
-        className
+        !oneLine && className
       )}
       aria-label="Filters in use"
     >
@@ -694,23 +714,14 @@ export function ActiveChips({
           Clear all
         </button>
       )}
-      {!inSheet && sentences.length > 0 && (
-        <p
-          role="status"
-          className="flex basis-full items-start gap-1.5 text-xs font-semibold text-amber-800"
-        >
-          <TriangleAlert
-            aria-hidden="true"
-            size={13}
-            className="mt-px shrink-0"
-          />
-          <span>
-            {sentences[0]}
-            {sentences.length > 1 && ` (and ${sentences.length - 1} more)`}. No
-            Yunipal has these together: remove one of the marked filters.
-          </span>
-        </p>
-      )}
+      {!swipes && note}
+    </div>
+  );
+  if (!oneLine) return row;
+  return (
+    <div className={cn("min-w-0 space-y-1.5", className)}>
+      {row}
+      {note}
     </div>
   );
 }

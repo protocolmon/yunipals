@@ -65,6 +65,13 @@ async function waitForParam(page, name, value) {
     [name, value]
   );
 }
+/** Where the cards start: under the bar and the line of chosen filters. */
+const cardsTop = (page) =>
+  page
+    .locator("main article")
+    .first()
+    .evaluate((card) => Math.round(card.getBoundingClientRect().top + scrollY));
+
 async function waitForStatus(page, text) {
   await page.waitForFunction(
     (text) =>
@@ -89,7 +96,9 @@ try {
   );
   checks.push("OG bar with every filter and the collection sort");
 
-  // A trait from its popover applies at once, with a chip to remove it.
+  // A trait from its popover applies at once, with a chip to remove it,
+  // in a line kept in advance: the cards do not move down.
+  const unfiltered = await cardsTop(page);
   await bar(page, "Type").click();
   await page.getByRole("checkbox", { name: /^Water/ }).click();
   await waitForParam(page, "t.Type", "Water");
@@ -109,6 +118,11 @@ try {
     (await status(page).textContent()).match(/^(\d+)/)?.[1]
   );
   assert.ok(filtered > 0 && filtered < 72, `Water matches ${filtered}`);
+  assert.equal(
+    await cardsTop(page),
+    unfiltered,
+    "the first chip moves no card"
+  );
   checks.push(`trait popover filters the grid (${filtered} of 72)`);
 
   // Chains are the edition's, and picking one narrows the request.
@@ -251,26 +265,34 @@ try {
   await waitForStatus(page, `${promised} OG Yunipals`);
   checks.push(`explorer counts the draft and shows it (${promised})`);
 
-  // The sale filters are the marketplace's own, in their popover. With
-  // Solana in view they first ask which chains to price.
+  // For sale is one tap, with Solana in view too: Solana has no listings,
+  // so it leaves the view, without a dialog or a menu.
   await page.getByRole("button", { name: "Clear all", exact: true }).click();
   await waitForStatus(page, "72 OG Yunipals");
   await bar(page, "For sale").click();
-  await page
-    .getByRole("group", { name: "For sale" })
-    .getByRole("button", { name: "Choose sale and price filters" })
-    .click();
-  const scope = page.getByRole("dialog", { name: "Filter supported chains" });
-  await scope
-    .getByRole("button", { name: "Apply to supported chains" })
-    .click();
   await waitForParam(page, "sale", "listed");
-  await page.getByRole("group", { name: "For sale" }).waitFor({
-    state: "hidden"
-  });
-  await page.waitForFunction(() =>
-    document.activeElement?.textContent?.includes("For sale")
+  assert.deepEqual(params(page).getAll("chain"), [
+    "ethereum",
+    "polygon",
+    "bnb"
+  ]);
+  // The button redraws just after the address changes: wait for it.
+  await bar(page, "For sale")
+    .and(page.locator('[aria-pressed="true"]'))
+    .waitFor({ timeout: 5000 });
+  assert.equal(await page.locator("dialog[open]").count(), 0, "no dialog");
+  await page
+    .locator("main p[aria-live=polite]")
+    .filter({ hasText: "Solana has no listings" })
+    .waitFor();
+  // The sale filter's chip brings the chains back: no chip for each.
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Remove Ethereum chain filter" })
+      .count(),
+    0
   );
+  checks.push("For sale is one tap, leaving Solana out with a note");
   await bar(page, "All traits").click();
   await dialog
     .getByRole("button", { name: "Remove sale and price filters", exact: true })
@@ -301,14 +323,19 @@ try {
   await waitForStatus(page, "4 OG Yunipals");
   checks.push("OG Base: no chain choice, traits filter its 12 Yunipals");
 
-  // A dropdown inside the sale popover opens elsewhere in the page; picking
-  // from it must apply, not close the popover first.
-  await bar(page, "For sale").click();
-  const sale = page.getByRole("group", { name: "For sale" });
-  await sale.getByRole("combobox", { name: "Sale availability" }).click();
-  await page.getByRole("option", { name: "For sale", exact: true }).click();
-  await waitForParam(page, "sale", "listed");
-  await sale.getByLabel("Minimum listing price").waitFor();
+  // Price picks a chain's currency, ready for a range.
+  await bar(page, "Price").click();
+  const price = page.getByRole("group", { name: "Price", exact: true });
+  const baseEth = price.getByRole("radio", {
+    name: "ETH on Base",
+    exact: true
+  });
+  await baseEth.click();
+  await waitForParam(page, "currency", "native");
+  assert.equal(params(page).get("sale"), "listed");
+  await price.locator('[role=radio][aria-checked="true"]').waitFor();
+  assert.equal(await baseEth.getAttribute("aria-checked"), "true");
+  await price.getByLabel("Minimum listing price").waitFor();
   await page.keyboard.press("Escape");
   // With a sale filter on, Show still says how many: the marketplace counts.
   await page.getByRole("button", { name: "All traits", exact: true }).click();
@@ -327,7 +354,7 @@ try {
     () => !new URL(location.href).searchParams.has("sale")
   );
   checks.push(
-    `sale availability from the popover's dropdown, counted in the explorer (${forSale}); chip clears it`
+    `a currency from the Price menu, counted in the explorer (${forSale}); chip clears it`
   );
 
   await visit(page, "?edition=tcg");
@@ -351,16 +378,45 @@ try {
   const phone = await open({ width: 390, height: 844 });
   await visit(phone, "?edition=og");
   await waitForStatus(phone, "72 OG Yunipals");
+  const phoneCards = await cardsTop(phone);
   assert.equal(await bar(phone, "Type").count(), 0, "traits are in the sheet");
   await phone.getByRole("button", { name: "Filters", exact: true }).click();
   const sheet = phone.getByRole("dialog");
   await sheet.getByRole("navigation", { name: "Traits" }).waitFor();
   await sheet.getByRole("button", { name: /^Type/ }).first().click();
+  // Phones choose the category and the order from two menus on one line.
+  const category = sheet.getByRole("combobox", { name: "Category" });
+  const order = sheet.getByRole("combobox", { name: "Order" });
+  await category.waitFor();
+  const [categoryBox, orderBox] = await Promise.all([
+    category.boundingBox(),
+    order.boundingBox()
+  ]);
+  assert.equal(Math.round(categoryBox.y), Math.round(orderBox.y));
+  assert.equal(
+    await sheet.getByRole("group", { name: "Categories" }).count(),
+    0,
+    "no category tabs on phones"
+  );
+  await order.click();
+  await phone.getByRole("option", { name: "Rarest" }).click();
+  assert.equal(await category.count(), 0, "categories only group by version");
+  await order.click();
+  await phone.getByRole("option", { name: "By version" }).click();
+  await category.waitFor();
   await sheet.getByRole("button", { name: /^Water/ }).click();
   const phoneShow = sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ });
   await phoneShow.waitFor();
   await phoneShow.click();
   await waitForParam(phone, "t.Type", "Water");
+  await phone
+    .getByRole("button", { name: "Remove Type: Water filter", exact: true })
+    .waitFor();
+  assert.equal(
+    await cardsTop(phone),
+    phoneCards,
+    "a phone's chip moves no card"
+  );
   const filtersButton = phone.getByRole("button", {
     name: "Filters 1",
     exact: true
@@ -379,13 +435,28 @@ try {
     `one line: ${rows}`
   );
   const ogHeight = (await filtersButton.boundingBox()).height;
-  if (await bar(phone, "For sale").count()) {
-    await bar(phone, "For sale").click();
-    const panel = await phone
-      .getByRole("group", { name: "For sale" })
-      .boundingBox();
-    assert.ok(panel.x >= 0 && panel.x + panel.width <= 390, "on screen");
-  }
+  // Phones: For sale is one tap in the bar, and Price is in the sheet.
+  assert.equal(await bar(phone, "Price").count(), 0, "Price is in the sheet");
+  await bar(phone, "For sale").click();
+  await waitForParam(phone, "sale", "listed");
+  await filtersButton.click();
+  await sheet.getByRole("button", { name: /^Price/ }).click();
+  const sheetPrice = sheet.getByRole("radiogroup", { name: "Price in" });
+  await sheetPrice
+    .getByRole("radio", { name: "POL on Polygon", exact: true })
+    .click();
+  await sheet.getByRole("textbox", { name: "Maximum listing price" }).waitFor();
+  assert.equal(
+    await sheetPrice
+      .getByRole("radio", { name: "POL on Polygon", exact: true })
+      .getAttribute("aria-checked"),
+    "true"
+  );
+  assert.equal(params(phone).get("currency"), null, "a draft until Show");
+  await sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ }).click();
+  await waitForParam(phone, "currency", "native");
+  assert.deepEqual(params(phone).getAll("chain"), ["polygon"]);
+  checks.push("phones: For sale in one tap, Price in the Filters sheet");
   assert.ok(
     await phone.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth
@@ -401,7 +472,7 @@ try {
   await tcgFilters.waitFor();
   assert.equal((await tcgFilters.boundingBox()).height, ogHeight);
   checks.push(
-    "phone: Filters sheet applies on Show; one-line bar, same Filters button for OG and TCG; popovers stay on screen"
+    "phone: Filters sheet applies on Show; category and order menus on one line; one-line bar, same Filters button for OG and TCG; popovers stay on screen"
   );
 
   assert.deepEqual(errors, []);

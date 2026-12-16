@@ -474,8 +474,24 @@ try {
 
   const bar = (name) =>
     page.locator("main").getByRole("button", { name, exact: true });
-  const sale = page.getByRole("group", { name: "For sale", exact: true });
-  const openSale = () => bar("For sale").click();
+  // Price is its own menu, named "Price" with what it holds after it.
+  const sale = page.getByRole("group", { name: "Price", exact: true });
+  const openSale = () =>
+    page
+      .locator("main")
+      .getByRole("button", { name: /^Price\b/ })
+      .click();
+  // On a phone, Price is a screen of the Filters sheet, applied with Show.
+  const sheet = page.getByRole("dialog");
+  const openSheetPrice = async () => {
+    await page
+      .locator("main")
+      .getByRole("button", { name: /^Filters\b/ })
+      .click();
+    await sheet.getByRole("button", { name: /^Price/ }).click();
+  };
+  const showSheet = () =>
+    sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ }).click();
   const homeResponse = await page.goto(`${app.origin}/`);
   const notice = page.getByRole("dialog", {
     name: "Buying and selling on Yunipals"
@@ -795,7 +811,7 @@ try {
   await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.07");
-  await sale.getByRole("button", { name: "Apply price range" }).click();
+  await sale.getByRole("button", { name: "Show listings" }).click();
   await count(7);
   await bar("Type").click();
   await page.getByRole("checkbox", { name: /Fire/ }).click();
@@ -831,16 +847,22 @@ try {
   assert.equal(changed.searchParams.has("priceMax"), false);
   assert.equal(changed.searchParams.has("currency"), false);
   assert.equal(changed.searchParams.has("sort"), false);
-  await page.getByRole("combobox", { name: "Sort collection" }).click();
-  assert.equal(
-    await page
-      .locator('[role="option"][data-select-value="price-asc"]')
-      .getAttribute("aria-disabled"),
-    "true"
+  // A price sort over two chains asks which currency, choosing none.
+  await chooseSelect(
+    page,
+    page.getByRole("combobox", { name: "Sort collection" }),
+    "price-asc"
   );
-  await page.keyboard.press("Escape");
+  const question = page.getByRole("region", { name: "Sort by price" });
+  await question.waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("sort"), false);
+  await question
+    .getByRole("button", { name: "Cancel price sort", exact: true })
+    .click();
+  await question.waitFor({ state: "detached" });
+  assert.equal(new URL(page.url()).searchParams.has("sort"), false);
   pass(
-    "Changing selected chains clears numeric amounts and prevents cross-chain price sorting"
+    "Changing selected chains clears numeric amounts; a cross-chain price sort asks for its currency"
   );
 
   await page.goto(`${app.origin}/collection?chain=bnb&sort=token-id-asc`);
@@ -914,11 +936,7 @@ try {
   );
   assert.equal(await cards.getByText("Not listed", { exact: true }).count(), 0);
   await openSale();
-  await chooseSelect(
-    page,
-    sale.getByRole("combobox", { name: "Sale availability" }),
-    "unlisted"
-  );
+  await sale.getByRole("switch", { name: /^Not listed/ }).click();
   await page
     .getByText(
       "Sale and price results are unavailable. Your filters are still applied."
@@ -1031,7 +1049,7 @@ try {
   await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.07");
-  await sale.getByRole("button", { name: "Apply price range" }).click();
+  await sale.getByRole("button", { name: "Show listings" }).click();
   await count(7);
   await bar("Type").click();
   await page.getByRole("checkbox", { name: /Fire/ }).click();
@@ -1045,9 +1063,9 @@ try {
   await openSale();
   assert.equal(
     await sale
-      .getByRole("combobox", { name: "Listing currency" })
-      .getAttribute("data-select-value"),
-    "weth"
+      .getByRole("radio", { name: "WETH on Polygon", exact: true })
+      .getAttribute("aria-checked"),
+    "true"
   );
   assert.equal(
     await sale
@@ -1062,11 +1080,9 @@ try {
   await sale
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("999");
-  await chooseSelect(
-    page,
-    sale.getByRole("combobox", { name: "Listing currency" }),
-    "native"
-  );
+  await sale
+    .getByRole("radio", { name: "POL on Polygon", exact: true })
+    .click();
   await count(15);
   assert.equal(new URL(page.url()).searchParams.has("priceMax"), false);
   assert.equal(new URL(page.url()).searchParams.has("priceMin"), false);
@@ -1079,17 +1095,17 @@ try {
   );
   assert.equal((await ids())[0], "/collection/polygon/2");
   await cards.first().getByText("2 POL", { exact: true }).waitFor();
-  await chooseSelect(
-    page,
-    sale.getByRole("combobox", { name: "Listing currency" }),
-    "weth"
-  );
+  await sale
+    .getByRole("radio", { name: "WETH on Polygon", exact: true })
+    .click();
   await page.waitForFunction(
     () =>
       document
         .querySelector('main article a[aria-label^="View Catalog"]')
         ?.getAttribute("href") === "/collection/polygon/30"
   );
+  // The menu closes before the sort, which a wrapped bar puts under it.
+  await page.keyboard.press("Escape");
   await chooseSelect(
     page,
     page.getByRole("combobox", { name: "Sort collection" }),
@@ -1140,15 +1156,15 @@ try {
     `${app.origin}/collection?chain=bnb&sort=price-asc&sale=listed&currency=native`
   );
   await count(24);
-  await openSale();
-  await sale
+  await openSheetPrice();
+  await sheet
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.02");
-  await sale
-    .getByRole("button", { name: "Apply price range", exact: true })
-    .click();
+  await sheet
+    .getByRole("textbox", { name: "Maximum listing price" })
+    .press("Enter");
+  await showSheet();
   await count(2);
-  await page.keyboard.press("Escape");
   assert.deepEqual(await ids(), ["/collection/bnb/30", "/collection/bnb/29"]);
   assert.ok(
     await page.evaluate(
@@ -1173,27 +1189,46 @@ try {
   const beforeDraft = requests.filter((url) =>
     url.includes("/v2/market/tokens")
   ).length;
-  await openSale();
-  await sale.getByText("Price in WETH", { exact: true }).waitFor();
-  await sale
+  await openSheetPrice();
+  assert.equal(
+    await sheet
+      .getByRole("radio", { name: "WETH on Polygon", exact: true })
+      .getAttribute("aria-checked"),
+    "true"
+  );
+  // Opening the sheet counts the filters as they are, for its Show button.
+  await sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ }).waitFor();
+  const opened = requests.filter((url) =>
+    url.includes("/v2/market/tokens")
+  ).length;
+  assert.equal(opened, beforeDraft + 1);
+  await sheet
     .getByRole("textbox", { name: "Maximum listing price" })
     .fill("0.02");
   assert.equal(
     requests.filter((url) => url.includes("/v2/market/tokens")).length,
-    beforeDraft
+    opened,
+    "typing asks for nothing"
   );
-  await sale
-    .getByRole("button", { name: "Apply price range", exact: true })
-    .click();
+  // The draft range is counted once for Show, then shown once.
+  await sheet
+    .getByRole("textbox", { name: "Maximum listing price" })
+    .press("Enter");
+  await sheet.getByRole("button", { name: "Show 2 Yunipals" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("priceMax"), false);
+  assert.equal(
+    requests.filter((url) => url.includes("/v2/market/tokens")).length,
+    opened + 1
+  );
+  await showSheet();
   await count(2);
-  await page.keyboard.press("Escape");
   assert.deepEqual(await ids(), [
     "/collection/polygon/30",
     "/collection/polygon/29"
   ]);
   assert.equal(
     requests.filter((url) => url.includes("/v2/market/tokens")).length,
-    beforeDraft + 1
+    opened + 2
   );
   await cards.first().getByText("0.01 WETH", { exact: true }).waitFor();
   assert.ok(
@@ -1205,7 +1240,7 @@ try {
     await page
       .getByRole("button", { name: "Remove sale and price filters" })
       .innerText(),
-    /0–0.02 WETH/
+    /Up to 0.02 WETH/
   );
   await cards.first().evaluate((card) =>
     window.scrollTo({
@@ -1217,7 +1252,7 @@ try {
   });
   assert.deepEqual(errors, []);
   pass(
-    "Mobile WETH filters stay draft until Apply, request once and show exact WETH prices without overflow"
+    "Mobile WETH filters stay a draft until Show, count once, request once and show exact WETH prices without overflow"
   );
 
   await page.setViewportSize({ width: 1440, height: 1000 });
