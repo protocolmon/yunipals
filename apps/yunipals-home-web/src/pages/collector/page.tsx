@@ -101,6 +101,8 @@ function collectorErrorMessage(error: unknown) {
       return "That ENS name does not resolve to an address on a supported chain.";
     case "ens_resolution_unavailable":
       return "ENS resolution is temporarily unavailable. Please try again.";
+    case "invalid_collector_response":
+      return "We couldn’t verify the cards on this page. Please try again.";
     case "database_unavailable":
       return "We couldn’t load this collection right now. Please try again.";
     default:

@@ -321,6 +321,38 @@ test("an older API cannot silently acknowledge filters, and failed requests rema
   );
 });
 
+test("a missing Rainbow birthday keeps the entire Base page and its cursors", async () => {
+  const query = filters("chain=base");
+  const first = await client.page(collectorFixtureOwner, query, "visible");
+  assert.ok(first.nextCursor);
+  const second = await client.page(
+    collectorFixtureOwner,
+    query,
+    "visible",
+    first.nextCursor
+  );
+  const attributes = [
+    { trait_type: "Type", value: "Rainbow Unisheep" },
+    { trait_type: "Birthday", display_type: "date" },
+    { trait_type: "Glitter", value: "None" }
+  ];
+  const [token, ...rest] = second.items;
+  const page = parseCollectorPage(
+    { ...second, items: [{ ...token, attributes }, ...rest] },
+    query,
+    "visible",
+    first.nextCursor
+  );
+  assert.deepEqual(page.items[0].attributes, [
+    attributes[0],
+    { trait_type: "Birthday", value: null },
+    attributes[2]
+  ]);
+  assert.deepEqual(page.items.slice(1), rest);
+  assert.equal(page.previousCursor, second.previousCursor);
+  assert.equal(page.nextCursor, second.nextCursor);
+});
+
 test("response validation rejects wrong owners, visibility, duplicate tokens and looping cursors", async () => {
   const result = await client.page(
     collectorFixtureOwner,
