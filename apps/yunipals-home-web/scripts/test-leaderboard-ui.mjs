@@ -54,7 +54,7 @@ const metrics = [
 ];
 const baseProfile = {
   ...profile,
-  scoreVersion: "base-score-v2",
+  scoreVersion: "base-score-v3",
   collectorScore: "987.4321",
   collectorScoreRank: 37,
   monsterCount: 7,
@@ -100,7 +100,7 @@ await page.route("**/*", async (route) => {
             collectorScore: {
               version: baseProfile.scoreVersion,
               formula:
-                "25*sqrt(totalRarity) + 50*sqrt(monsterCount) + 500*uniqueTypes + 750*sqrt(specialCount) + 250*sqrt(glitterCount)"
+                "25*sqrt(variantRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + bestFusionBonus"
             },
             items: metrics.map(([slug, label]) => ({ slug, label }))
           }
@@ -223,6 +223,7 @@ try {
   const categories = page.getByRole("navigation", {
     name: "Leaderboard category"
   });
+  await categories.waitFor();
   assert.equal(await categories.getByRole("link").count(), 2);
   assert.equal(
     await categories
@@ -326,8 +327,12 @@ try {
     .getByText("7 Base monsters · 4 Base types", { exact: true })
     .waitFor();
   await page.getByText("321", { exact: true }).waitFor();
-  await page.getByText("base-score-v2", { exact: true }).waitFor();
-  await page.getByText(/25\*sqrt\(totalRarity\)/).waitFor();
+  await page.getByText("base-score-v3", { exact: true }).waitFor();
+  await page.getByText(/Each distinct trait combination counts once/).waitFor();
+  await page.getByText("Set bonuses, Fusion bonus and formula").click();
+  await page.getByText(/25 points per required slot/).waitFor();
+  await page.getByText(/up to 2,500 points/).waitFor();
+  await page.getByText(/25\*sqrt\(variantRarity\)/).waitFor();
   await page.getByText(/Each new type adds 500 points/).waitFor();
   const freshness = page
     .getByText("Published rankings", { exact: true })
@@ -386,6 +391,9 @@ try {
   const summary = page.getByRole("region", { name: "Base Score summary" });
   await summary.getByText("Base Rank #37", { exact: true }).waitFor();
   await summary.getByText("987", { exact: true }).waitFor();
+  await summary
+    .getByText(/Each distinct Base OG variant counts once/)
+    .waitFor();
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth

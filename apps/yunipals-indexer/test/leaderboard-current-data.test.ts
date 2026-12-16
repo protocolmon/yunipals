@@ -41,10 +41,16 @@ function fakeDb() {
         state.calls.push("create-temp");
         return { rows: [] };
       }
-      if (text.startsWith("INSERT INTO next_wallet_stats")) {
+      if (text.startsWith("WITH scopes(scope)")) {
         state.calls.push("compute");
         if (state.failOn === "compute") throw new Error("canceling statement");
         return { rows: [] };
+      }
+      if (text.startsWith("WITH scored AS")) {
+        state.calls.push("score-base");
+        return {
+          rows: [{ matched: 0, expected: state.failOn === "coverage" ? 1 : 0 }]
+        };
       }
       if (text.startsWith("DELETE FROM leaderboard.wallet_stats")) {
         state.calls.push("delete");
@@ -91,6 +97,7 @@ describe("leaderboard from current data", () => {
       "ownership-ready",
       "create-temp",
       "compute",
+      "score-base",
       "delete",
       "insert",
       "stamp:leaderboard",
@@ -98,6 +105,16 @@ describe("leaderboard from current data", () => {
       "unlock"
     ]);
     expect(fake.released()).toBe(true);
+  });
+
+  it("leaves all public ranks untouched when Base coverage fails", async () => {
+    state.failOn = "coverage";
+    const fake = fakeDb();
+    await expect(refreshLeaderboardFromCurrentData(fake.db)).rejects.toThrow(
+      "coverage mismatch"
+    );
+    expect(state.calls).not.toContain("delete");
+    expect(state.calls.slice(-2)).toEqual(["ROLLBACK", "unlock"]);
   });
 
   it("does nothing when another refresh holds the lock", async () => {

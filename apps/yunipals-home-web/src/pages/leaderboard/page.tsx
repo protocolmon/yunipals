@@ -261,6 +261,9 @@ export function LeaderboardPage() {
   const snapshotChanged = snapshotTimestamps.size > 1;
   const updatedAt =
     boardQuery.data?.pages[0]?.updatedAt ?? definitionsQuery.data?.updatedAt;
+  const isBaseV3 =
+    category === "base" &&
+    definitionsQuery.data?.collectorScore.version === "base-score-v3";
   const definitions = (
     definitionsQuery.data?.items ??
     leaderboardMetrics.map((slug) => ({ slug, label: FALLBACK_LABELS[slug] }))
@@ -305,7 +308,9 @@ export function LeaderboardPage() {
               </h1>
               <p className="mt-4 max-w-2xl text-base font-medium leading-relaxed text-ink/65">
                 {category === "base" && metric === "collector-score"
-                  ? "Base Score rewards rarity and variety. Each new type adds 500 points."
+                  ? isBaseV3
+                    ? "Collect distinct variants, complete sets and earn a bonus for your rarest Rainbow Fusion. Each new type adds 500 points."
+                    : "Base Score rewards rarity and variety. Each new type adds 500 points."
                   : METRIC_BLURBS[metric]}{" "}
                 Equal values share the same rank.
               </p>
@@ -447,14 +452,50 @@ export function LeaderboardPage() {
                       ? "How Base Score works"
                       : "How collector score works"}
                   </p>
-                  <p className="mt-1 break-words font-mono text-xs leading-relaxed text-ink/65">
-                    {definitionsQuery.data.collectorScore.formula}
-                  </p>
-                  <p className="mt-2 text-xs font-medium text-muted">
-                    {category === "base"
-                      ? "We add up capped rarity points before taking the square root. Collection size, specials and glitters also use square roots, so each extra monster adds a smaller count bonus."
-                      : "The indexer’s score is authoritative; the formula is shown for transparency."}
-                  </p>
+                  {isBaseV3 ? (
+                    <>
+                      <p className="mt-1 text-sm leading-relaxed text-ink/75">
+                        Each distinct trait combination counts once. If you have
+                        duplicates, only the copy with the highest capped rarity
+                        counts toward Base Score. The other rankings still count
+                        every monster.
+                      </p>
+                      <details className="mt-2 text-sm text-ink/75">
+                        <summary className="cursor-pointer rounded font-bold text-ethereum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum">
+                          Set bonuses, Fusion bonus and formula
+                        </summary>
+                        <div className="mt-2 space-y-2 leading-relaxed">
+                          <p>
+                            Complete any of 39 sets to earn 25 points per
+                            required slot. For example, an Unlimited species in
+                            all six standard colors earns 150 points. Each
+                            monster fills at most one slot.
+                          </p>
+                          <p>
+                            Only your highest Rainbow Fusion bonus counts, up to
+                            2,500 points. We count every active Base copy with
+                            the same color and glitter finish (F), then count
+                            those that also share its species and horn (V). The
+                            bonus is 2,500 × √(10 / (max(10, F) × V)).
+                          </p>
+                          <p className="break-words font-mono text-xs">
+                            {definitionsQuery.data.collectorScore.formula}
+                          </p>
+                        </div>
+                      </details>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 break-words font-mono text-xs leading-relaxed text-ink/65">
+                        {definitionsQuery.data.collectorScore.formula}
+                      </p>
+                      <p className="mt-2 text-xs font-medium text-muted">
+                        {category === "base"
+                          ? "We add up capped rarity points before taking the square root. Collection size, specials and glitters also use square roots, so each extra monster adds a smaller count bonus."
+                          : "The indexer’s score is authoritative; the formula is shown for transparency."}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
