@@ -33,6 +33,8 @@ HINTS = {
     "observation": "Check yunipals-indexer-observer.service. Readiness depends on it.",
     "market": "Impact: sales history may be incomplete or unavailable on this chain. "
               "Check the sales worker and source handover review; chain ingestion lag is a separate signal.",
+    "receipts": "Check the shared receipt worker and historical RPC availability. "
+                "Collection transfers and protocol receipts share this queue.",
     "production-health": "See /var/lib/yunipals-unified-shared/production-health/latest.json.",
     "reorg-tracking": "Reorg counting cannot read the indexer journal. Check the monitor's "
                       "SupplementaryGroups=systemd-journal setting.",
@@ -40,7 +42,8 @@ HINTS = {
 
 
 def validate_config(config):
-    for key, default in (("max_market_check_age_seconds", 360),
+    for key, default in (("max_receipt_age_seconds", 3600),
+                         ("max_market_check_age_seconds", 360),
                          ("max_market_stall_seconds", 300),
                          ("max_market_sync_seconds", 1800)):
         config.setdefault(key, default)
@@ -90,8 +93,9 @@ def validate_config(config):
             isinstance(value, int) and value >= 1 for value in windows.values()):
         raise ValueError("reorg_tracking.ponder_finality_blocks must cover every chain")
     expected = {"indexer-ready", "lag", "oldest-transaction", "dead-rows", "metadata-worker",
-                "observation", "market", "production-health", "reorg-tracking"}
+                "observation", "market", "receipts", "production-health", "reorg-tracking"}
     checks = config.get("failure_checks", {})
+    checks.setdefault("receipts", 5)
     if set(checks) != expected or not all(isinstance(v, int) and v >= 1 for v in checks.values()):
         raise ValueError("failure_checks must set a positive count for every family")
     return config
@@ -134,11 +138,50 @@ def indexer_sql(config):
     ORDER BY xact_start LIMIT 1) x),
   'dead',(SELECT json_object_agg(schemaname||'.'||relname,n_dead_tup) FROM pg_stat_all_tables
     WHERE schemaname||'.'||relname=ANY(ARRAY[{relations}]::text[])),
+  'receiptSchema',(SELECT physical_schema FROM yunipals_indexer_control.release
+    WHERE id='{config["release_id"]}'),
   'workerAge',(SELECT round(extract(epoch FROM now()-last_worker_at))::bigint
     FROM metadata.publication_runtime),
   'observations',(SELECT json_object_agg(chain_id,json_build_object(
       'age',round(extract(epoch FROM now())-observed_at_ms/1000.0)::bigint,'error',error_code))
     FROM yunipals_indexer_control.chain_status WHERE release_id='{config["release_id"]}'))"""
+
+
+def bnb_receipt_sql(schema):
+    # Jobs outlive releases and reorgs. Only count work the current worker can claim.
+    if not schema or not re.fullmatch(r"[a-z_][a-z0-9_]*", schema):
+        raise ValueError("Invalid receipt schema")
+    return f"""WITH pending AS (
+      SELECT j.block_number,j.block_hash,j.transaction_hash,j.attempts,j.error_code
+      FROM yunipals_indexer_control.receipt_job j
+      JOIN "{schema}".transaction_candidate c USING(chain_id,block_number,block_hash,transaction_hash)
+      WHERE j.chain_id=56
+    ), oldest AS (
+      SELECT * FROM pending ORDER BY block_number,transaction_hash LIMIT 1
+    )
+    SELECT json_build_object(
+      'pending',count(*),'untouched',count(*) FILTER (WHERE attempts=0),
+      'runtimeFailures',count(*) FILTER (WHERE error_code='receipt_runtime_rpc_unavailable'),
+      'oldestBlockAgeSeconds',(SELECT round(extract(epoch FROM now())-e.timestamp)::bigint
+        FROM oldest o JOIN "{schema}".canonical_event e USING(block_hash,transaction_hash)
+        WHERE e.chain_id=56 LIMIT 1),
+      'verified15m',(SELECT count(*) FROM yunipals_indexer_control.transaction_evidence
+        WHERE chain_id=56 AND verified_at>=now()-interval '15 minutes'))
+    FROM pending"""
+
+
+def receipt_health(queue, limit):
+    if not queue or (queue["pending"] and queue["oldestBlockAgeSeconds"] is None):
+        return read_failed("BNB receipt queue or oldest block unavailable")
+    age = queue["oldestBlockAgeSeconds"] or 0
+    detail = (f"BNB receipts: {queue['pending']} pending, {queue['untouched']} unattempted, "
+              f"{queue['runtimeFailures']} code lookup failures, oldest block {age}s old, "
+              f"{queue['verified15m']} verified in 15 minutes")
+    if age >= 900 and not queue["verified15m"]:
+        return bad(detail, "receipt_stall")
+    if age > limit:
+        return {**bad(detail, "receipt_backlog"), "severity": "warning"}
+    return good(detail)
 
 
 def market_sql(config):
@@ -288,6 +331,13 @@ def collect(config, now, production_health=None, query=query_json, status=http_s
             f"Last heartbeat {age}s ago (limit {config['max_worker_heartbeat_age_seconds']}s)"))
     else:
         record("metadata-worker", "metadata-worker", good(f"Last heartbeat {age}s ago"))
+    receipts = None
+    if any(item["chain_id"] == 56 for item in config.get("market_checkpoints", [])):
+        try:
+            receipts = query(config["indexer_database"], bnb_receipt_sql(indexer["receiptSchema"]))
+        except Exception:
+            pass
+        record("receipts-bnb", "receipts", receipt_health(receipts, config["max_receipt_age_seconds"]))
     observations = (indexer or {}).get("observations") or {}
     for name, chain in config["chains"].items():
         identifier = f"observation-{name}"
@@ -345,7 +395,8 @@ def collect(config, now, production_health=None, query=query_json, status=http_s
             record("production-health", "production-health", bad(f"Failing: {failures}"))
         else:
             record("production-health", "production-health", good("Healthy"))
-    return samples, families, {"lag": lag, "oldest": oldest, "dead": dead, "workerAge": age}
+    return samples, families, {"lag": lag, "oldest": oldest, "dead": dead, "workerAge": age,
+                               "bnbReceipts": receipts}
 
 
 def journal_reorgs(config, directory, since=None, run=subprocess.run, timeout=60):
@@ -532,7 +583,7 @@ def cycle(config, directory, production_health=None, read=collect, deliver=send_
             market_progress(sample, prior, now, config)
         states[identifier] = advance(prior, sample, now, limits)
         state = states[identifier]
-        if families[identifier] == "market":
+        if families[identifier] in ("market", "receipts"):
             urgent = not sample["ok"] and sample.get("severity") != "warning"
             contiguous = 0 <= now - prior.get("checked_at", now) <= config["maximum_check_gap_seconds"]
             state["urgent_checks"] = ((prior.get("urgent_checks", 0) if contiguous else 0) + 1

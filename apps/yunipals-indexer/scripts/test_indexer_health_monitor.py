@@ -32,6 +32,8 @@ class Production:
         self.dead = {"pg_catalog.pg_attribute": 8000, CHECKPOINT: 400,
                      "unified_shared_20261102_v2.chain_checkpoint": 400}
         self.worker_age = 3
+        self.queue = {"pending": 0, "untouched": 0, "runtimeFailures": 0,
+                      "oldestBlockAgeSeconds": None, "verified15m": 0}
         self.observation = {"age": 10, "error": None}
         self.sales = {f"{item['chain_id']}:{item['name']}": {
             "state": "available", "error": None, "checkedAge": 2, "block": "100",
@@ -46,7 +48,9 @@ class Production:
             return self.sales
         if not self.indexer_read_works:
             raise RuntimeError("Database read failed")
-        return {"oldest": self.oldest, "dead": self.dead, "workerAge": self.worker_age,
+        if "receipt_job" in _sql:
+            return self.queue
+        return {"receiptSchema": "test_release", "oldest": self.oldest, "dead": self.dead, "workerAge": self.worker_age,
                 "observations": {str(chain["chain_id"]): self.observation
                                  for chain in CONFIG["chains"].values()}}
 
@@ -99,6 +103,30 @@ class MonitorTests(unittest.TestCase):
         self.harness.deliver.assert_not_called()
         self.assertEqual(report["failing"], [])
         self.assertEqual(report["emailDelivery"], "idle")
+
+    def test_receipt_backlog_escalates_on_stall_and_recovers(self):
+        queue = self.harness.production.queue
+        queue.update(pending=24000, untouched=23500, runtimeFailures=500,
+                     oldestBlockAgeSeconds=4000, verified15m=2)
+        report = self.harness.checks(5)
+        self.assertEqual(report["failing"], ["receipts-bnb"])
+        self.assertEqual(report["metrics"]["bnbReceipts"], queue)
+        self.assertIn("WARNING", self.harness.mail()[0])
+        queue.update(verified15m=0)
+        self.harness.checks(5)
+        self.assertIn("ALERT", self.harness.mail()[0])
+        self.assertIn("0 verified", self.harness.mail()[1])
+        self.harness.checks(5)
+        self.assertEqual(self.harness.deliver.call_count, 2)
+        queue.update(pending=0, untouched=0, runtimeFailures=0, oldestBlockAgeSeconds=None)
+        self.harness.checks(2)
+        self.assertIn("RECOVERED", self.harness.mail()[0])
+
+    def test_receipt_telemetry_rejects_bad_schema_and_missing_events(self):
+        with self.assertRaises(ValueError):
+            monitor.bnb_receipt_sql("schema.other")
+        self.harness.production.queue.update(pending=1)
+        self.assertEqual(self.harness.check()["failing"], ["receipts-bnb"])
 
     def test_todays_stuck_transaction_alerts_once_and_recovers(self):
         # On 2026-11-05 this query held a snapshot for 3h52m, and BNB fell behind after 3h.

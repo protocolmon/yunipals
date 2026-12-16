@@ -185,21 +185,49 @@ export async function claimReceiptJobs(
       )?.completeThroughBlock;
       if (!runtime.running || through === undefined || through === null)
         return [];
-      return (
-        await db.query<JobRow>(
-          `WITH due AS (
-      SELECT j.chain_id,j.block_hash,j.transaction_hash FROM yunipals_indexer_control.receipt_job j
-      JOIN ${sqlIdentifier(release.schema)}.transaction_candidate c
-        ON c.chain_id=j.chain_id AND c.block_hash=j.block_hash AND c.transaction_hash=j.transaction_hash
-      WHERE j.chain_id=$1 AND c.block_number<=$2::bigint AND j.next_attempt_at<=clock_timestamp()
-        AND (j.lease_until IS NULL OR j.lease_until<clock_timestamp())
-      ORDER BY j.block_number,j.transaction_hash LIMIT $3 FOR UPDATE OF j SKIP LOCKED
-    ) UPDATE yunipals_indexer_control.receipt_job j SET lease_id=$4,lease_until=clock_timestamp()+interval '90 seconds',attempts=j.attempts+1
-      FROM due WHERE j.chain_id=due.chain_id AND j.block_hash=due.block_hash AND j.transaction_hash=due.transaction_hash
-      RETURNING j.chain_id,j.block_number::text,j.block_hash,j.transaction_hash,j.lease_id,j.attempts`,
-          [chainId, String(through), batch, lease]
-        )
-      ).rows;
+      const schema = sqlIdentifier(release.schema);
+      const take = async (size: number, order: string) =>
+        (
+          await db.query<JobRow>(
+            `WITH due AS (
+        SELECT j.chain_id,j.block_hash,j.transaction_hash FROM yunipals_indexer_control.receipt_job j
+        JOIN ${schema}.transaction_candidate c
+          ON c.chain_id=j.chain_id AND c.block_hash=j.block_hash AND c.transaction_hash=j.transaction_hash
+          AND c.block_number=j.block_number
+        WHERE j.chain_id=$1 AND c.block_number<=$2::bigint AND j.next_attempt_at<=clock_timestamp()
+          AND (j.lease_until IS NULL OR j.lease_until<clock_timestamp())
+        ORDER BY ${order},j.transaction_hash LIMIT $3 FOR UPDATE OF j SKIP LOCKED
+      ) UPDATE yunipals_indexer_control.receipt_job j SET lease_id=$4,lease_until=clock_timestamp()+interval '90 seconds',attempts=j.attempts+1
+        FROM due WHERE j.chain_id=due.chain_id AND j.block_hash=due.block_hash AND j.transaction_hash=due.transaction_hash
+        RETURNING j.chain_id,j.block_number::text,j.block_hash,j.transaction_hash,j.lease_id,j.attempts`,
+            [chainId, String(through), size, lease]
+          )
+        ).rows;
+      if (chainId !== 56) return take(batch, "j.block_number");
+
+      // BNB shares the queue with all Seaport traffic. Unblock the collection
+      // cursor first, then fetch fresh protocol evidence while state is recent.
+      // Bound the ownership lookup to the pending range (not all NFT history).
+      const live = await take(
+        Math.max(1, batch - 1),
+        `CASE WHEN (j.block_hash,j.transaction_hash) IN (
+          SELECT e.block_hash,e.transaction_hash FROM ${schema}.canonical_event e
+          WHERE e.chain_id=$1 AND e.source_id='ownership:bnb' AND e.name='Transfer'
+            AND e.block_number BETWEEN (
+              SELECT min(block_number) FROM yunipals_indexer_control.receipt_job WHERE chain_id=$1
+            ) AND $2::bigint
+        ) THEN j.block_number END ASC NULLS LAST,
+        CASE WHEN j.attempts=0 THEN j.block_number END DESC NULLS LAST,
+        j.next_attempt_at,j.block_number`
+      );
+      if (live.length === batch) return live;
+      // Reserve a slot for the longest-waiting due job. A failed retry moves
+      // to the back when rescheduled. Our first leases are already excluded.
+      const history = await take(
+        batch - live.length,
+        "j.next_attempt_at,j.block_number"
+      );
+      return [...live, ...history];
     });
   // SKIP LOCKED can still see a committed row change after a REPEATABLE READ
   // snapshot. The aborted claim has no external effects; retry with a fresh snapshot.
