@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { updateCollectionChains } from "@/lib/collectionBrowserFilters";
 import { cn } from "@/lib/utils";
 import { FilterBar } from "@/components/collection-filters/FilterBar";
 import {
@@ -98,8 +97,7 @@ export function Landing() {
   const { facets, error, retry } = useFacets(filters);
   const state: FilterState = {
     filters,
-    setFilters: (next) =>
-      setFilters((current) => updateCollectionChains(current, next)),
+    setFilters,
     facets
   };
 

@@ -24,6 +24,8 @@ import { marketplaceChains } from "@/lib/marketplace/registry";
 import { parseTcgCollectionFilters } from "@/lib/tcgCollectionFilters";
 import {
   clearCollectionFilters,
+  clearMarketFilters,
+  parseCollectionFilters,
   cloneCollectionFilters,
   countCollectionFilters,
   serializeCollectionFilters
@@ -304,4 +306,18 @@ test("collector defaults and saved URLs stay EVM-only with Exomon enabled", () =
     collectorViewQuery(resolveCollectorQuery(cleared, null)).toString(),
     cleared.toString()
   );
+});
+
+test("return chains stay within the OG edition when Solana is disabled", () => {
+  environment.exomonEnabled = false;
+  const query = scopeEditionQuery(
+    new URLSearchParams(
+      "edition=og&chain=bnb&sale=listed&currency=native&marketReturnChain=ethereum&marketReturnChain=base&marketReturnChain=polygon"
+    )
+  );
+  const restored = clearMarketFilters(parseCollectionFilters(query));
+  assert.deepEqual(restored.chains, ["ethereum", "polygon"]);
+  query.delete("sale");
+  query.delete("currency");
+  assert.equal(parseCollectionFilters(query).marketReturnChains, undefined);
 });

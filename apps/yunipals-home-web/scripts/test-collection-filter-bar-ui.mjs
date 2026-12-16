@@ -312,6 +312,67 @@ try {
     "clearing a sale filter counts the restored Solana results before Show"
   );
 
+  // A coin is an explicit choice, even outside the current chain filter.
+  await visit(page, "?edition=og&chain=ethereum");
+  await bar(page, "Price").click();
+  const pol = page.getByRole("radio", { name: "POL on Polygon", exact: true });
+  await pol.click();
+  await waitForParam(page, "chain", "polygon");
+  const maximum = page.getByLabel("Maximum listing price");
+  await maximum.fill("0.1");
+  await bar(page, "Show listings").click();
+  await waitForParam(page, "priceMax", "0.1");
+  await pol.click();
+  await page.keyboard.press("Escape");
+  assert.equal(params(page).get("priceMax"), "0.1");
+  await bar(page, "For sale").click();
+  await waitForParam(page, "chain", "ethereum");
+  checks.push(
+    "a coin switches chains and selecting it again preserves the range"
+  );
+
+  await visit(page, "?edition=og&chain=ethereum&chain=polygon");
+  await page.getByRole("combobox", { name: "Sort collection" }).click();
+  await page.getByRole("option", { name: "Price: low to high" }).click();
+  await bar(page, "BNB on BNB Chain").click();
+  await waitForParam(page, "sort", "price-asc");
+  assert.equal(params(page).get("currency"), "native");
+  assert.deepEqual(params(page).getAll("chain"), ["bnb"]);
+  await page.reload();
+  await bar(page, "For sale").click();
+  await waitForParam(page, "chain", "ethereum,polygon");
+  assert.equal(params(page).has("marketReturnChain"), false);
+  checks.push(
+    "price sort honors the chosen coin and restores EVM chains after reload"
+  );
+
+  // A manual switch in one draft must never reinterpret ETH as BNB.
+  await visit(page, "?edition=og");
+  await bar(page, "Price").click();
+  await page
+    .getByRole("radio", { name: "ETH on Ethereum", exact: true })
+    .click();
+  await maximum.fill("0.1");
+  await bar(page, "Show listings").click();
+  await waitForParam(page, "priceMax", "0.1");
+  await page.keyboard.press("Escape");
+  await bar(page, "All traits").click();
+  await dialog
+    .getByRole("button", { name: /^Chain/ })
+    .first()
+    .click();
+  const draftChains = dialog.getByRole("group", { name: "Chains" });
+  for (const name of ["BNB Chain", "Ethereum"])
+    await draftChains.getByRole("button", { name, exact: true }).click();
+  await show.click();
+  await waitForParam(page, "chain", "bnb");
+  assert.equal(params(page).get("sale"), "listed");
+  for (const key of ["priceMax", "currency", "marketReturnChain"])
+    assert.equal(params(page).has(key), false, key);
+  checks.push(
+    "manual chain changes inside a draft discard the previous coin and price"
+  );
+
   /* Desktop: OG Base and TCG -------------------------------------------- */
   await visit(page, "?edition=airdrop");
   await waitForStatus(page, "12 OG Yunipals");
@@ -383,6 +444,19 @@ try {
   await phone.getByRole("button", { name: "Filters", exact: true }).click();
   const sheet = phone.getByRole("dialog");
   await sheet.getByRole("navigation", { name: "Traits" }).waitFor();
+  const openPrice = () => sheet.getByRole("button", { name: /^Price/ }).click();
+  await openPrice();
+  const unlisted = sheet.getByRole("switch", { name: /^Not listed/ });
+  await unlisted.click();
+  await unlisted.click();
+  await sheet.getByText("Nothing chosen yet").waitFor();
+  await sheet.getByRole("button", { name: "Show 72 Yunipals" }).click();
+  await sheet.waitFor({ state: "hidden" });
+  assert.equal(params(phone).has("chain"), false);
+  assert.equal(params(phone).has("sale"), false);
+  checks.push("undoing Not listed within the sheet restores the whole edition");
+
+  await bar(phone, "Filters").click();
   await sheet.getByRole("button", { name: /^Type/ }).first().click();
   // Phones choose the category and the order from two menus on one line.
   const category = sheet.getByRole("combobox", { name: "Category" });
@@ -453,8 +527,23 @@ try {
     "true"
   );
   assert.equal(params(phone).get("currency"), null, "a draft until Show");
+  const maxPrice = sheet.getByLabel("Maximum listing price");
+  await maxPrice.fill("1e3");
+  await sheet
+    .getByRole("alert")
+    .filter({ hasText: "decimal places" })
+    .waitFor();
+  const blocked = sheet.getByRole("button", { name: "Check price range" });
+  assert.equal(await blocked.isDisabled(), true);
+  await sheet.getByRole("button", { name: "Back to all filters" }).click();
+  assert.equal(await blocked.isDisabled(), true);
+  await openPrice();
+  assert.equal(await maxPrice.inputValue(), "1e3");
+  assert.equal(params(phone).has("priceMax"), false);
+  await maxPrice.fill("0.1");
   await sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ }).click();
   await waitForParam(phone, "currency", "native");
+  await waitForParam(phone, "priceMax", "0.1");
   assert.deepEqual(params(phone).getAll("chain"), ["polygon"]);
   checks.push("phones: For sale in one tap, Price in the Filters sheet");
   assert.ok(

@@ -28,7 +28,10 @@ import {
   canSortByPrice,
   PriceSortQuestion
 } from "@/components/collection-filters/SaleFilters";
-import type { FilterState } from "@/components/collection-filters/model";
+import {
+  barFiltersForScope,
+  type FilterState
+} from "@/components/collection-filters/model";
 import { usePhoneScreen } from "@/components/collection-filters/hooks/usePhoneScreen";
 import { TcgFilterBar } from "@/components/collection-filters/TcgFilterBar";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
@@ -64,7 +67,6 @@ import {
   parseCollectionFilters,
   priceCurrencyForFilters,
   serializeCollectionFilters,
-  updateCollectionChains,
   includesSolana,
   effectiveCollectionChains,
   toEvmCollectionFilters,
@@ -282,13 +284,8 @@ function CollectionExplorer() {
     () => effectiveCollectionChains(filters),
     [filters]
   );
-  const scopedChains =
-    filters.chains.length === editionChains.length &&
-    editionChains.every((chain) => filters.chains.includes(chain));
-  const activeFilterCount = countCollectionFilters({
-    ...filters,
-    chains: scopedChains ? [] : filters.chains
-  });
+  const barFilters = barFiltersForScope(filters, editionChains);
+  const activeFilterCount = countCollectionFilters(barFilters);
   const selectedChain =
     visibleChains.length === 1 ? visibleChains[0] : undefined;
   const presentation = useMemo<CollectionPresentation>(() => {
@@ -348,9 +345,7 @@ function CollectionExplorer() {
         filter: nextFilters.sort !== filters.sort ? "sort" : "filters"
       });
       setSelectedTrade(null);
-      const next = serializeCollectionFilters(
-        updateCollectionChains(filters, nextFilters)
-      );
+      const next = serializeCollectionFilters(nextFilters);
       next.set("edition", edition);
       setSearchParams(collectionViewQuery(next), { replace: true });
     },
@@ -456,10 +451,6 @@ function CollectionExplorer() {
   const marketEnabled = !isTcg && (catalog.configured || marketFiltered);
   // The bar treats no chain picked as every chain of the edition; the page
   // keeps them listed, so both read and write through this state.
-  const barFilters = useMemo(
-    () => (scopedChains ? { ...filters, chains: [] } : filters),
-    [filters, scopedChains]
-  );
   const setBarFilters = useCallback(
     (next: CollectionFilters) =>
       setFilters(
@@ -799,7 +790,7 @@ function CollectionExplorer() {
                             canBuy={
                               Boolean(
                                 capabilities.data?.[token.chain]?.read &&
-                                capabilities.data?.[token.chain]?.buy
+                                  capabilities.data?.[token.chain]?.buy
                               ) && !capabilities.isError
                             }
                             onBuy={(order, trigger) =>

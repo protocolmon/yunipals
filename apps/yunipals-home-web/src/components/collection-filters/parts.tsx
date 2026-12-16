@@ -19,9 +19,10 @@ import {
 } from "lucide-react";
 
 import { ChainLogo } from "@/components/ui/ChainLogo";
-import type {
-  CollectionChain,
-  CollectionFilters
+import {
+  selectCollectionChains,
+  type CollectionChain,
+  type CollectionFilters
 } from "@/lib/collectionBrowserFilters";
 import { formatInteger } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -742,9 +743,7 @@ export function ChainToggles({
       <button
         type="button"
         aria-pressed={filters.chains.length === 0}
-        onClick={() =>
-          setFilters({ ...filters, chains: [], excludedChains: [] })
-        }
+        onClick={() => setFilters(selectCollectionChains(filters, []))}
         className={cn(
           PILL,
           compact && "h-8 px-3",

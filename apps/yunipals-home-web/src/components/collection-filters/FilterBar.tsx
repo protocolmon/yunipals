@@ -3,7 +3,6 @@ import { ArrowRight, LayoutGrid } from "lucide-react";
 
 import {
   cloneCollectionFilters,
-  updateCollectionChains,
   type CollectionFilters
 } from "@/lib/collectionBrowserFilters";
 import { cn } from "@/lib/utils";
@@ -13,6 +12,7 @@ import { usePhoneScreen } from "./hooks/usePhoneScreen";
 import {
   activeFilters,
   availableFlags,
+  barFiltersForScope,
   findFacet,
   isFlagOn,
   MORE_TRAITS,
@@ -42,7 +42,7 @@ import {
   ValueList
 } from "./parts";
 import { narrowedBy, possibleIn } from "./rules";
-import { ForSaleButton, PriceMenu } from "./SaleFilters";
+import { ForSaleButton, PriceMenu, priceRangeError } from "./SaleFilters";
 import { MENU, TraitPanel } from "./TraitPanel";
 
 /** Extras left out of the bar to keep it short; the explorer has them. */
@@ -79,17 +79,15 @@ export function FilterBar({
   const [open, setOpen] = useState(false);
   const [pane, setPane] = useState("Type");
   const [draft, setDraft] = useState<CollectionFilters>(filters);
-  // Show says how many match where the page counts its cards, and the
-  // marketplace counts sale filters.
-  // Mirror the page's chain transition before counting, including restoration
-  // of Solana when a sale filter is removed from the draft.
-  const applied = updateCollectionChains(
-    scoped(filters, chains),
-    scoped(draft, chains)
-  );
+  const applied = scoped(draft, chains);
+  const invalidPrice =
+    open &&
+    state.market &&
+    (draft.priceMin || draft.priceMax) &&
+    priceRangeError(applied);
   const countable = showsCounts(state) && canCountMatches(applied, chains);
   const preview = useMatchCount(applied, {
-    enabled: open && countable,
+    enabled: open && countable && !invalidPrice,
     chains
   });
   const phoneScreen = usePhoneScreen();
@@ -98,7 +96,7 @@ export function FilterBar({
   const draftState: FilterState = {
     ...state,
     filters: draft,
-    setFilters: setDraft
+    setFilters: (next) => setDraft(barFiltersForScope(next, chains))
   };
 
   // The explorer opens on Shortcuts, or the first trait a page offers.
@@ -325,7 +323,9 @@ export function FilterBar({
         }
         onClearAll={() => setDraft(resetFilters(draft))}
         showLabel={
-          countable ? (
+          invalidPrice ? (
+            "Check price range"
+          ) : countable ? (
             <>
               Show <MatchCount total={preview.total} error={preview.error} />
               {preview.total === 1 ? "Yunipal" : "Yunipals"}
@@ -334,7 +334,7 @@ export function FilterBar({
             "Show Yunipals"
           )
         }
-        onShow={() => setFilters(draft)}
+        onShow={invalidPrice ? undefined : () => setFilters(draft)}
       >
         <TraitPanel
           state={draftState}

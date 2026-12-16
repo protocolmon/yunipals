@@ -103,6 +103,7 @@ export function scopeEditionQuery(
   const edition = collectionEdition(query);
   query.set("edition", edition);
   if (edition !== "og") query.delete("marketReturnChain");
+  else query.delete("marketReturnChain", "base");
   const allowed: readonly string[] = collectionEditionChains(edition, scope);
   const selected = query.getAll("chain");
   const excluded = query.getAll("excludeChain");

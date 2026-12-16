@@ -8,6 +8,7 @@ import {
   priceCurrencyForFilters,
   showPricedIn,
   showSale,
+  toEvmCollectionFilters,
   type CollectionFilters,
   type CollectionSort
 } from "@/lib/collectionBrowserFilters";
@@ -193,10 +194,18 @@ function CoinList({ state, draft }: { state: FilterState; draft: boolean }) {
   );
 }
 
-/**
- * A range in the coin chosen, the coin written in each field. The bar
- * applies it with Show listings; the explorer's draft takes it as each
- * field is left.
+export function priceRangeError(filters: CollectionFilters) {
+  try {
+    validateCatalogFilters(toEvmCollectionFilters(filters));
+    return "";
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : "Check the price range.";
+  }
+}
+
+/** Keep edits local to the popover. In the sheet the draft owns even
+ * invalid bounds, so Show cannot submit a previous price or lose an error
+ * when the collector switches panes.
  */
 function PriceRange({
   state,
@@ -207,57 +216,53 @@ function PriceRange({
 }) {
   const { filters, setFilters } = state;
   const id = useId();
-  const [min, setMin] = useState(filters.priceMin);
-  const [max, setMax] = useState(filters.priceMax);
-  const [error, setError] = useState("");
+  const [range, setRange] = useState({
+    priceMin: filters.priceMin,
+    priceMax: filters.priceMax
+  });
+  const [submitError, setSubmitError] = useState("");
   const symbol = priceSymbol(state);
   useEffect(() => {
-    setMin(filters.priceMin);
-    setMax(filters.priceMax);
-    setError("");
-  }, [filters.priceMin, filters.priceMax, filters.currency, symbol]);
+    if (draft) return;
+    setRange({ priceMin: filters.priceMin, priceMax: filters.priceMax });
+    setSubmitError("");
+  }, [draft, filters.priceMin, filters.priceMax]);
   if (!symbol) return null;
+  const error = draft ? priceRangeError(inScope(state)) : submitError;
 
-  function apply(event?: FormEvent) {
-    event?.preventDefault();
-    const low = min.trim();
-    const high = max.trim();
-    if (low === filters.priceMin && high === filters.priceMax) return;
-    const next: CollectionFilters = {
+  function apply(event: FormEvent) {
+    event.preventDefault();
+    if (draft) return;
+    const next = {
       ...filters,
-      priceMin: low,
-      priceMax: high,
-      ...(low || high
-        ? { sale: "listed", currency: priceCurrencyForFilters(inScope(state)) }
-        : {})
+      priceMin: range.priceMin.trim(),
+      priceMax: range.priceMax.trim(),
+      sale: "listed" as const
     };
-    try {
-      validateCatalogFilters({ ...next, chains: [pricedChain(state)!] });
-      setError("");
-      setFilters(next);
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Check the price range."
-      );
-    }
+    const message = priceRangeError(inScope({ ...state, filters: next }));
+    setSubmitError(message);
+    if (!message) setFilters(next);
   }
 
   const input =
     "w-full rounded-xl border border-line bg-white py-2 pl-3 pr-12 text-sm font-semibold text-ink outline-none placeholder:text-muted/60 focus:border-ink focus:ring-2 focus:ring-ink/15";
-  const field = (
-    end: "Minimum" | "Maximum",
-    value: string,
-    set: (value: string) => void
-  ) => (
+  const field = (end: "Minimum" | "Maximum", key: "priceMin" | "priceMax") => (
     <label className="relative min-w-0">
       <span className="sr-only">{end} listing price</span>
       <input
         type="text"
         inputMode="decimal"
         maxLength={80}
-        value={value}
-        onChange={(event) => set(event.target.value)}
-        onBlur={draft ? () => apply() : undefined}
+        value={draft ? filters[key] : range[key]}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (draft)
+            setFilters({ ...filters, sale: "listed", [key]: value.trim() });
+          else {
+            setRange({ ...range, [key]: value });
+            setSubmitError("");
+          }
+        }}
         placeholder={end === "Minimum" ? "Min" : "Max"}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
@@ -274,9 +279,9 @@ function PriceRange({
   return (
     <form onSubmit={apply} className="space-y-2">
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        {field("Minimum", min, setMin)}
+        {field("Minimum", "priceMin")}
         <span className="text-xs font-bold text-muted">to</span>
-        {field("Maximum", max, setMax)}
+        {field("Maximum", "priceMax")}
       </div>
       {error && (
         <p id={`${id}-error`} role="alert" className="text-xs text-red-700">
