@@ -140,13 +140,14 @@ function increment(
   };
 }
 
-function fixture(events: SharedBnbEvent[]) {
+function fixture(events: SharedBnbEvent[], finalized = 102n) {
   let unavailable = false;
   let invalidate = false;
   let sideEffect: (() => Promise<void>) | undefined;
   let chainCounter = 19n;
   let pageCalls = 0;
   let indexed = 102;
+  let required = 102;
   const pages: Array<{
     receipts: boolean | undefined;
     cursor: SharedBnbCursor | null | undefined;
@@ -174,7 +175,11 @@ function fixture(events: SharedBnbEvent[]) {
       if (unavailable) throw new CanonicalSourceUnavailable("fixture outage");
       return {
         source,
-        readiness: { reason: "ready", availableThroughBlock: BigInt(indexed) },
+        readiness: {
+          reason: indexed < required ? "catching_up" : "ready",
+          availableThroughBlock: BigInt(indexed),
+          requiredThroughBlock: BigInt(required)
+        },
         anchor: { number: indexed.toString(), hash: hash(indexed) }
       };
     },
@@ -195,7 +200,21 @@ function fixture(events: SharedBnbEvent[]) {
         throw new CanonicalCursorInvalidated("fixture branch replaced");
       }
       const cursor = options.cursor!;
-      const target = cursor.target ?? { number: "102", hash: hash(102) };
+      if (
+        cursor.completed &&
+        BigInt(cursor.completed.number) >= BigInt(indexed)
+      )
+        return {
+          events: [],
+          receipts: [],
+          cursor,
+          complete: true,
+          waitingReceipt: false
+        };
+      const target = cursor.target ?? {
+        number: indexed.toString(),
+        hash: hash(indexed)
+      };
       const from = cursor.completed
         ? BigInt(cursor.completed.number) + 1n
         : 100n;
@@ -246,7 +265,7 @@ function fixture(events: SharedBnbEvent[]) {
     }) =>
       blockTag === "latest"
         ? { ...block(107n), timestamp: now }
-        : block(blockTag === "finalized" ? 102n : blockNumber!),
+        : block(blockTag === "finalized" ? finalized : blockNumber!),
     getCode: async () => code,
     readContract: async ({
       functionName,
@@ -276,8 +295,9 @@ function fixture(events: SharedBnbEvent[]) {
     options,
     pages,
     pageCalls: () => pageCalls,
-    indexed: (number: number) => {
+    indexed: (number: number, target = number) => {
       indexed = number;
+      required = target;
     },
     fail: (value: boolean) => {
       unavailable = value;
@@ -381,6 +401,73 @@ test("shared BNB source registration pins the decoder, launch and financial poli
     () => sharedBnbDiscoveryConfiguration(altered, policy, 100n),
     /decoder or launch/
   );
+});
+
+async function discoveryProgress() {
+  const result = await db.owner.query(
+    "SELECT next_block::text, target_block::text FROM yunipals_market.bnb_discovery_cursor"
+  );
+  return result.rows[0];
+}
+
+test("discovery measures coverage against the finalized indexer snapshot and reports RPC lag separately", async () => {
+  const test = fixture([], 154n);
+  await test.initialize();
+  const pass = await runSharedBnbDiscoveryPass(test.options);
+  assert.equal(pass.lagBlocks, "52");
+  assert.deepEqual(await discoveryProgress(), {
+    next_block: "103",
+    target_block: "102"
+  });
+
+  test.indexed(103, 105);
+  await runSharedBnbDiscoveryPass(test.options);
+  assert.deepEqual(await discoveryProgress(), {
+    next_block: "104",
+    target_block: "105"
+  });
+
+  test.indexed(105);
+  await runSharedBnbDiscoveryPass(test.options);
+  assert.deepEqual(await discoveryProgress(), {
+    next_block: "106",
+    target_block: "105"
+  });
+});
+
+test("finishing an older range leaves newer blocks pending until they are scanned", async () => {
+  const test = fixture([increment(1, 20n), increment(2, 21n)], 154n);
+  await test.initialize();
+  const options = { ...test.options, maxPages: 1, pageSize: 1 };
+  await runSharedBnbDiscoveryPass(options);
+  test.indexed(105);
+  await runSharedBnbDiscoveryPass(options);
+  assert.deepEqual(await discoveryProgress(), {
+    next_block: "103",
+    target_block: "105"
+  });
+  await runSharedBnbDiscoveryPass(options);
+  assert.deepEqual(await discoveryProgress(), {
+    next_block: "106",
+    target_block: "105"
+  });
+});
+
+test("a new page cannot move coverage beyond the pass's finalized RPC block", async () => {
+  const test = fixture([]);
+  await test.initialize();
+  const reader: IndexerReader = {
+    ...test.reader,
+    page: (...args) => {
+      test.indexed(103);
+      return test.reader.page(...args);
+    }
+  };
+  await assert.rejects(
+    runSharedBnbDiscoveryPass({ ...test.options, reader }),
+    /beyond the verified finalized block/
+  );
+  assert.equal((await discoveryProgress()).next_block, "100");
 });
 
 test("shared BNB discovery pages into the existing preview feed without RPC logs and resumes exactly", async () => {
