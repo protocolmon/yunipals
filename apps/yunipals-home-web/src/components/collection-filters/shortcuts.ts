@@ -1,4 +1,7 @@
-import type { CollectionFilters } from "@/lib/collectionBrowserFilters";
+import {
+  selectCollectionChains,
+  type CollectionFilters
+} from "@/lib/collectionBrowserFilters";
 import type { CategoricalTraitFacet } from "@/lib/yunipalsIndexer";
 import {
   findFacet,
@@ -99,7 +102,7 @@ export function toggleShortcut(
 ): CollectionFilters {
   const on = shortcutOn(shortcut, filters);
   if (shortcut.kind === "base")
-    return { ...filters, excludedChains: [], chains: on ? [] : ["base"] };
+    return selectCollectionChains(filters, on ? [] : ["base"]);
   if (shortcut.kind === "flag") {
     const flag = flagOf(shortcut);
     return flag ? toggleFlag(flag, filters, facets) : filters;

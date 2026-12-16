@@ -36,8 +36,8 @@ export function FilterSheet({
   chips: ReactNode;
   onClearAll: () => void;
   showLabel: ReactNode;
-  /** Applies the draft; the sheet closes after. */
-  onShow: () => void;
+  /** An invalid draft cannot be applied or dismissed with Show. */
+  onShow: (() => void) | undefined;
   eyebrow?: string;
   heading?: string;
   children: ReactNode;
@@ -115,7 +115,9 @@ export function FilterSheet({
               </button>
               <button
                 type="button"
+                disabled={!onShow}
                 onClick={() => {
+                  if (!onShow) return;
                   onShow();
                   close();
                 }}

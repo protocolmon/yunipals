@@ -5,6 +5,7 @@ import {
   cloneCollectionFilters,
   hasMarketFilters,
   parseCollectionFilters,
+  selectCollectionChains,
   type CollectionChain,
   type CollectionFilters
 } from "@/lib/collectionBrowserFilters";
@@ -330,6 +331,17 @@ export function chainLabel(chain: CollectionChain) {
   return collectionChainDetails[chain].label;
 }
 
+/** The bar and its draft represent the full edition with no chain chips. */
+export function barFiltersForScope(
+  filters: CollectionFilters,
+  chains: readonly CollectionChain[]
+): CollectionFilters {
+  return filters.chains.length === chains.length &&
+    chains.every((chain) => filters.chains.includes(chain))
+    ? { ...filters, chains: [] }
+    : filters;
+}
+
 export function toggleChain(
   filters: CollectionFilters,
   chain: CollectionChain,
@@ -339,14 +351,10 @@ export function toggleChain(
   const next = current.includes(chain)
     ? current.filter((item) => item !== chain)
     : [...current, chain];
-  return {
-    ...filters,
-    excludedChains: [],
-    chains:
-      next.length === all.length
-        ? []
-        : all.filter((item) => next.includes(item))
-  };
+  return selectCollectionChains(
+    filters,
+    next.length === all.length ? [] : all.filter((item) => next.includes(item))
+  );
 }
 
 export function chainSelected(
@@ -379,10 +387,12 @@ export function activeFilters(
       label: chainLabel(chain),
       removeLabel: `Remove ${chainLabel(chain)} chain filter`,
       // Removing one of the chains picked never picks them all.
-      remove: (current) => ({
-        ...current,
-        chains: current.chains.filter((item) => item !== chain)
-      })
+      remove: (current) =>
+        selectCollectionChains(
+          current,
+          current.chains.filter((item) => item !== chain),
+          current.excludedChains
+        )
     });
   // Older links leave chains out rather than pick them.
   for (const chain of filters.excludedChains ?? [])
@@ -390,12 +400,12 @@ export function activeFilters(
       key: `exclude:${chain}`,
       label: `Not ${chainLabel(chain)}`,
       removeLabel: `Remove ${chainLabel(chain)} exclusion`,
-      remove: (current) => ({
-        ...current,
-        excludedChains: (current.excludedChains ?? []).filter(
-          (item) => item !== chain
+      remove: (current) =>
+        selectCollectionChains(
+          current,
+          current.chains,
+          (current.excludedChains ?? []).filter((item) => item !== chain)
         )
-      })
     });
   for (const flag of FLAGS) {
     const picked = selectedValues(filters, flag.traitType);

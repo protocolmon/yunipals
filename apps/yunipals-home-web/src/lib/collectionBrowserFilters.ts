@@ -50,19 +50,18 @@ export function parseCollectionFilters(
   const selected = collectionChains.filter((chain) =>
     params.getAll("chain").includes(chain)
   );
+  const parsed = evm.parseCollectionFilters(params);
+  const back = collectionChains.filter((chain) =>
+    params.getAll("marketReturnChain").includes(chain)
+  );
   return {
-    ...evm.parseCollectionFilters(params),
+    ...parsed,
     chains: selected.length === collectionChains.length ? [] : selected,
     excludedChains: collectionChains.filter((chain) =>
       params.getAll("excludeChain").includes(chain)
     ),
     marketReturnChains:
-      environment.exomonEnabled &&
-      params.getAll("marketReturnChain").includes("solana")
-        ? collectionChains.filter((chain) =>
-            params.getAll("marketReturnChain").includes(chain)
-          )
-        : undefined
+      evm.hasMarketFilters(parsed) && back.length ? back : undefined
   };
 }
 
@@ -120,38 +119,35 @@ export function clearMarketFilters(
 ): CollectionFilters {
   return {
     ...evm.clearMarketFilters(toEvmCollectionFilters(filters)),
-    chains: filters.chains,
-    excludedChains: filters.excludedChains,
-    marketReturnChains: filters.marketReturnChains
+    chains: filters.marketReturnChains ?? filters.chains,
+    excludedChains: filters.marketReturnChains ? [] : filters.excludedChains,
+    marketReturnChains: undefined
   };
 }
 
-export function updateCollectionChains(
-  current: CollectionFilters,
-  next: CollectionFilters
+/** A manual chain edit ends automatic restoration and invalidates prices.
+ * Apply it at the control, including every intermediate edit in a draft.
+ */
+export function selectCollectionChains(
+  filters: CollectionFilters,
+  chains: CollectionChain[],
+  excludedChains: CollectionChain[] = []
 ): CollectionFilters {
-  const currentChains = effectiveCollectionChains(current).join(",");
-  const nextChains = effectiveCollectionChains(next).join(",");
-  // A sale filter narrowing the chains keeps its price and currency.
-  if (narrowsForSale(current, next)) return next;
-  if (currentChains === nextChains)
-    return current.marketReturnChains && !hasMarketFilters(next)
-      ? {
-          ...next,
-          chains: current.marketReturnChains,
-          excludedChains: [],
-          marketReturnChains: undefined
-        }
-      : next;
-  const updated = {
-    ...next,
+  const next = { ...filters, chains, excludedChains };
+  if (
+    sameChains(
+      effectiveCollectionChains(filters),
+      effectiveCollectionChains(next)
+    )
+  )
+    return next;
+  return {
+    ...evm.clearMarketFilters(toEvmCollectionFilters(next)),
+    chains,
+    excludedChains,
     marketReturnChains: undefined,
-    currency: "all" as const,
-    priceMin: "",
-    priceMax: "",
-    sort: isPriceSort(next.sort) ? ("rarity-capped-desc" as const) : next.sort
+    sale: includesSolana(next) ? "all" : filters.sale
   };
-  return includesSolana(updated) ? clearMarketFilters(updated) : updated;
 }
 
 const sameChains = (a: readonly string[], b: readonly string[]) =>
@@ -165,37 +161,6 @@ function shownChains(
   return effectiveCollectionChains(
     filters.chains.length ? filters : { ...filters, chains: [...scope] }
   );
-}
-
-/**
- * Whether `next` is a sale filter's own narrowing of the chains `current`
- * shows: every chain with listings, or one chain for a currency. It keeps
- * the chains to go back to, as they were before the first narrowing. A
- * chain picked by hand is never one: it ends the way back instead.
- */
-function narrowsForSale(current: CollectionFilters, next: CollectionFilters) {
-  const back = next.marketReturnChains;
-  if (!back || !hasMarketFilters(next)) return false;
-  if (
-    !sameChains(
-      back,
-      current.marketReturnChains ?? effectiveCollectionChains(current)
-    )
-  )
-    return false;
-  const shown = effectiveCollectionChains(next);
-  if (!shown.length || !shown.every(isIndexedChain)) return false;
-  // Solana alone gives way to every chain of the collection with listings.
-  const supported = back.filter(isIndexedChain);
-  if (shown.length === 1 && next.currency !== "all")
-    return !supported.length || supported.includes(shown[0]);
-  // Every chain with listings, which no currency or price can span.
-  const unpriced =
-    next.currency === "all" &&
-    !next.priceMin &&
-    !next.priceMax &&
-    !isPriceSort(next.sort);
-  return unpriced && (!supported.length || sameChains(shown, supported));
 }
 
 /**
@@ -232,7 +197,15 @@ export function showPricedIn(
   currency: "native" | "weth",
   scope: readonly CollectionChain[]
 ): CollectionFilters {
-  const back = filters.marketReturnChains ?? shownChains(filters, scope);
+  const shown = shownChains(filters, scope);
+  if (
+    filters.sale === "listed" &&
+    filters.currency === currency &&
+    shown.length === 1 &&
+    shown[0] === chain
+  )
+    return filters;
+  const back = filters.marketReturnChains ?? shown;
   return {
     ...filters,
     sale: "listed",

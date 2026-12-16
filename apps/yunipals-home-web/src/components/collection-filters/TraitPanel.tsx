@@ -6,6 +6,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import {
   clearMarketFilters,
   hasMarketFilters,
+  selectCollectionChains,
   type CollectionFilters
 } from "@/lib/collectionBrowserFilters";
 import { formatInteger } from "@/lib/format";
@@ -306,7 +307,7 @@ export function TraitPanel({
     if (name === "Chain")
       return CHAIN_TRAIT_TYPES.reduce<CollectionFilters>(
         (next, item) => setTraitValues(next, item, []),
-        { ...filters, chains: [], excludedChains: [] }
+        selectCollectionChains(filters, [])
       );
     return setTraitValues(filters, name, []);
   };
