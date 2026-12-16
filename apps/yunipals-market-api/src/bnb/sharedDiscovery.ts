@@ -388,6 +388,9 @@ export async function runSharedBnbDiscoveryPass(
         "BNB discovery launch block or policy differs from registered state."
       );
     const sourceStatus = await requireReady(reader);
+    // The pager follows the indexer's finalized snapshot. The independent RPC
+    // head can be newer and still governs order checks and lag reporting.
+    const requiredBlock = sourceStatus.readiness.requiredThroughBlock;
     const finalized = await stateClient.getBlock({ blockTag: "finalized" });
     const now = BigInt(Date.now());
     if (
@@ -395,7 +398,9 @@ export async function runSharedBnbDiscoveryPass(
       !finalized.hash ||
       finalized.timestamp * 1000n > now + 30_000n ||
       now - finalized.timestamp * 1000n > 360_000n ||
-      BigInt(sourceStatus.anchor!.number) > finalized.number
+      requiredBlock === null ||
+      requiredBlock > finalized.number ||
+      BigInt(sourceStatus.anchor!.number) > requiredBlock
     )
       throw new Error("BNB discovery finality is unavailable.");
     const runtime = await stateClient.getCode({
@@ -445,7 +450,7 @@ export async function runSharedBnbDiscoveryPass(
           replacement,
           start,
           prior.hash!.toLowerCase(),
-          finalized.number,
+          requiredBlock,
           reason
         );
       });
@@ -553,6 +558,16 @@ export async function runSharedBnbDiscoveryPass(
       }
       const completed = page.cursor.completed;
       nextBlock = completed ? BigInt(completed.number) + 1n : launchBlock;
+      // A resumed range can end before this pass's required block. Conversely,
+      // a fresh page can pick up a newer verified snapshot during RPC checks.
+      const pageTarget = page.cursor.target
+        ? BigInt(page.cursor.target.number)
+        : nextBlock - 1n;
+      const target = pageTarget > requiredBlock ? pageTarget : requiredBlock;
+      if (target > finalized.number)
+        throw new CanonicalSourceUnavailable(
+          "Shared BNB page advanced beyond the verified finalized block."
+        );
       await transaction(pool, async (db) => {
         for (const { event, publication, summary, published } of publications)
           await db.query(
@@ -591,13 +606,17 @@ export async function runSharedBnbDiscoveryPass(
           page.cursor,
           nextBlock,
           completed?.hash ?? null,
-          finalized.number
+          target
         );
       });
       generation = (BigInt(generation) + 1n).toString();
       cursor = page.cursor;
       scanned++;
-      if (page.complete) break;
+      if (
+        page.complete &&
+        (nextBlock > target || nextBlock > BigInt(currentStatus.anchor!.number))
+      )
+        break;
     }
     await requireReady(reader);
     const observation = await observeDiscoveredBnbOrders(
