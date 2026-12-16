@@ -319,10 +319,46 @@ try {
   assert.equal(pending.events.length, 0);
   assert.deepEqual(pending.cursor.completed, cursor.completed);
   assert.equal(await queueReceiptCandidates(owner, release, 56), 2);
-  const jobs = await claimReceiptJobs(owner, release, 56);
-  assert.equal(jobs.length, 2);
-  assert.ok(jobs.every((job) => BigInt(job.block_number) >= floor));
-  for (const job of jobs)
+  // Protocol-only jobs bracket the two transfers. The old retry must get
+  // capacity without blocking the collection or a fresh protocol receipt.
+  const background = async (number, index, attempts, delay) => {
+    const transaction = hash(3000n + BigInt(index));
+    const block = point(number);
+    await owner.query(
+      `INSERT INTO ${schema}.transaction_candidate VALUES($1,56,$2,$3,$4)`,
+      [
+        `56:${block.hash}:${transaction}`,
+        String(number),
+        block.hash,
+        transaction
+      ]
+    );
+    await owner.query(
+      `INSERT INTO yunipals_indexer_control.receipt_job
+       (chain_id,block_number,block_hash,transaction_hash,attempts,next_attempt_at)
+       VALUES(56,$1,$2,$3,$4,clock_timestamp()+$5*interval '1 second')`,
+      [String(number), block.hash, transaction, attempts, delay]
+    );
+    return transaction;
+  };
+  const retry = await background(floor - 2n, 1, 120, -3600);
+  const backlog = await background(floor - 3n, 2, 0, -1800);
+  const fresh = await background(head - 1n, 3, 0, -1);
+  await background(head, 4, 1, 3600);
+  const jobs = await claimReceiptJobs(owner, release, 56, 4);
+  assert.equal(jobs.length, 4);
+  assert.equal(jobs[3].transaction_hash, retry);
+  assert.equal(jobs[3].attempts, 121);
+  assert.ok(jobs.some((job) => job.transaction_hash === fresh));
+  const transfers = jobs.filter((job) => receipts.has(job.transaction_hash));
+  assert.equal(transfers.length, 2);
+  assert.ok(transfers.every((job) => BigInt(job.block_number) >= floor));
+  const next = await claimReceiptJobs(owner, release, 56, 1);
+  assert.deepEqual(
+    next.map((job) => job.transaction_hash),
+    [backlog]
+  );
+  for (const job of transfers)
     assert.equal(await enrichReceiptJob(owner, release, job, rpc), "stored");
   const first = await reader.page(source.id, policy, {
     cursor,
@@ -424,6 +460,7 @@ try {
       "receipt-inclusive pre-floor start rejected",
       "below-floor continuation rejected",
       "pending receipts do not advance coverage",
+      "BNB transfer priority, fresh receipts, reserved history and lease isolation",
       "post-floor paginated full evidence",
       "prior-release global jobs not claimed",
       "reorg invalidates old full-evidence cursor",
