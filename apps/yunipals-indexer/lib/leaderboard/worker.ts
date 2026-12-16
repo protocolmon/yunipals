@@ -18,6 +18,7 @@ import {
   projectionRefreshSetting
 } from "./projection-schedule.js";
 import { leaderboardSchedule, nextLeaderboardRefreshAt } from "./schedule.js";
+import { baseScoreVersion } from "./score.js";
 import { leaderboardSource } from "./source.js";
 import { refreshLeaderboardEns } from "../ens/refresh.js";
 import { rarityReadSource } from "../rarity/read-source.js";
@@ -69,7 +70,10 @@ process.on("SIGINT", () => {
 });
 
 const latest = await pool.query<{ updated_at: Date | null }>(
-  "SELECT max(updated_at) AS updated_at FROM leaderboard.wallet_stats"
+  // A version upgrade needs new per-token inputs even on a daily schedule.
+  `SELECT CASE WHEN bool_or(scope='base' AND score_version<>$1)
+    THEN NULL ELSE max(updated_at) END AS updated_at FROM leaderboard.wallet_stats`,
+  [baseScoreVersion]
 );
 let nextRefreshAt = latest.rows[0]?.updated_at
   ? latest.rows[0].updated_at.getTime() + schedule.refreshMs

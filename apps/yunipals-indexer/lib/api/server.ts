@@ -51,7 +51,8 @@ import {
 } from "../offchain/sql.js";
 import { docsHtml, openApiDocument } from "./openapi.js";
 import {
-  baseScoreSql,
+  previousBaseScoreSql,
+  previousBaseScoreVersion,
   baseScoreVersion,
   scoreDefinition
 } from "../leaderboard/score.js";
@@ -1634,15 +1635,16 @@ registerOgLeaderboardRoutes(app, {
   }
 });
 
-// A published snapshot can predate the worker's first v2 refresh. Use the same
-// aggregates and score expression on both list and owner reads during cutover.
+// V3 requires a complete token snapshot. Serve the published score until the
+// worker atomically replaces it. Only pre-v2 snapshots need the v2 fallback.
 function walletStatsForScope(scope: string) {
   if (scope !== "base") return leaderboardReadRelation;
   return `(SELECT scope, owner, monster_count, total_rarity, unique_types,
       special_count, glitter_count, updated_at,
-      CASE WHEN score_version='${baseScoreVersion}' THEN collector_score
-        ELSE ${baseScoreSql} END AS collector_score,
-      '${baseScoreVersion}'::text AS score_version
+      CASE WHEN score_version IN ('${baseScoreVersion}', '${previousBaseScoreVersion}') THEN collector_score
+        ELSE ${previousBaseScoreSql} END AS collector_score,
+      CASE WHEN score_version='${baseScoreVersion}' THEN score_version
+        ELSE '${previousBaseScoreVersion}' END AS score_version
     FROM ${leaderboardReadRelation} published WHERE scope='base') base_stats`;
 }
 
@@ -1652,7 +1654,7 @@ app.get("/v1/leaderboards", async (c) => {
     return c.json({ error: "Invalid chain", available: collectionSlugs }, 400);
   const { scope } = selection;
   const snapshot = await pool.query(
-    `SELECT max(updated_at) AS updated_at, count(*)::int AS wallets FROM ${leaderboardReadRelation} WHERE scope=$1`,
+    `SELECT max(updated_at) AS updated_at, count(*)::int AS wallets, min(score_version) AS version FROM ${leaderboardReadRelation} WHERE scope=$1`,
     [scope]
   );
   return c.json({
@@ -1663,7 +1665,7 @@ app.get("/v1/leaderboards", async (c) => {
           ? "Base Score"
           : value.label
     })),
-    collectorScore: scoreDefinition(scope),
+    collectorScore: scoreDefinition(scope, snapshot.rows[0].version),
     ...chainSelectionJson(selection),
     wallets: snapshot.rows[0].wallets,
     updatedAt: snapshot.rows[0].updated_at
@@ -1692,8 +1694,16 @@ app.get("/v1/leaderboards/:metric", async (c) => {
     ? `${scope}:${ownershipReadConfig.releaseId}`
     : scope;
   const baseScore = scope === "base" && slug === "collector-score";
+  const publishedVersion = baseScore
+    ? (
+        await pool.query(
+          `SELECT score_version FROM ${leaderboardReadRelation} WHERE scope='base' LIMIT 1`
+        )
+      ).rows[0]?.score_version
+    : null;
+  const version = scoreDefinition(scope, publishedVersion).version;
   const rankCursorScope = baseScore
-    ? `${releaseScope}:${baseScoreVersion}`
+    ? `${releaseScope}:${version}`
     : releaseScope;
   if (cursorRaw && (!cursor || (cursor.scope ?? "all") !== rankCursorScope))
     return c.json({ error: "Invalid cursor for this chain filter" }, 400);
@@ -1735,8 +1745,7 @@ app.get("/v1/leaderboards/:metric", async (c) => {
     metric: slug,
     label: baseScore ? "Base Score" : definition.label,
     ...chainSelectionJson(selection),
-    scoreVersion:
-      slug === "collector-score" ? scoreDefinition(scope).version : null,
+    scoreVersion: slug === "collector-score" ? version : null,
     items,
     nextCursor:
       hasMore && last

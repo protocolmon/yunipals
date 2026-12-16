@@ -50,15 +50,16 @@ beforeAll(async () => {
   await db.exec(`
     INSERT INTO leaderboard.wallet_stats SELECT * FROM next_wallet_stats;
     COMMIT;
+    DISCARD TEMP;
   `);
 }, 30_000);
 afterAll(() => db.close());
 
-describe("Base Score v2", () => {
-  it("publishes v2 only for Base and keeps mixed scopes and OG on v1", async () => {
+describe("Base Score v3", () => {
+  it("publishes v3 only for Base and keeps mixed scopes and OG on v1", async () => {
     const result = await db.query(
       `SELECT scope, score_version FROM leaderboard.wallet_stats
-       WHERE score_version <> CASE WHEN scope='base' THEN 'base-score-v2' ELSE 'collector-score-v1' END
+       WHERE score_version <> CASE WHEN scope='base' THEN 'base-score-v3' ELSE 'collector-score-v1' END
           OR (scope<>'base' AND collector_score <> round(1000*ln(1+total_rarity) +
             50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count, 4))`
     );
@@ -67,9 +68,9 @@ describe("Base Score v2", () => {
       await app.request("/v1/leaderboards?chain=base")
     ).json();
     expect(definitions.collectorScore).toEqual({
-      version: "base-score-v2",
+      version: "base-score-v3",
       formula:
-        "25*sqrt(totalRarity) + 50*sqrt(monsterCount) + 500*uniqueTypes + 750*sqrt(specialCount) + 250*sqrt(glitterCount)"
+        "25*sqrt(variantRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + bestFusionBonus"
     });
     const og = await (
       await app.request("/v1/leaderboards/collector-score?category=og")
@@ -80,7 +81,7 @@ describe("Base Score v2", () => {
 
   it("uses capped rarity, keeps unscored holdings and pages through a tie", async () => {
     const page = await (await app.request(board + "&limit=1")).json();
-    expect(page.scoreVersion).toBe("base-score-v2");
+    expect(page.scoreVersion).toBe("base-score-v3");
     expect(page.items).toMatchObject([
       {
         owner: rare,
@@ -98,7 +99,7 @@ describe("Base Score v2", () => {
     ).json();
     expect(next.items).toMatchObject([
       { owner: tied, rank: 1, score: "4570.7107" },
-      { owner: bulk, rank: 2, score: "2000.0000" }
+      { owner: bulk, rank: 2, score: "575.0000" }
     ]);
     const stale = Buffer.from(
       JSON.stringify({
@@ -111,7 +112,38 @@ describe("Base Score v2", () => {
     expect((await app.request(board + "&cursor=" + stale)).status).toBe(400);
   });
 
-  it("serves identical ranks and embedded scores before and after the first refresh", async () => {
+  it("uses every active copy for scarcity but only the best copy per wallet for rarity", async () => {
+    const tokenRelation = `(SELECT 'base' AS collection, id::text AS token_id, 1 AS lifecycle,
+      id=4 AS burned, CASE WHEN id=3 THEN '${rare}' ELSE '${bulk}' END AS owner
+      FROM generate_series(1,4) id)`;
+    const metadataRelation = `(SELECT collection, token_id::numeric, lifecycle,
+      jsonb_build_object('rarityCapped', CASE WHEN token_id='1' THEN 1 ELSE 100 END) AS document,
+      '[{"trait_type":"Type","value":"Rainbow Unisheep"},
+        {"trait_type":"Color","value":"Dark Rainbow"},
+        {"trait_type":"Glitter","value":"Rainbow Glitter"},
+        {"trait_type":"Horn","value":"Silver Edge"}]'::jsonb AS attributes
+      FROM ${tokenRelation} tokens)`;
+    await db.exec("BEGIN");
+    try {
+      await populatePrivateWalletStats(
+        db as unknown as PoolClient,
+        { tokenRelation, metadataRelation } as ProjectionInputSnapshot,
+        new Date("2026-01-01T00:00:00Z")
+      );
+      const result = await db.query(
+        "SELECT monster_count,total_rarity::text,collector_score::text FROM next_wallet_stats WHERE scope='base' ORDER BY owner"
+      );
+      // 250 rarity + 50 size + 500 type + 250 glitter + 2500 / sqrt(3).
+      expect(result.rows).toEqual([
+        { monster_count: 2, total_rarity: "101", collector_score: "2493.3757" },
+        { monster_count: 1, total_rarity: "100", collector_score: "2493.3757" }
+      ]);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
+  it("uses the published version for ranks, embedded scores and cursors during cutover", async () => {
     const paths = [board, owner, "/v1/leaderboards/monster-count?chain=base"];
     const read = async () => {
       const results = [];
@@ -123,20 +155,36 @@ describe("Base Score v2", () => {
     expect(refreshed[1]).toMatchObject({
       collectorScore: "4570.7107",
       collectorScoreRank: 1,
-      scoreVersion: "base-score-v2"
+      scoreVersion: "base-score-v3"
     });
     expect(refreshed[2].items[0]).toMatchObject({
       owner: bulk,
       score: "400",
-      collectorScore: "2000.0000"
+      collectorScore: "575.0000"
     });
+    let oldCursor: string;
     await db.exec("BEGIN");
     try {
+      await db.exec(`UPDATE leaderboard.wallet_stats SET score_version='base-score-v2',
+        collector_score=CASE WHEN owner='${bulk}' THEN 2000.0000 ELSE collector_score END WHERE scope='base'`);
+      const previous = await read();
+      expect(previous[0].scoreVersion).toBe("base-score-v2");
+      expect(previous[1].scoreVersion).toBe("base-score-v2");
+      expect(previous[2].items[0].collectorScore).toBe("2000.0000");
+      const definitions = await (
+        await app.request("/v1/leaderboards?chain=base")
+      ).json();
+      expect(definitions.collectorScore.version).toBe("base-score-v2");
+      const page = await (await app.request(board + "&limit=1")).json();
+      oldCursor = page.nextCursor;
       await db.exec(`UPDATE leaderboard.wallet_stats SET score_version='collector-score-v1',
         collector_score=monster_count*50 WHERE scope='base'`);
-      expect(await read()).toEqual(refreshed);
+      expect(await read()).toEqual(previous);
     } finally {
       await db.exec("ROLLBACK");
     }
+    expect((await app.request(board + "&cursor=" + oldCursor)).status).toBe(
+      400
+    );
   });
 });

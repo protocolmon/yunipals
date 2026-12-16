@@ -25,8 +25,9 @@ export function BaseScoreSummary({ owner }: { owner: string }) {
           <div>
             <h2 className="text-sm font-extrabold text-ink">Base Score</h2>
             <p className="mt-1 text-xs text-muted">
-              Active OG monsters on Base only. TCG cards and islands are
-              excluded.
+              {profile?.scoreVersion === "base-score-v3"
+                ? "Each distinct Base OG variant counts once. Completed sets and your rarest Rainbow Fusion add bonuses."
+                : "Active OG monsters on Base only. TCG cards and islands are excluded."}
             </p>
           </div>
         </div>

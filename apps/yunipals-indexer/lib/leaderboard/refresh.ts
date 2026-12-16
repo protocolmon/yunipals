@@ -26,7 +26,8 @@ import {
 } from "../metadata/projection-snapshot.js";
 import { generationOwnershipProof } from "../ownership/projection-proof.js";
 
-import { baseScoreSql, baseScoreVersion, scoreVersion } from "./score.js";
+import { BaseScoreSnapshot, variantTraits } from "./base-score.js";
+import { baseScoreVersion, scoreVersion } from "./score.js";
 export { scoreVersion, scoreFormula } from "./score.js";
 const archiveMode = metadataSourceMode() === "archive";
 export const collectionScopes = Array.from(
@@ -276,15 +277,20 @@ export async function populatePrivateWalletStats(
       WHERE c.oid='pg_temp.next_wallet_stats'::regclass AND x.grantee<>c.relowner LOOP
       EXECUTE format('REVOKE ALL ON pg_temp.next_wallet_stats FROM %s',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee))END);
       END LOOP;END $private_stats$`);
-  await client.query(
+  // Use one read of the metadata for both raw rankings and distinct
+  // variants. Count every active copy for the global Fusion supply.
+  const variants = await client.query<{
+    owner: string;
+    traits: Record<string, string>;
+    rarity: string;
+    copies: number;
+  }>(
     `
-      INSERT INTO next_wallet_stats(scope, owner, monster_count, total_rarity, unique_types,
-        special_count, glitter_count, collector_score, score_version, updated_at)
       WITH scopes(scope) AS (SELECT unnest($3::text[])),
       token_traits AS MATERIALIZED (
         SELECT m.collection, m.token_id, m.lifecycle,
           COALESCE(${rarityPointsCappedSql}, 0) AS rarity,
-          traits.monster_type, traits.is_special, traits.is_glitter
+          traits.monster_type, traits.is_special, traits.is_glitter, traits.variant
         FROM ${metadataInput} m
         ${localRarityJoin}
         LEFT JOIN LATERAL (
@@ -297,7 +303,10 @@ export async function populatePrivateWalletStats(
         LEFT JOIN LATERAL (
           SELECT max(a->>'value') FILTER (WHERE a->>'trait_type' = 'Type') AS monster_type,
             bool_or(a->>'trait_type' = 'Special' AND a->>'value' = 'Yes') AS is_special,
-            bool_or(a->>'trait_type' = 'Glitter' AND a->>'value' <> 'None') AS is_glitter
+            bool_or(a->>'trait_type' = 'Glitter' AND a->>'value' <> 'None') AS is_glitter,
+            jsonb_object_agg(a->>'trait_type', a->>'value') FILTER (
+              WHERE m.collection='base' AND a->>'trait_type'=ANY($6::text[]) AND a->>'value' IS NOT NULL
+            ) AS variant
           FROM jsonb_array_elements(COALESCE(m.attributes, '[]')) a
         ) traits ON true
       ), aggregates AS (
@@ -310,21 +319,52 @@ export async function populatePrivateWalletStats(
         LEFT JOIN token_traits x ON x.collection=t.collection
           AND x.token_id=t.token_id::numeric AND x.lifecycle=t.lifecycle
         WHERE NOT t.burned AND t.collection=ANY($4::text[]) GROUP BY s.scope, lower(t.owner)
+      ), staged AS (
+        INSERT INTO next_wallet_stats(scope, owner, monster_count, total_rarity, unique_types,
+          special_count, glitter_count, collector_score, score_version, updated_at)
+        SELECT scope, owner, monster_count, total_rarity, unique_types, special_count, glitter_count,
+          CASE WHEN scope='base' THEN 0
+            ELSE round((1000*ln(1+total_rarity) + 50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count)::numeric, 4)
+          END,
+          CASE WHEN scope='base' THEN $5::text ELSE $1::text END, $2 FROM aggregates
       )
-      SELECT scope, owner, monster_count, total_rarity, unique_types, special_count, glitter_count,
-        CASE WHEN scope='base' THEN ${baseScoreSql}
-          ELSE round((1000*ln(1+total_rarity) + 50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count)::numeric, 4)
-        END,
-        CASE WHEN scope='base' THEN $5::text ELSE $1::text END, $2 FROM aggregates
+      SELECT lower(t.owner) AS owner, x.variant AS traits, max(x.rarity) AS rarity, count(*)::int AS copies
+      FROM ${tokenInput} t LEFT JOIN token_traits x ON x.collection=t.collection
+        AND x.token_id=t.token_id::numeric AND x.lifecycle=t.lifecycle
+      WHERE t.collection='base' AND NOT t.burned
+      GROUP BY lower(t.owner), x.variant
     `,
     [
       scoreVersion,
       updatedAt,
       collectionScopes,
       collectionSlugs,
-      baseScoreVersion
+      baseScoreVersion,
+      variantTraits
     ]
   );
+  const snapshot = new BaseScoreSnapshot();
+  for (const { owner, traits, rarity, copies } of variants.rows)
+    snapshot.add(owner, traits, Number(rarity), copies);
+  const scores = snapshot
+    .scores()
+    .map(({ owner, tokens, score }) => ({ owner, tokens, score }));
+  // Fail the whole refresh if any wallet or holding is missing. This table
+  // is still private to the transaction, including during native preparation.
+  const applied = await client.query<{ matched: number; expected: number }>(
+    `WITH scored AS (
+      UPDATE next_wallet_stats w SET collector_score=round(s.score,4)
+      FROM jsonb_to_recordset($1::jsonb) AS s(owner text,tokens int,score numeric)
+      WHERE w.scope='base' AND w.owner=s.owner AND w.monster_count=s.tokens
+      RETURNING w.owner
+    )
+    SELECT (SELECT count(*)::int FROM scored) AS matched,
+      (SELECT count(*)::int FROM next_wallet_stats WHERE scope='base') AS expected`,
+    [JSON.stringify(scores)]
+  );
+  const { matched, expected } = applied.rows[0]!;
+  if (matched !== expected || matched !== scores.length)
+    throw new Error("Base Score wallet coverage mismatch");
 }
 
 /** Replaces the public wallet stats with the rows computed in next_wallet_stats. */
