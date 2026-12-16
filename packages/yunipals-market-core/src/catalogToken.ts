@@ -44,7 +44,8 @@ export function parseCatalogToken(value: unknown) {
           data.attributes,
           (value): CatalogAttribute => {
             const attribute = record(value);
-            const item = attribute.value;
+            // Some Rainbow cards include the Birthday trait without a value.
+            const item = attribute.value ?? null;
             if (
               item !== null &&
               typeof item !== "boolean" &&

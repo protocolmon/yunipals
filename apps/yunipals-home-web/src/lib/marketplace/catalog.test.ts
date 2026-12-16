@@ -131,6 +131,27 @@ function openSeaItem(
   return row;
 }
 
+test("catalog accepts an omitted trait value but rejects malformed values", () => {
+  const query = filters({ chains: ["base"] });
+  const row = openSeaItem("base", "native");
+  const response = page(query, [row]);
+  const birthday = { trait_type: "Birthday", display_type: "date" };
+  const parse = (attribute: unknown) =>
+    parseCatalogPage(
+      {
+        ...response,
+        items: [{ ...row, token: { ...row.token, attributes: [attribute] } }]
+      },
+      query
+    );
+  assert.deepEqual(parse(birthday).items[0].token.attributes, [
+    { trait_type: "Birthday", value: null }
+  ]);
+  for (const value of [{}, [], Infinity, "x".repeat(513)])
+    assert.throws(() => parse({ ...birthday, value }), /Invalid catalog trait/);
+  assert.throws(() => parse({ display_type: "date" }));
+});
+
 test("WETH filters bind each chain's token address, exact amount bounds and one selected listing", () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
     const query = filters({
