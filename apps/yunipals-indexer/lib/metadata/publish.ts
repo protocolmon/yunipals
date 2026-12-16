@@ -15,7 +15,11 @@ import {
   metadataLookupId,
   storeRuntimeBindings
 } from "./source/bindings.js";
-import { MetadataUnavailable, metadataError } from "./publication.js";
+import {
+  MetadataUnavailable,
+  metadataError,
+  publicationAvailableSql
+} from "./publication.js";
 import { LocalMetadataReader, selectedRelease } from "./resolve.js";
 import { chainReadiness, assertChainReady } from "./chain-readiness.js";
 import {
@@ -70,6 +74,8 @@ async function enqueuePublicationRows(
       }
     ];
   });
+  // A partial restore can leave a completed job without its publication.
+  // Repair that case even when its request key has not changed.
   const inserted = await client.query(
     `INSERT INTO metadata.publication_job(release_id,collection,token_id,lifecycle,mint_transaction_hash,mint_log_index,request_key)
         SELECT $1,$2,"tokenId"::numeric,lifecycle,"mintTransactionHash","mintLogIndex","requestKey"
@@ -77,7 +83,14 @@ async function enqueuePublicationRows(
         ON CONFLICT(release_id,collection,token_id,mint_transaction_hash,mint_log_index) DO UPDATE SET
           request_key=EXCLUDED.request_key,lifecycle=EXCLUDED.lifecycle,status='pending',lease_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now()
         WHERE metadata.publication_job.reason IS DISTINCT FROM 'token_uri_changed'
-          AND (metadata.publication_job.request_key<>EXCLUDED.request_key OR metadata.publication_job.lifecycle<>EXCLUDED.lifecycle)`,
+          AND (metadata.publication_job.request_key<>EXCLUDED.request_key OR metadata.publication_job.lifecycle<>EXCLUDED.lifecycle
+            OR (metadata.publication_job.status='published' AND NOT EXISTS (
+              SELECT 1 FROM (SELECT p.*,d.document,d.content_hash FROM metadata.token_publication p
+                JOIN metadata.token_metadata d USING(collection,token_id,lifecycle)) doc
+              WHERE doc.collection=EXCLUDED.collection AND doc.token_id=EXCLUDED.token_id AND doc.lifecycle=EXCLUDED.lifecycle
+                AND doc.release_id=EXCLUDED.release_id AND doc.mint_transaction_hash=EXCLUDED.mint_transaction_hash
+                AND doc.mint_log_index=EXCLUDED.mint_log_index AND ${publicationAvailableSql("doc", "archive")}
+            )))`,
     [release, collection, JSON.stringify(jobs)]
   );
   return inserted.rowCount ?? 0;
@@ -86,13 +99,23 @@ async function enqueuePublicationRows(
 export async function enqueuePublications(
   pool: Pool,
   readSchema: string,
-  batchSize = 500
+  batchSize = 500,
+  shouldScan?: (
+    collection: CollectionSlug,
+    release: string,
+    readiness: Awaited<ReturnType<typeof chainReadiness>>
+  ) => Promise<boolean>
 ) {
   const schema = sqlIdentifier(readSchema),
     release = await selectedRelease(pool);
   let enqueued = 0;
   for (const collection of collectionSlugs) {
-    if (!(await chainReadiness(pool, [collection])).ready) continue;
+    const readiness = await chainReadiness(pool, [collection]);
+    if (
+      !readiness.ready ||
+      (shouldScan && !(await shouldScan(collection, release, readiness)))
+    )
+      continue;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");

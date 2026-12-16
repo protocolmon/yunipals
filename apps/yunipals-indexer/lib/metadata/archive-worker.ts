@@ -2,7 +2,7 @@ import { createPublicClient, http } from "viem";
 import { mainnet, base, polygon, bsc } from "viem/chains";
 import { pool } from "../offchain/db.js";
 import { readSchemaName } from "../offchain/sql.js";
-import { collections, type CollectionSlug } from "../constants.js";
+import { collections, collectionSlugs } from "../constants.js";
 import { collectionAbi } from "../abi.js";
 import { baseRpcUrlOf, polygonRpcUrlOf, bnbRpcUrlOf } from "../rpc.js";
 import { safeErrorMessage } from "../safe-error.js";
@@ -13,7 +13,12 @@ import {
   publishJob
 } from "./publish.js";
 import { replayBaseMetadata } from "./base-replay.js";
-import { auditArchiveUris } from "./uri-audit.js";
+import {
+  createOgScanPolicy,
+  inspectOgCoverage,
+  OG_AUDIT_INTERVAL_MS
+} from "./og-coverage.js";
+import { auditArchiveUris, boundedUriResolver } from "./uri-audit.js";
 import { consumeBaseMetadataPage } from "./unified-base.js";
 import {
   baseMetadataIngestionMode,
@@ -21,21 +26,21 @@ import {
   unifiedBaseRuntime
 } from "./unified-runtime.js";
 import { refreshNativeBaseMetadata } from "./native-base.js";
-import { startNativeApproval, type NativeApproval } from "./native-approval.js";
+import {
+  startNativeApproval,
+  startPeriodicTask,
+  type PeriodicTask
+} from "./native-approval.js";
 
 let stopping = false,
-  nextBase = 0,
-  nextUri = 0,
-  nextEnqueue = 0;
-let nativeApproval: NativeApproval | undefined;
-process.on("SIGTERM", () => {
+  nextBase = 0;
+const tasks: PeriodicTask[] = [];
+function requestStop() {
   stopping = true;
-  nativeApproval?.requestStop();
-});
-process.on("SIGINT", () => {
-  stopping = true;
-  nativeApproval?.requestStop();
-});
+  for (const task of tasks) task.requestStop();
+}
+process.on("SIGTERM", requestStop);
+process.on("SIGINT", requestStop);
 const role = process.env.METADATA_WORKER_ROLE ?? "full";
 if (role !== "full" && role !== "publish-only")
   throw new Error("Invalid metadata worker role");
@@ -88,13 +93,14 @@ const clients = {
     transport: http(bnbRpcUrlOf(), { timeout: 15000, retryCount: 1 })
   })
 };
-const resolveUri = async (collection: CollectionSlug, tokenId: string) =>
+const resolveUri = boundedUriResolver(async (collection, tokenId) =>
   clients[collection].readContract({
     address: collections[collection].address,
     abi: collectionAbi,
     functionName: "tokenURI",
     args: [BigInt(tokenId)]
-  });
+  })
+);
 
 async function checkBase(work: () => Promise<unknown>) {
   try {
@@ -110,19 +116,82 @@ async function checkBase(work: () => Promise<unknown>) {
   }
 }
 
-// Native approval runs as its own task, so its RPC calls and freshness checks
-// never hold up publication discovery, the URI audit or publication below.
+// These tasks have independent clocks. Provider delays in a sample must
+// never prevent Base approval, job claims or the publication heartbeat.
+const onError = (error: unknown) =>
+  console.error("Metadata archive worker deferred", safeErrorMessage(error));
 if (nativeBase)
-  nativeApproval = startNativeApproval(
-    () => checkBase(() => refreshNativeBaseMetadata(pool, nativeBase)),
-    {
-      onError: (error) =>
-        console.error(
-          "Metadata archive worker deferred",
-          safeErrorMessage(error)
-        )
-    }
+  tasks.push(
+    startNativeApproval(
+      () => checkBase(() => refreshNativeBaseMetadata(pool, nativeBase)),
+      { onError }
+    )
   );
+
+if (role === "full") {
+  const shouldScan = createOgScanPolicy((collection, release) =>
+    inspectOgCoverage(pool, readSchemaName, release, collection)
+  );
+  tasks.push(
+    startPeriodicTask(
+      async () => {
+        if (nativeBase) {
+          try {
+            await enqueueNativeBasePublications(
+              pool,
+              readSchemaName,
+              scanBatchSize
+            );
+          } catch (error) {
+            console.error(
+              "Native Base publication discovery deferred",
+              safeErrorMessage(error)
+            );
+          }
+        }
+        await enqueuePublications(
+          pool,
+          readSchemaName,
+          scanBatchSize,
+          async (collection, release, readiness) =>
+            !stopping &&
+            (await shouldScan(collection, release, readiness)) &&
+            !stopping
+        );
+      },
+      enqueueIntervalMs,
+      { onError }
+    )
+  );
+
+  tasks.push(
+    startPeriodicTask(
+      async () => {
+        for (const collection of collectionSlugs) {
+          if (stopping) break;
+          try {
+            const sampled = await auditArchiveUris(
+              pool,
+              readSchemaName,
+              resolveUri,
+              8,
+              collection
+            );
+            console.info("OG URI audit", collection, sampled);
+          } catch (error) {
+            console.error(
+              "OG URI audit deferred",
+              collection,
+              safeErrorMessage(error)
+            );
+          }
+        }
+      },
+      OG_AUDIT_INTERVAL_MS,
+      { onError }
+    )
+  );
+}
 
 try {
   while (!stopping) {
@@ -142,32 +211,6 @@ try {
               })
         );
         nextBase = Date.now() + 15000;
-      }
-      if (role === "full" && Date.now() >= nextEnqueue) {
-        if (nativeBase) {
-          try {
-            await enqueueNativeBasePublications(
-              pool,
-              readSchemaName,
-              scanBatchSize
-            );
-          } catch (error) {
-            console.error(
-              "Native Base publication discovery deferred",
-              safeErrorMessage(error)
-            );
-          }
-        }
-        await enqueuePublications(pool, readSchemaName, scanBatchSize);
-        nextEnqueue = Date.now() + enqueueIntervalMs;
-      }
-      if (role === "full" && Date.now() >= nextUri) {
-        try {
-          await auditArchiveUris(pool, readSchemaName, resolveUri);
-        } finally {
-          // A failed audit must wait too, or the worker repeats it every 2 seconds.
-          nextUri = Date.now() + 60000;
-        }
       }
       const jobs = await claimPublications(pool, concurrency);
       const results = await Promise.allSettled(
@@ -194,7 +237,8 @@ try {
   }
 } finally {
   try {
-    await nativeApproval?.stop();
+    requestStop();
+    await Promise.all(tasks.map((task) => task.stop()));
   } finally {
     await unifiedBase?.close();
     await pool.end();
