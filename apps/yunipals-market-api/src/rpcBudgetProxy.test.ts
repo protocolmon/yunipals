@@ -257,6 +257,7 @@ test("production configuration binds loopback and requires an HTTPS upstream", (
       freeUpstreams: [],
       freeLogUpstreams: [],
       freeOrderUpstreams: [],
+      bnbArchiveUpstreams: [],
       freeRecentBlocks: 4096n,
       freeRequestTimeoutMs: 10000,
       freeOrderRequestTimeoutMs: 3000,
@@ -306,6 +307,7 @@ test("production configuration binds loopback and requires an HTTPS upstream", (
         new URL("https://orders.invalid/rpc"),
         new URL("https://orders-backup.invalid/rpc")
       ],
+      bnbArchiveUpstreams: [],
       freeRecentBlocks: 2048n,
       freeRequestTimeoutMs: 10000,
       freeOrderRequestTimeoutMs: 3000,
@@ -2547,6 +2549,8 @@ test("the executable main check follows an immutable-release symlink", async () 
 
 async function historicalUnifiedProxyFixture(
   options: {
+    chainId?: number;
+    bnbArchiveUpstreams?: Array<{ url: URL; minimumIntervalMs: number }>;
     freeFails?: boolean;
     freeResponse?: { status: number; body: string };
     freeFirstPaidFallback?: boolean;
@@ -2562,6 +2566,7 @@ async function historicalUnifiedProxyFixture(
     beforeReply?: (route: "free" | "paid", ids: number[]) => Promise<void>;
   } = {}
 ) {
+  const chainId = options.chainId ?? 8453;
   const address = `0x${"ab".repeat(20)}`;
   const permit = `0x${"cd".repeat(32)}`;
   const profile: UnifiedRpcProfile = {
@@ -2578,7 +2583,7 @@ async function historicalUnifiedProxyFixture(
         {
           id: "ownership:base",
           feature: "ownership",
-          chainId: 8453,
+          chainId,
           contractName: "YunipalsBase",
           address,
           startBlock: "100",
@@ -2615,7 +2620,12 @@ async function historicalUnifiedProxyFixture(
     const result = (call: { id: number; method: string }) => ({
       jsonrpc: "2.0",
       id: call.id,
-      result: call.method === "eth_getCode" ? "0x6000" : []
+      result:
+        call.method === "eth_getCode"
+          ? "0x6000"
+          : call.method === "eth_blockNumber"
+            ? "0x2000"
+            : []
     });
     const ids = (Array.isArray(body) ? body : [body]).map((call) => call.id);
     counts.dispatchOrder.push({ route, ids });
@@ -2663,7 +2673,7 @@ async function historicalUnifiedProxyFixture(
   };
   const gate: UnifiedRpcPolicyGate = {
     profile,
-    chainId: 8453,
+    chainId,
     async ready() {
       if (options.profileReady === false)
         throw new Error("Profile unavailable.");
@@ -2689,6 +2699,7 @@ async function historicalUnifiedProxyFixture(
     createRpcBudgetProxy({
       upstream: paid,
       freeUpstream: free,
+      bnbArchiveUpstreams: options.bnbArchiveUpstreams,
       freeMinimumIntervalMs: 0,
       freeRequestTimeoutMs: options.freeRequestTimeoutMs,
       maximumConcurrentUpstreamRequests:
@@ -3304,6 +3315,210 @@ const historicalCode = (address: string) => ({
   id: 1,
   method: "eth_getCode",
   params: [address, "0x64"]
+});
+
+const bnbCode = historicalCode("0x0000000000000068f116a894984e2db1123eb395");
+
+async function archiveEndpoint(
+  result: string | number | ((attempt: number) => string | number),
+  minimumIntervalMs = 10000
+) {
+  let hits = 0;
+  const url = await listen(
+    createServer((_request, output) => {
+      hits++;
+      const value = typeof result === "function" ? result(hits) : result;
+      if (typeof value === "number") {
+        output.writeHead(value);
+        output.end();
+      } else
+        output.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: value }));
+    })
+  );
+  return { url, minimumIntervalMs, hits: () => hits };
+}
+
+test("BNB archives require separate HTTPS endpoints, pacing, chain 56 and free-first routing", async () => {
+  const env = {
+    MARKET_RPC_PROXY_PORT: "19101",
+    MARKET_RPC_PROXY_UPSTREAM: "https://paid.invalid",
+    MARKET_RPC_PROXY_FREE_UPSTREAM: "https://free.invalid",
+    MARKET_RPC_PROXY_FREE_FIRST_PAID_FALLBACK: "true",
+    MARKET_RPC_PROXY_BNB_ARCHIVE_UPSTREAMS:
+      "https://one.invalid,https://two.invalid",
+    MARKET_RPC_PROXY_BNB_ARCHIVE_MINIMUM_INTERVALS_MS: "1000,10000"
+  };
+  const { bnbArchiveUpstreams } = readRpcBudgetProxyEnvironment(env);
+  assert.deepEqual(
+    bnbArchiveUpstreams.map((item) => item.minimumIntervalMs),
+    [1000, 10000]
+  );
+  for (const intervals of ["", "0,10000", "1.5,10000", "1000", "1000,60001"]) {
+    assert.throws(() =>
+      readRpcBudgetProxyEnvironment({
+        ...env,
+        MARKET_RPC_PROXY_BNB_ARCHIVE_MINIMUM_INTERVALS_MS: intervals
+      })
+    );
+  }
+  for (const invalid of [
+    "http://one.invalid",
+    "https://one.invalid/?key=example"
+  ]) {
+    assert.throws(() =>
+      readRpcBudgetProxyEnvironment({
+        ...env,
+        MARKET_RPC_PROXY_BNB_ARCHIVE_UPSTREAMS: invalid + ",https://two.invalid"
+      })
+    );
+  }
+  await assert.rejects(
+    historicalUnifiedProxyFixture({
+      freeFirstPaidFallback: true,
+      bnbArchiveUpstreams
+    }),
+    /BNB archive/
+  );
+  await assert.rejects(
+    historicalUnifiedProxyFixture({ chainId: 56, bnbArchiveUpstreams }),
+    /BNB archive/
+  );
+  await assert.rejects(
+    historicalUnifiedProxyFixture({
+      chainId: 56,
+      freeFirstPaidFallback: true,
+      bnbArchiveUpstreams: [bnbArchiveUpstreams[0]!, bnbArchiveUpstreams[0]!]
+    }),
+    /BNB archive/
+  );
+});
+
+test("BNB archive routing isolates historical protocol evidence and preserves profile checks", async () => {
+  const archive = await archiveEndpoint("0x6001");
+  const fixture = await historicalUnifiedProxyFixture({
+    chainId: 56,
+    freeFirstPaidFallback: true,
+    bnbArchiveUpstreams: [archive]
+  });
+  const read = fixture.request;
+  assert.equal(
+    (
+      await read(
+        { ...bnbCode, params: [bnbCode.params[0], "0x63"] },
+        evidenceHeaders
+      )
+    ).status,
+    400
+  );
+  assert.equal(
+    (
+      await read(bnbCode, {
+        ...evidenceHeaders,
+        [unifiedRpcProfileHeader]: "wrong"
+      })
+    ).status,
+    403
+  );
+  await read(bnbCode);
+  await read(bnbCode, {}, "/");
+  await read(historicalCode(fixture.address), evidenceHeaders);
+  await read([bnbCode, { ...fixture.logs, id: 2 }], evidenceHeaders);
+  await read(
+    { jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] },
+    evidenceHeaders
+  );
+  await read(
+    { ...bnbCode, params: [bnbCode.params[0], "0x1fff"] },
+    evidenceHeaders
+  );
+  assert.equal(archive.hits(), 0);
+  assert.equal(fixture.counts.freeDispatches, 6);
+  assert.equal(
+    (await (await read(bnbCode, evidenceHeaders)).json()).result,
+    "0x6001"
+  );
+  assert.equal(archive.hits(), 1);
+  assert.equal(fixture.counts.paidDispatches, 0);
+  const metrics = await fixture.metrics();
+  assert.equal(metrics.freeEndpoints.bnbArchive[0].successes, 1);
+  assert.equal(JSON.stringify(metrics).includes(archive.url.href), false);
+});
+
+test("BNB archive pacing reserves each provider once across competing requests", async () => {
+  const first = await archiveEndpoint("0x6001");
+  const second = await archiveEndpoint("0x6002");
+  const fixture = await historicalUnifiedProxyFixture({
+    chainId: 56,
+    freeFirstPaidFallback: true,
+    bnbArchiveUpstreams: [first, second]
+  });
+  const results = await Promise.all(
+    [1, 2].map(
+      async () =>
+        (await (await fixture.request(bnbCode, evidenceHeaders)).json()).result
+    )
+  );
+  assert.deepEqual(results.sort(), ["0x6001", "0x6002"]);
+  assert.equal((await fixture.request(bnbCode, evidenceHeaders)).status, 200);
+  assert.deepEqual([first.hits(), second.hits()], [1, 1]);
+  assert.equal(fixture.counts.paidDispatches, 1);
+  assert.deepEqual(fixture.counts.chargedMethods, ["eth_getCode"]);
+});
+
+test("BNB archive failure rotates, recovers and leaves regular reads available", async () => {
+  const first = await archiveEndpoint(
+    (attempt) => (attempt === 1 ? 403 : "0x6001"),
+    1
+  );
+  const second = await archiveEndpoint("0x6002");
+  const fixture = await historicalUnifiedProxyFixture({
+    chainId: 56,
+    freeFirstPaidFallback: true,
+    bnbArchiveUpstreams: [first, second]
+  });
+  const read = () => fixture.request(bnbCode, evidenceHeaders);
+  assert.equal((await (await read()).json()).result, "0x6002");
+  assert.deepEqual([first.hits(), second.hits()], [1, 1]);
+  assert.equal(fixture.counts.paidDispatches, 0);
+  assert.equal(
+    (await fixture.request(historicalCode(fixture.address), evidenceHeaders))
+      .status,
+    200
+  );
+  assert.equal(fixture.counts.freeDispatches, 1);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal((await (await read()).json()).result, "0x6001");
+  assert.deepEqual([first.hits(), second.hits()], [2, 1]);
+  assert.equal(fixture.counts.paidDispatches, 0);
+  assert.equal(
+    (await fixture.metrics()).preferredFreeEndpoints.orderProjection,
+    0
+  );
+});
+
+test("empty or failed BNB archive reads cannot bypass paid admission", async () => {
+  const first = await archiveEndpoint("0x");
+  const second = await archiveEndpoint(503);
+  const fixture = await historicalUnifiedProxyFixture({
+    chainId: 56,
+    freeFirstPaidFallback: true,
+    bnbArchiveUpstreams: [first, second],
+    budgetDenied: true
+  });
+  assert.equal((await fixture.request(bnbCode, evidenceHeaders)).status, 429);
+  assert.deepEqual([first.hits(), second.hits()], [1, 1]);
+  assert.equal(
+    (
+      await fixture.request(bnbCode, {
+        ...evidenceHeaders,
+        [unifiedRpcPermitHeader]: "wrong"
+      })
+    ).status,
+    403
+  );
+  assert.equal(fixture.counts.permitAttempts, 1);
+  assert.deepEqual(fixture.counts.chargedMethods, ["eth_getCode"]);
+  assert.equal(fixture.counts.paidDispatches, 0);
 });
 
 test("historical evidence bytecode uses the existing free pool without a paid permit", async () => {
