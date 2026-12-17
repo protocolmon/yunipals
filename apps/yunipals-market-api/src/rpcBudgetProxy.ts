@@ -7,6 +7,7 @@ import {
 } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import {
   isUnifiedRpcWorkload,
   unifiedRpcProfileHeader,
@@ -100,6 +101,7 @@ export type RpcBudgetProxyOptions = {
   freeUpstreams?: URL[];
   freeLogUpstreams?: URL[];
   freeOrderUpstreams?: URL[];
+  bnbArchiveUpstreams?: Array<{ url: URL; minimumIntervalMs: number }>;
   freeRecentBlocks?: bigint;
   freeRequestTimeoutMs?: number;
   freeOrderRequestTimeoutMs?: number;
@@ -195,6 +197,23 @@ export function readRpcBudgetProxyEnvironment(
   const freeOrderUpstreams = endpointList(
     input.MARKET_RPC_PROXY_FREE_ORDER_UPSTREAMS
   );
+  const archiveUrls = endpointList(
+    input.MARKET_RPC_PROXY_BNB_ARCHIVE_UPSTREAMS
+  );
+  const intervals =
+    input.MARKET_RPC_PROXY_BNB_ARCHIVE_MINIMUM_INTERVALS_MS?.split(",") ?? [];
+  if (
+    archiveUrls.length !== intervals.length ||
+    archiveUrls.length > 2 ||
+    intervals.some(
+      (value) => !/^[1-9][0-9]*$/.test(value) || Number(value) > 60000
+    )
+  )
+    throw new Error("Invalid BNB archive endpoint pacing.");
+  const bnbArchiveUpstreams = archiveUrls.map((url, index) => ({
+    url,
+    minimumIntervalMs: Number(intervals[index])
+  }));
   const bnbSelectivePrimaryIndices = selectiveIndices(
     input.MARKET_RPC_PROXY_BNB_SELECTIVE_PRIMARY_INDICES
   );
@@ -296,7 +315,8 @@ export function readRpcBudgetProxyEnvironment(
   for (const candidate of [
     ...freeUpstreams,
     ...freeLogUpstreams,
-    ...freeOrderUpstreams
+    ...freeOrderUpstreams,
+    ...archiveUrls
   ])
     if (
       candidate &&
@@ -348,6 +368,7 @@ export function readRpcBudgetProxyEnvironment(
     freeUpstreams,
     freeLogUpstreams,
     freeOrderUpstreams,
+    bnbArchiveUpstreams,
     freeRecentBlocks,
     freeRequestTimeoutMs,
     freeOrderRequestTimeoutMs,
@@ -640,7 +661,8 @@ function responseItems(result: DispatchedResponse) {
 
 function usableFreeResponse(
   result: DispatchedResponse,
-  calls: Array<JsonRpcRequest & { method: string }>
+  calls: Array<JsonRpcRequest & { method: string }>,
+  archiveRead: boolean
 ) {
   const items = responseItems(result);
   if (!items || items.length !== calls.length) return false;
@@ -650,6 +672,14 @@ function usableFreeResponse(
   return items.every((item) => {
     const call = callsById.get(JSON.stringify(item.id));
     if (!call) return false;
+    // Empty code is a legitimate response for some addresses, but cannot
+    // verify a Seaport event. Try the next archive on a missing code read.
+    if (archiveRead)
+      return (
+        item.jsonrpc === "2.0" &&
+        typeof item.result === "string" &&
+        /^0x(?:[a-f0-9]{2})+$/i.test(item.result)
+      );
     return !(
       freeNonNullResultMethods.has(call.method) &&
       (item.result === null || item.result === undefined)
@@ -851,7 +881,8 @@ function freeFailureDisposition(
 // may benefit from failover. Caller errors and contract reverts do not.
 function terminalRpcResponse(
   result: DispatchedResponse,
-  calls: Array<JsonRpcRequest & { method: string }>
+  calls: Array<JsonRpcRequest & { method: string }>,
+  archiveRead: boolean
 ) {
   if (result.status !== 200) return false;
   try {
@@ -866,7 +897,7 @@ function terminalRpcResponse(
           !calls.some((call) => call.id === item.id)
         )
           return false;
-        if ("result" in item) return item.result !== null;
+        if ("result" in item) return !archiveRead && item.result !== null;
         const error = item.error as
           | { code?: number; message?: string }
           | undefined;
@@ -1045,6 +1076,32 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
     options.freeUpstreams ??
     (options.freeUpstream ? [options.freeUpstream] : []);
   const primaryPool = endpointStates(primaryUrls);
+  // Bound sequential attempts within the receipt worker's RPC deadline.
+  const archives = options.bnbArchiveUpstreams ?? [];
+  const archiveUrls = archives.map(({ url }) => url);
+  const otherUrls = [
+    options.upstream,
+    ...primaryUrls,
+    ...(options.freeLogUpstreams ??
+      (options.freeLogUpstream ? [options.freeLogUpstream] : [])),
+    ...(options.freeOrderUpstreams ?? [])
+  ];
+  if (
+    archives.length &&
+    (!freeFirstPaidFallback ||
+      options.unifiedPolicy?.chainId !== 56 ||
+      archives.length > 2 ||
+      new Set(archiveUrls.map((url) => url.href)).size !== archives.length ||
+      archives.some(
+        ({ url, minimumIntervalMs }) =>
+          otherUrls.some((other) => other.href === url.href) ||
+          !Number.isSafeInteger(minimumIntervalMs) ||
+          minimumIntervalMs < 1 ||
+          minimumIntervalMs > 60000
+      ))
+  )
+    throw new Error("Invalid BNB archive endpoint configuration.");
+  const archivePool = endpointStates(archiveUrls);
   const selectiveConfigured =
     options.bnbSelectivePrimaryIndices !== undefined ||
     options.bnbSelectivePoolSha256 !== undefined;
@@ -1570,6 +1627,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
             saleReplay: salePool.map(endpointMetrics),
             unifiedSource: unifiedPools.unified_source.map(endpointMetrics),
             unifiedEvidence: unifiedPools.unified_evidence.map(endpointMetrics),
+            bnbArchive: archivePool.map(endpointMetrics),
             unifiedSourceLogs: sourceLogPool.map(endpointMetrics)
           },
           observedHead: observedHead?.toString() ?? null,
@@ -1797,24 +1855,40 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
         !unifiedSourceSelective &&
         unifiedWorkload === "unified_source" &&
         calls.some((call) => call.method === "eth_getLogs");
+      // Only a single, policy-admitted Seaport code read may leave the
+      // ordinary evidence pool. The worker verifies the chain-specific hash.
+      const call = calls[0];
+      const archiveRead =
+        archivePool.length > 0 &&
+        unifiedWorkload === "unified_evidence" &&
+        calls.length === 1 &&
+        call?.method === "eth_getCode" &&
+        Array.isArray(call.params) &&
+        typeof call.params[0] === "string" &&
+        call.params[0].toLowerCase() ===
+          seaportDeployment.address.toLowerCase() &&
+        (observedHead === undefined ||
+          BigInt(call.params[1]) + recentBlocks < observedHead);
       const orderRoute =
         workload === "order_projection" || workload === "foreground";
       const saleRoute = workload === "sale";
-      const freePool = unifiedSourceSelective
-        ? unifiedSourceSelectiveTransactions
-          ? selectiveTransactionPool
-          : selectivePool
-        : unifiedSourceLogs
-          ? sourceLogPool
-          : unifiedWorkload
-            ? unifiedPools[unifiedWorkload]
-            : orderRoute
-              ? orderPool
-              : saleRoute
-                ? salePool
-                : logsOnly
-                  ? logPool
-                  : primaryPool;
+      const freePool = archiveRead
+        ? archivePool
+        : unifiedSourceSelective
+          ? unifiedSourceSelectiveTransactions
+            ? selectiveTransactionPool
+            : selectivePool
+          : unifiedSourceLogs
+            ? sourceLogPool
+            : unifiedWorkload
+              ? unifiedPools[unifiedWorkload]
+              : orderRoute
+                ? orderPool
+                : saleRoute
+                  ? salePool
+                  : logsOnly
+                    ? logPool
+                    : primaryPool;
       const boundedUnifiedSource =
         unifiedWorkload === "unified_source" &&
         calls.every((call) => {
@@ -1918,7 +1992,11 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                     : logsOnly
                       ? preferredLogs
                       : preferredSourcePrimary;
-            let available = availableFreeEndpoints(freePool, preferred);
+            // Archive providers are ordered and never change other workloads' preferences.
+            const available = availableFreeEndpoints(
+              freePool,
+              archiveRead ? 0 : preferred
+            );
             if (workload === "foreground")
               available.sort(
                 (left, right) =>
@@ -1972,15 +2050,25 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 selected.state.probeInFlight
               )
                 continue;
+              // Reserve before yielding. Concurrent requests skip this archive
+              // until the response and its configured interval have elapsed.
+              const archive = archiveRead
+                ? archives[selected.index]
+                : undefined;
+              if (archive) {
+                if (selected.state.nextDispatchAt > Date.now()) continue;
+                selected.state.nextDispatchAt = Infinity;
+              }
               const probing = selected.state.retryAt > 0;
               if (probing) selected.state.probeInFlight = true;
               const failuresBefore = selected.state.failures;
               try {
-                await paceFreeDispatch(
-                  selected.state,
-                  workload,
-                  unifiedSourceSelectiveHeaders
-                );
+                if (!archive)
+                  await paceFreeDispatch(
+                    selected.state,
+                    workload,
+                    unifiedSourceSelectiveHeaders
+                  );
                 if (selected.state.retryAt > Date.now()) continue;
                 const free = await boundedDispatch(
                   selected.state.url,
@@ -1994,7 +2082,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                   workload,
                   sourceRequest ? { signal: sourceRequest.signal } : undefined
                 );
-                if (usableFreeResponse(free, calls)) {
+                if (usableFreeResponse(free, calls, archiveRead)) {
                   result = free;
                   // A response from an older concurrent request must not clear
                   // a circuit opened by a more recent failure.
@@ -2007,7 +2095,8 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                   if (unifiedSourceLogs)
                     preferredSourceLogs =
                       (selected.index + 1) % freePool.length;
-                  else if (orderRoute) preferredOrder = selected.index;
+                  else if (orderRoute && !archive)
+                    preferredOrder = selected.index;
                   else if (saleRoute)
                     preferredSale = (selected.index + 1) % freePool.length;
                   else if (logsOnly)
@@ -2045,7 +2134,10 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 rejectedFreeResponse ??= free;
                 selected.state.failures++;
                 let disposition = freeFailureDisposition(free);
-                if (freeFirstPaidFallback && terminalRpcResponse(free, calls)) {
+                if (
+                  freeFirstPaidFallback &&
+                  terminalRpcResponse(free, calls, archiveRead)
+                ) {
                   // Reverts and invalid caller arguments are not outages.
                   result = free;
                   break;
@@ -2100,11 +2192,14 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
                 )
                   coolDown(selected.state, freeFailureCooldownMs);
               } finally {
+                if (archive)
+                  selected.state.nextDispatchAt =
+                    Date.now() + archive.minimumIntervalMs;
                 if (probing) selected.state.probeInFlight = false;
               }
               if (unifiedSourceLogs)
                 preferredSourceLogs = (selected.index + 1) % freePool.length;
-              else if (orderRoute)
+              else if (orderRoute && !archive)
                 preferredOrder = (selected.index + 1) % freePool.length;
               else if (saleRoute)
                 preferredSale = (selected.index + 1) % freePool.length;
@@ -2246,6 +2341,7 @@ async function main() {
     freeUpstreams: environment.freeUpstreams,
     freeLogUpstreams: environment.freeLogUpstreams,
     freeOrderUpstreams: environment.freeOrderUpstreams,
+    bnbArchiveUpstreams: environment.bnbArchiveUpstreams,
     freeRecentBlocks: environment.freeRecentBlocks,
     freeRequestTimeoutMs: environment.freeRequestTimeoutMs,
     freeOrderRequestTimeoutMs: environment.freeOrderRequestTimeoutMs,

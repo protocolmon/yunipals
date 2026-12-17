@@ -38,6 +38,32 @@ configured and supervised independently. API startup does not apply migrations.
 Production admission checks require healthy workers and appropriate policy/scope
 configuration; a successful build alone does not enable order admission.
 
+### Optional BNB archive providers
+
+The shared gateway can use a separate free pool for historical Seaport
+bytecode checks. Configure only the chain 56 gateway with an approved unified
+profile and `MARKET_RPC_PROXY_FREE_FIRST_PAID_FALLBACK=true`. Keep the regular
+free pool and its ordering unchanged. Set both variables privately.
+
+- `MARKET_RPC_PROXY_BNB_ARCHIVE_UPSTREAMS` takes one or two comma-separated
+  HTTPS URLs in preference order. Use distinct endpoints outside the existing
+  pools. Alchemy Public and NodeFlare are candidates. Check historical
+  `eth_getCode` support and current provider terms before enabling them.
+- `MARKET_RPC_PROXY_BNB_ARCHIVE_MINIMUM_INTERVALS_MS` takes one interval per URL
+  in the same order, in whole milliseconds from 1 to 60000. For example,
+  `1000,10000` allows a one-second pause after the first provider replies and
+  ten seconds after the second. Pacing is per gateway process. Account for
+  other clients sharing the same IP.
+
+Only single, block-pinned Seaport `eth_getCode` calls from `unified_evidence`
+use this pool outside the recent block window or before a head is observed.
+The gateway skips busy, paced or cooling providers and falls back to the
+existing paid route if none can serve the request. Replay permits, spending
+limits and the worker's runtime hash check still apply. Inspect
+`freeEndpoints.bnbArchive` on the local metrics endpoint for per-provider
+successes, failures and cooldowns. Remove both variables to restore ordinary
+routing.
+
 ## BNB on-chain order discovery
 
 Set `MARKET_BNB_DISCOVERY_START_BLOCK` on the **marketplace worker** to the BNB
