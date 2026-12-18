@@ -4,7 +4,6 @@ import { after, before, test } from "node:test";
 import { BnbFulfillmentService } from "@/bnb/fulfillment";
 import { BnbAdmissionService } from "@/bnb/admission";
 import { inspectBnbAdmission } from "@/bnb/chain";
-import { zeroAddress } from "viem";
 import { BnbRecoveryService } from "@/bnb/recovery";
 import { createApp } from "@/app";
 import { readEnvironment } from "@/environment";
@@ -30,7 +29,13 @@ test("empty-signature BNB orders require Seaport validation at the inspected blo
     now: () => now
   };
   await assert.rejects(
-    inspectBnbAdmission(item.client, input, item.summary, item.indexed, options),
+    inspectBnbAdmission(
+      item.client,
+      input,
+      item.summary,
+      item.indexed,
+      options
+    ),
     /order_not_validated/
   );
   item.state.validated = true;
@@ -121,32 +126,30 @@ test("owner authorization gates preparation and fulfillment before executable wo
 });
 
 test("real signatures and exact components commit with their reconciliation job using the restricted role", async () => {
-  for (const side of ["listing", "offer"] as const) {
-    const item = await setup(side);
-    const prepared = await item.service.prepare(item.draft);
-    const published = await item.service.submit({
-      ...item.request,
-      preparationId: prepared.id
-    });
-    assert.equal(published.persisted, true);
-    assert.equal(published.order.side, side);
-    const rows = await owner.query(
-      `SELECT signature,components,publication_state FROM yunipals_market.orders WHERE chain_id=56 AND order_hash=$1`,
-      [item.input.hash.toLowerCase()]
-    );
-    assert.equal(rows.rows[0].signature, item.request.signature);
-    assert.deepEqual(rows.rows[0].components, item.request.order);
-    assert.equal(rows.rows[0].publication_state, "accepted");
-    assert.equal(
-      (
-        await owner.query(
-          "SELECT id FROM yunipals_market.job WHERE kind='bnb_order_reconcile' AND deduplication_key=$1",
-          [item.input.hash.toLowerCase()]
-        )
-      ).rowCount,
-      1
-    );
-  }
+  const item = await setup();
+  const prepared = await item.service.prepare(item.draft);
+  const published = await item.service.submit({
+    ...item.request,
+    preparationId: prepared.id
+  });
+  assert.equal(published.persisted, true);
+  assert.equal(published.order.side, "listing");
+  const rows = await owner.query(
+    `SELECT signature,components,publication_state FROM yunipals_market.orders WHERE chain_id=56 AND order_hash=$1`,
+    [item.input.hash.toLowerCase()]
+  );
+  assert.equal(rows.rows[0].signature, item.request.signature);
+  assert.deepEqual(rows.rows[0].components, item.request.order);
+  assert.equal(rows.rows[0].publication_state, "accepted");
+  assert.equal(
+    (
+      await owner.query(
+        "SELECT id FROM yunipals_market.job WHERE kind='bnb_order_reconcile' AND deduplication_key=$1",
+        [item.input.hash.toLowerCase()]
+      )
+    ).rowCount,
+    1
+  );
 });
 
 test("concurrent retries acknowledge one accepted order and one durable job", async () => {
@@ -245,68 +248,8 @@ test("HTTP admission uses durable storage and paused trading retains unsigned ca
   assert.equal(unknown.status, 404);
 });
 
-test("fulfillment quotes simulate exact native and WBNB settlement for the actor at the checked block", async () => {
-  for (const side of ["listing", "offer"] as const) {
-    const item = await setup(side);
-    const prepared = await item.service.prepare(item.draft);
-    await item.service.submit({ ...item.request, preparationId: prepared.id });
-    const service = new BnbFulfillmentService(runtime, item.client, policy, {
-      confirmations: 20n,
-      indexerMaxAgeMs: 720000,
-      now: () => now
-    });
-    const actor = side === "listing" ? buyer.address : seller.address;
-    const checksBeforeQuote = item.state.canonicalChecks;
-    const quote = await service.quote(item.input.hash, { actor, lifecycle: 0 });
-    assert.equal(item.state.canonicalChecks - checksBeforeQuote, 1);
-    assert.equal(quote.actor, actor);
-    assert.deepEqual(quote.order, item.request.order);
-    assert.equal(quote.signature, item.request.signature);
-    assert.equal(BigInt(quote.expiresAt), BigInt(Math.floor(now / 1000)) + 60n);
-    const simulation = item.state.simulations[0]!;
-    assert.equal(
-      simulation.functionName,
-      side === "listing" ? "fulfillOrder" : "fulfillBasicOrder"
-    );
-    assert.equal(simulation.account, actor);
-    assert.equal(simulation.value ?? 0n, side === "listing" ? 10n ** 18n : 0n);
-    assert.equal(simulation.blockNumber, 121n);
-    if (side === "listing") {
-      item.state.nativeBalance = 0n;
-      await assert.rejects(
-        service.quote(item.input.hash, { actor, lifecycle: 0 }),
-        /buyer_funding_required/
-      );
-      item.state.nativeBalance = 10n ** 18n;
-    }
-    const originalBlockHash = item.state.blockHash;
-    item.state.simulationReorg = true;
-    await assert.rejects(
-      service.quote(item.input.hash, { actor, lifecycle: 0 }),
-      /observation_expired/
-    );
-    item.state.simulationReorg = false;
-    item.state.blockHash = originalBlockHash;
-    item.state.simulationFails = true;
-    await assert.rejects(
-      service.quote(item.input.hash, { actor, lifecycle: 0 }),
-      /simulation RPC failure/
-    );
-    item.state.simulationFails = false;
-    item.state.cancelled = true;
-    await assert.rejects(
-      service.quote(item.input.hash, { actor, lifecycle: 0 }),
-      /order_invalidated/
-    );
-    await assert.rejects(
-      service.quote(item.input.hash, { actor, lifecycle: 1 }),
-      /asset_changed/
-    );
-  }
-});
-
-test("offer preflight validates maker state before requesting approval and refuses an unsimulated quote", async () => {
-  const item = await setup("offer");
+test("fulfillment quotes simulate exact native listing settlement for the actor at the checked block", async () => {
+  const item = await setup();
   const prepared = await item.service.prepare(item.draft);
   await item.service.submit({ ...item.request, preparationId: prepared.id });
   const service = new BnbFulfillmentService(runtime, item.client, policy, {
@@ -314,40 +257,67 @@ test("offer preflight validates maker state before requesting approval and refus
     indexerMaxAgeMs: 720000,
     now: () => now
   });
-  item.state.approved = zeroAddress;
-  const request = { actor: seller.address, lifecycle: 0 };
-  assert.equal(
-    (await service.preflight(item.input.hash, request)).needsNftApproval,
-    true
+  const actor = buyer.address;
+  const checksBeforeQuote = item.state.canonicalChecks;
+  const quote = await service.quote(item.input.hash, { actor, lifecycle: 0 });
+  assert.equal(item.state.canonicalChecks - checksBeforeQuote, 1);
+  assert.equal(quote.actor, actor);
+  assert.deepEqual(quote.order, item.request.order);
+  assert.equal(quote.signature, item.request.signature);
+  assert.equal(BigInt(quote.expiresAt), BigInt(Math.floor(now / 1000)) + 60n);
+  const simulation = item.state.simulations[0]!;
+  assert.equal(simulation.functionName, "fulfillOrder");
+  assert.equal(simulation.account, actor);
+  assert.equal(simulation.value ?? 0n, 10n ** 18n);
+  assert.equal(simulation.blockNumber, 121n);
+  item.state.nativeBalance = 0n;
+  await assert.rejects(
+    service.quote(item.input.hash, { actor, lifecycle: 0 }),
+    /buyer_funding_required/
+  );
+  item.state.nativeBalance = 10n ** 18n;
+  const originalBlockHash = item.state.blockHash;
+  item.state.simulationReorg = true;
+  await assert.rejects(
+    service.quote(item.input.hash, { actor, lifecycle: 0 }),
+    /observation_expired/
+  );
+  item.state.simulationReorg = false;
+  item.state.blockHash = originalBlockHash;
+  item.state.simulationFails = true;
+  await assert.rejects(
+    service.quote(item.input.hash, { actor, lifecycle: 0 }),
+    /simulation RPC failure/
+  );
+  item.state.simulationFails = false;
+  item.state.cancelled = true;
+  await assert.rejects(
+    service.quote(item.input.hash, { actor, lifecycle: 0 }),
+    /order_invalidated/
   );
   await assert.rejects(
-    service.quote(item.input.hash, request),
-    /nft_approval_required/
-  );
-  assert.equal(item.state.simulations.length, 0);
-  item.state.balance = 0n;
-  await assert.rejects(
-    service.preflight(item.input.hash, request),
-    /offer_funding_required/
-  );
-  item.state.balance = 10n ** 18n;
-  item.state.approved = seaportDeployment.address;
-  assert.equal(
-    (await service.preflight(item.input.hash, request)).needsNftApproval,
-    false
-  );
-  assert.equal(
-    (await service.quote(item.input.hash, request)).orderHash,
-    item.input.hash
+    service.quote(item.input.hash, { actor, lifecycle: 1 }),
+    /asset_changed/
   );
   await assert.rejects(
-    service.preflight(item.input.hash, { ...request, actor: buyer.address }),
+    service.preflight(item.input.hash, { actor: seller.address, lifecycle: 0 }),
     /self_trade_rejected/
   );
   await assert.rejects(
-    service.preflight(item.input.hash, { ...request, calldata: "0x" }),
+    service.preflight(item.input.hash, { actor, lifecycle: 0, calldata: "0x" }),
     /invalid_fulfillment_request/
   );
+});
+
+test("BNB cannot prepare or submit buyer offers", async () => {
+  const item = await setup("offer");
+  await assert.rejects(item.service.prepare(item.draft), {
+    code: "market_unavailable"
+  });
+  await assert.rejects(item.service.submit(item.request), {
+    code: "market_unavailable"
+  });
+  assert.equal(item.state.simulations.length, 0);
 });
 
 test("competing prepared prices cannot both enter the same maker/asset/side orderbook scope", async () => {

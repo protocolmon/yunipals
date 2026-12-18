@@ -14,6 +14,7 @@ import {
   zeroAddress,
   zeroHash
 } from "viem";
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import { seaportEventAbi } from "@protopals/yunipals-market-core/seaportEvents";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -23,14 +24,12 @@ import {
   seaportDeployment
 } from "../src/lib/marketplace/registry.ts";
 import {
-  createItemOffer,
   createNativeListing,
   seaportOrderHash,
   seaportReadAbi,
   seaportSigningData,
   seaportWriteAbi,
-  seaportFulfillmentOrder,
-  seaportBasicOfferParameters
+  seaportFulfillmentOrder
 } from "../src/lib/marketplace/seaport.ts";
 import {
   decodeSeaportOrder,
@@ -209,7 +208,7 @@ try {
       fees: [{ recipient: feeRecipient, amount: fee }]
     };
     order =
-      side === "listing" ? createNativeListing(input) : createItemOffer(input);
+      side === "listing" ? createNativeListing(input) : legacyOfferFixture(input);
     signature = await seller.signTypedData(
       seaportSigningData(
         {
@@ -802,6 +801,7 @@ try {
     await page.goto(`${values.url}/collection/bnb/${tokenId}`, {
       waitUntil: "domcontentloaded"
     });
+    await page.locator("#yunipal-tab-market").click();
     await page.getByRole("button", { name: "List for sale", exact: true }).click();
     await page.getByLabel("Buyer pays (BNB)", { exact: true }).fill("0.1");
     await page.getByRole("button", { name: "Review listing", exact: true }).click();
@@ -945,6 +945,7 @@ try {
   pass(
     "connected account menu owns collection, orders and wallet settings with keyboard dismissal"
   );
+  await page.locator("#yunipal-tab-market").click();
   await page.getByRole("button", { name: "Buy", exact: true }).click();
   await page.getByRole("dialog", { name: "Review purchase" }).waitFor();
   await page.keyboard.press("Escape");
@@ -1007,6 +1008,7 @@ try {
     .locator("details[open] > summary")
     .click();
   pass("page refresh recovers and verifies the submitted purchase receipt");
+  await page.locator("#yunipal-tab-market").click();
   await page
     .getByRole("button", { name: "List for sale", exact: true })
     .click();
@@ -1025,6 +1027,7 @@ try {
     .click();
   advertisedDuration = "2592000";
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#yunipal-tab-market").click();
   await page
     .getByRole("button", { name: "List for sale", exact: true })
     .click();
@@ -1244,270 +1247,13 @@ try {
   pass(
     "a failed publication retains cancellation data for a real BNB maker signature"
   );
-  await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
-    encodeFunctionData({
-      abi: parseAbi(["function deposit() payable"]),
-      functionName: "deposit"
-    }),
-    price
-  );
-  await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
-    encodeFunctionData({
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [protocol, price]
-    })
-  );
-  await transaction(
-    buyer.address,
-    collection,
-    encodeFunctionData({
-      abi: erc721Abi,
-      functionName: "approve",
-      args: [zeroAddress, tokenId]
-    })
-  );
+  // Model an old API that still returns offers and advertises both capabilities.
   await prepare("offer");
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Accept offer", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Accept offer", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Approve this NFT", exact: true })
-    .click();
-  await page
-    .getByText(
-      "NFT approval confirmed. Review and accept the offer when ready.",
-      { exact: true }
-    )
-    .waitFor();
-  assert.equal(
-    (
-      await client.readContract({
-        address: collection,
-        abi: erc721Abi,
-        functionName: "getApproved",
-        args: [tokenId]
-      })
-    ).toLowerCase(),
-    protocol.toLowerCase()
-  );
-  const paymentBefore = await client.readContract({
-    address: bnbOfferCurrency.address,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: [buyer.address]
-  });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Accept offer", exact: true })
-    .click();
-  await page
-    .getByText("Offer acceptance confirmed.", { exact: true })
-    .waitFor();
-  assert.equal((await getOwner()).toLowerCase(), seller.address.toLowerCase());
-  assert.equal(
-    (await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [buyer.address]
-    })) - paymentBefore,
-    price - fee
-  );
-  pass(
-    "browser offer acceptance performs an explicit NFT approval and receives exact WBNB proceeds"
-  );
-  await page
-    .getByRole("button", { name: "Close trade review", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Make an offer", exact: true })
-    .click();
-  await page.getByLabel("Offer amount (WBNB)", { exact: true }).fill("0.2");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Review offer", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Wrap 0.1025 BNB", exact: true })
-    .waitFor();
-  await page.screenshot({ path: "/tmp/yunipals-marketplace-offer-review.png" });
-  assert.equal(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth
-    ),
-    true
-  );
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Wrap 0.1025 BNB", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve 0.2 WBNB", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign and publish offer", exact: true })
-    .click();
-  await page.getByText("Offer published.", { exact: true }).waitFor();
-  assert.equal(walletSignatures, 3);
-  const [, createdOffer] = [...publishedOrders.entries()].find(
-    ([, entry]) => entry.order.offer[0].itemType === 1
-  );
-  assert.equal(
-    await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [buyer.address]
-    }),
-    2n * 10n ** 17n
-  );
-  assert.equal(
-    await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [buyer.address, protocol]
-    }),
-    2n * 10n ** 17n
-  );
-  await page
-    .getByRole("button", { name: "Close order review", exact: true })
-    .click();
-  pass(
-    "browser offer creation wraps only the WBNB deficit and approves the exact offered amount before signing"
-  );
-  const offerSnapshot = await rpc("evm_snapshot");
-  try {
-    const sellerBalance = await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [seller.address]
-    });
-    const feesBefore = await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [feeRecipient]
-    });
-    await transaction(
-      seller.address,
-      protocol,
-      encodeFunctionData({
-        abi: seaportWriteAbi,
-        functionName: "fulfillBasicOrder",
-        args: [
-          seaportBasicOfferParameters(
-            createdOffer.order,
-            createdOffer.signature
-          )
-        ]
-      })
-    );
-    assert.equal((await getOwner()).toLowerCase(), buyer.address.toLowerCase());
-    assert.equal(
-      (await client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [seller.address]
-      })) - sellerBalance,
-      195n * 10n ** 15n
-    );
-    assert.equal(
-      (await client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [feeRecipient]
-      })) - feesBefore,
-      5n * 10n ** 15n
-    );
-  } finally {
-    assert.equal(await rpc("evm_revert", [offerSnapshot]), true);
-  }
-  pass(
-    "the offer signed through the browser settles the NFT and exact WBNB seller and fee proceeds"
-  );
-  await page.getByRole("button", { name: "Change price", exact: true }).click();
-  await page.getByLabel("Offer amount (WBNB)", { exact: true }).fill("0.25");
-  await page.getByRole("button", { name: "Review offer", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Cancel previous order", exact: true })
-    .click();
-  await page
-    .getByText(
-      "Previous order cancelled. Review the replacement before signing.",
-      { exact: true }
-    )
-    .waitFor();
-  assert.equal(
-    (
-      await client.readContract({
-        address: protocol,
-        abi: seaportReadAbi,
-        functionName: "getOrderStatus",
-        args: [seaportOrderHash(createdOffer.order)]
-      })
-    )[1],
-    true
-  );
-  assert.equal(walletSignatures, 3);
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Wrap 0.05 BNB", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve 0.25 WBNB", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign and publish offer", exact: true })
-    .click();
-  await page.getByText("Offer published.", { exact: true }).waitFor();
-  assert.equal(walletSignatures, 4);
-  const [repricedOfferHash] = [...publishedOrders.entries()].find(
-    ([, entry]) =>
-      entry.order.offer[0].itemType === 1 &&
-      entry.order.offer[0].startAmount === 25n * 10n ** 16n
-  );
-  await page
-    .getByRole("button", { name: "Close order review", exact: true })
-    .click();
-  pass(
-    "mobile offer repricing cancels first, wraps the additional deficit and raises the exact allowance"
-  );
-  await page.getByRole("button", { name: "Cancel offer", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Confirm cancellation", exact: true })
-    .click();
-  await page.getByText("Order cancelled onchain.", { exact: true }).waitFor();
-  assert.equal(
-    (
-      await client.readContract({
-        address: protocol,
-        abi: seaportReadAbi,
-        functionName: "getOrderStatus",
-        args: [repricedOfferHash]
-      })
-    )[1],
-    true
-  );
-  await page
-    .getByRole("button", { name: "Close cancellation review", exact: true })
-    .click();
-  pass(
-    "a published offer can be cancelled directly from the token page on mobile"
-  );
+  await page.locator("#yunipal-tab-market").click();
+  await page.getByText("No active listings.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /offer/i }).count(), 0);
+  pass("Legacy buyer offers are absent from the BNB token page");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(
@@ -1516,6 +1262,15 @@ try {
     true
   );
   pass("token trading view fits a mobile viewport without horizontal overflow");
+  await transaction(
+    buyer.address,
+    collection,
+    encodeFunctionData({
+      abi: erc721Abi,
+      functionName: "transferFrom",
+      args: [buyer.address, seller.address, tokenId]
+    })
+  );
   await page.evaluate(
     (records) => {
       for (const [key, value] of records)
@@ -1811,138 +1566,14 @@ try {
     .waitFor();
   historyHidden = false;
   tradingPaused = false;
-  const ownerOffer = await seedOwnerOrder(60_000n, "offer");
-  await page.getByRole("button", { name: "Offers made", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Refresh orders", exact: true })
-    .click();
-  const offerRow = page
-    .getByRole("listitem")
-    .filter({ hasText: ownerOffer.orderHash });
-  await offerRow
-    .getByRole("button", { name: "Change price", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByLabel("Offer amount (WBNB)", { exact: true })
-    .fill("0.12");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Review offer", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Cancel previous order", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Sign and publish offer", exact: true })
-    .click();
-  await page.getByText("Offer published.", { exact: true }).waitFor();
   assert.equal(
-    (
-      await client.readContract({
-        address: protocol,
-        abi: seaportReadAbi,
-        functionName: "getOrderStatus",
-        args: [ownerOffer.orderHash]
-      })
-    )[1],
-    true
+    await page.getByRole("button", { name: /Offers (made|received)/i }).count(),
+    0
   );
-  await page
-    .getByRole("button", { name: "Close order review", exact: true })
-    .click();
-  pass(
-    "offers made can be repriced from wallet history with cancellation before the replacement signature"
-  );
-  await transaction(
-    seller.address,
-    collection,
-    encodeFunctionData({
-      abi: erc721Abi,
-      functionName: "transferFrom",
-      args: [seller.address, buyer.address, tokenId]
-    })
-  );
-  await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
-    encodeFunctionData({
-      abi: parseAbi(["function deposit() payable"]),
-      functionName: "deposit"
-    }),
-    price
-  );
-  await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
-    encodeFunctionData({
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [protocol, price]
-    })
-  );
-  await prepare("offer");
-  await page
-    .getByRole("button", { name: "Offers received", exact: true })
-    .click();
-  const incoming = page
-    .getByRole("listitem")
-    .filter({ hasText: seaportOrderHash(order) });
-  await incoming
-    .getByRole("button", { name: "Accept offer", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Accept offer", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve this NFT", exact: true })
-    .click();
-  await page
-    .getByText(
-      "NFT approval confirmed. Review and accept the offer when ready.",
-      { exact: true }
-    )
-    .waitFor();
-  const beforeReceived = await client.readContract({
-    address: bnbOfferCurrency.address,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: [buyer.address]
-  });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Accept offer", exact: true })
-    .click();
-  await page
-    .getByText("Offer acceptance confirmed.", { exact: true })
-    .waitFor();
-  assert.equal((await getOwner()).toLowerCase(), seller.address.toLowerCase());
-  assert.equal(
-    (await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [buyer.address]
-    })) - beforeReceived,
-    price - fee
-  );
-  await page
-    .getByRole("button", { name: "Close trade review", exact: true })
-    .click();
-  pass(
-    "offers received can be approved and accepted from wallet history with exact WBNB proceeds"
-  );
-  await page.getByRole("button", { name: "Offers made", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Refresh orders", exact: true })
-    .click();
-  await page
-    .getByRole("list", { name: "Offers made orders", exact: true })
-    .getByRole("button", { name: "Cancel offer", exact: true })
+  await page.getByRole("button", { name: "Listings", exact: true }).click();
+  await rows
+    .first()
+    .getByRole("button", { name: "Cancel listing", exact: true })
     .click();
   await page.getByRole("dialog").waitFor();
   activeAccount = seller.address;
@@ -1954,7 +1585,7 @@ try {
   await page.getByText("No orders in this view.", { exact: true }).waitFor();
   assert.equal(
     await page
-      .getByRole("list", { name: "Offers made orders", exact: true })
+      .getByRole("list", { name: "Listings orders", exact: true })
       .count(),
     0
   );

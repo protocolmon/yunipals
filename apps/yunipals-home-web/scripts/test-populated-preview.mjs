@@ -281,7 +281,7 @@ try {
       const href = await cards().first().getAttribute("href");
       await visit(href);
       await page
-        .getByRole("region", { name: "Listings and offers", exact: true })
+        .getByRole("region", { name: "Listings", exact: true })
         .waitFor();
       await page
         .getByText("Buying and selling are not available on this chain yet.", {
@@ -377,7 +377,7 @@ try {
         .getByRole("heading", { name: "My orders", exact: true })
         .waitFor();
       await page
-        .getByText("Connect your wallet to review your listings and offers.", {
+        .getByText("Connect your wallet to review your listings.", {
           exact: true
         })
         .waitFor();

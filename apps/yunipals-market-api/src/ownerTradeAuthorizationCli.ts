@@ -78,25 +78,13 @@ async function main() {
       `${temporary}/authorization/owner-trade-schedule.env`,
       common
     );
-    if (
-      hasAction(authorization.schedule, "bnb", [
-        "createListing",
-        "createOffer",
-        "buy",
-        "acceptOffer"
-      ])
-    )
+    if (hasAction(authorization.schedule, "bnb", ["createListing", "buy"]))
       await privateWrite(
         `${temporary}/authorization/bnb.env`,
         `MARKET_BNB_TRADING_AUTHORIZATION=${digest}\n`
       );
     for (const chain of ["ethereum", "base", "polygon"] as const)
-      if (
-        hasAction(authorization.schedule, chain, [
-          "createListing",
-          "createOffer"
-        ])
-      )
+      if (hasAction(authorization.schedule, chain, ["createListing"]))
         await privateWrite(
           `${temporary}/authorization/publish-${chain}.env`,
           `MARKET_OPENSEA_PUBLICATION_AUTHORIZATION=${digest}\n`

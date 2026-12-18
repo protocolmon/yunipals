@@ -137,9 +137,8 @@ export function resolveOpenSeaCollectionPolicy(
       throw new OpenSeaPolicyError("provider_collection_disabled");
     const pricing = record(data.pricing_currencies);
     const listingCurrency = payment(pricing.listing_currency, input.chain);
-    const offerCurrency = payment(pricing.offer_currency, input.chain);
-    if (offerCurrency !== getAddress(openseaCurrencies[input.chain].address))
-      throw new Error("Unsupported offer currency.");
+    // Retain the legacy policy field without depending on provider bid metadata.
+    const offerCurrency = getAddress(openseaCurrencies[input.chain].address);
     const providerFees = array(
       data.fees,
       (item) => {

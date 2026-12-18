@@ -9,6 +9,7 @@ import {
 import {
   decodeValidatedPublication,
   supportedValidatedPublication,
+  validatedCollectionAddress,
   validatedComponentsAtCounter,
   type ValidatedPublication
 } from "@protopals/yunipals-market-core/bnbDiscovery";
@@ -501,13 +502,8 @@ export async function runSharedBnbDiscoveryPass(
           topics: event.topics as readonly Hex[],
           data: event.data as Hex
         });
-        const item =
-          publication.parameters.offer[0]?.itemType === 2
-            ? publication.parameters.offer[0]
-            : publication.parameters.consideration[0];
         if (
-          item?.itemType !== 2 ||
-          getAddress(item.token).toLowerCase() !== collection
+          validatedCollectionAddress(publication)?.toLowerCase() !== collection
         )
           continue;
         const summary = supportedValidatedPublication(

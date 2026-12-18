@@ -195,7 +195,7 @@ test("price parsing rejects rounding, exponent notation and nonpositive values",
     assert.throws(() => parseOrderPrice(value), value);
 });
 
-test("creation requests exact NFT approval, WBNB wrapping deficit, and limited currency approval", async () => {
+test("listing creation requests only the necessary NFT approval", async () => {
   const listing = setup();
   assert.equal(
     (await inspectOrderCreation(listing.client, listing.intent, listing.source))
@@ -208,27 +208,7 @@ test("creation requests exact NFT approval, WBNB wrapping deficit, and limited c
       .prerequisite?.kind,
     "approve-nft"
   );
-  const offer = setup("offer");
-  offer.state.balance = offer.fixture.input.totalPrice / 4n;
-  const wrapping = (
-    await inspectOrderCreation(offer.client, offer.intent, offer.source)
-  ).prerequisite;
-  assert.equal(wrapping?.kind, "wrap");
-  assert.equal(wrapping?.value, (offer.fixture.input.totalPrice * 3n) / 4n);
-  offer.state.balance = offer.fixture.input.totalPrice;
-  offer.state.allowance = 0n;
-  const approval = (
-    await inspectOrderCreation(offer.client, offer.intent, offer.source)
-  ).prerequisite;
-  assert.equal(approval?.kind, "approve-currency");
-  assert.ok(approval && "amount" in approval);
-  assert.equal(approval.amount, offer.fixture.input.totalPrice);
-  offer.state.allowance = offer.fixture.input.totalPrice;
-  assert.equal(
-    (await inspectOrderCreation(offer.client, offer.intent, offer.source))
-      .prerequisite,
-    null
-  );
+  assert.throws(() => setup("offer"), /Unsupported order side/);
 });
 
 test("hidden, stale-owner, unavailable, counter-changed and filled assets cannot be signed", async () => {

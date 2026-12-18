@@ -6,7 +6,7 @@ import {
   type ServerResponse
 } from "node:http";
 import test from "node:test";
-import { getAddress, zeroAddress } from "viem";
+import { zeroAddress } from "viem";
 
 import { OpenSeaClient, OpenSeaError } from "@/opensea/client";
 import {
@@ -85,29 +85,32 @@ test("OpenSea HTTP paths and wire casing preserve exact identities on all three 
     authorizePublication: async () => {}
   });
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    for (const side of ["listing", "offer"] as const) {
-      current = publicationFixture(chain, side);
-      const result = await client.publish(current);
-      assert.equal(result.state, "acknowledged");
-      assert.equal(
-        requests.at(-1)!.path,
-        `/api/v2/orders/${chain}/seaport/${side === "listing" ? "listings" : "offers"}`
-      );
-      assert.deepEqual(
-        requests.at(-1)!.body,
-        snapshotOpenSeaPublication(current).body
-      );
-      const found = await client.lookup(current.summary);
-      assert.equal(found!.orderHash, current.summary.orderHash);
-      assert.equal(found!.order.counter, (2n ** 100n).toString());
-      assert.equal(found!.order.salt, (2n ** 200n).toString());
-      assert.equal(
-        requests.at(-1)!.path,
-        `/api/v2/orders/chain/${chain}/protocol/${current.summary.protocolAddress}/${current.summary.orderHash}`
-      );
-    }
+    assert.deepEqual(await client.publish(publicationFixture(chain, "offer")), {
+      state: "not_sent",
+      code: "publication_disabled"
+    });
+    const side = "listing";
+    current = publicationFixture(chain, side);
+    const result = await client.publish(current);
+    assert.equal(result.state, "acknowledged");
+    assert.equal(
+      requests.at(-1)!.path,
+      `/api/v2/orders/${chain}/seaport/listings`
+    );
+    assert.deepEqual(
+      requests.at(-1)!.body,
+      snapshotOpenSeaPublication(current).body
+    );
+    const found = await client.lookup(current.summary);
+    assert.equal(found!.orderHash, current.summary.orderHash);
+    assert.equal(found!.order.counter, (2n ** 100n).toString());
+    assert.equal(found!.order.salt, (2n ** 200n).toString());
+    assert.equal(
+      requests.at(-1)!.path,
+      `/api/v2/orders/chain/${chain}/protocol/${current.summary.protocolAddress}/${current.summary.orderHash}`
+    );
   }
-  assert.equal(requests.length, 12);
+  assert.equal(requests.length, 6);
 });
 
 test("acceptance recomputes components and rejects altered NFT, fees, maker, chain and unsafe counters", () => {
@@ -381,34 +384,33 @@ test("provider origins, paths and fulfillment payloads are constrained", async (
     fixtureOrigin: mock.origin
   });
   await assert.rejects(client.getCollection("../api-key"));
-  for (const side of ["listing", "offer"] as const) {
-    const { summary } = publicationFixture("polygon", side);
-    await client.fulfillment(summary, fixtureActor);
-    assert.deepEqual(requests.at(-1), {
-      path: `/api/v2/${side === "listing" ? "listings" : "offers"}/fulfillment_data`,
-      body: {
-        [side]: {
-          hash: summary.orderHash,
-          chain: "polygon",
-          protocol_address: summary.protocolAddress
-        },
-        fulfiller: { address: fixtureActor },
-        units_to_fill: "1",
-        include_optional_creator_fees: false,
-        ...(side === "listing"
-          ? { recipient: fixtureActor }
-          : {
-              consideration: {
-                asset_contract_address: getAddress(
-                  summary.asset.contractAddress
-                ),
-                token_id: "42"
-              }
-            })
-      }
-    });
-  }
-  assert.equal(requests.length, 2);
+  const side = "listing";
+  await assert.rejects(
+    client.fulfillment(
+      publicationFixture("polygon", "offer").summary,
+      fixtureActor
+    )
+  );
+  await assert.rejects(
+    client.listCollectionOrders({ side: "offer", slug: "yunipals", limit: 50 })
+  );
+  const { summary } = publicationFixture("polygon", side);
+  await client.fulfillment(summary, fixtureActor);
+  assert.deepEqual(requests.at(-1), {
+    path: `/api/v2/listings/fulfillment_data`,
+    body: {
+      [side]: {
+        hash: summary.orderHash,
+        chain: "polygon",
+        protocol_address: summary.protocolAddress
+      },
+      fulfiller: { address: fixtureActor },
+      units_to_fill: "1",
+      include_optional_creator_fees: false,
+      recipient: fixtureActor
+    }
+  });
+  assert.equal(requests.length, 1);
 });
 
 test("quota reservations precede HTTP and distinguish unsent publication from lost response accounting", async (t) => {

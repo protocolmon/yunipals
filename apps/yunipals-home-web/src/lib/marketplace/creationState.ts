@@ -1,4 +1,4 @@
-import { erc20Abi, erc721Abi, getAddress, type PublicClient } from "viem";
+import { erc721Abi, getAddress, type PublicClient } from "viem";
 
 import type {
   MarketAsset,
@@ -13,18 +13,13 @@ import {
 import type { PublicationIntent } from "@/lib/marketplace/orderPublication";
 import type { OpenSeaOrderPolicy } from "@/lib/marketplace/openseaOrderPolicy";
 import { assertOpenSeaCreationPolicy } from "@/lib/marketplace/openseaPublication";
-import {
-  buildOpenSeaApproval,
-  buildOpenSeaWrap
-} from "@/lib/marketplace/openseaActions";
+import { buildOpenSeaApproval } from "@/lib/marketplace/openseaActions";
 import {
   isOpenSeaChain,
-  openSeaCurrency,
   openseaConduit
 } from "@/lib/marketplace/openseaRegistry";
 import { assertOpenSeaDeployment } from "@/lib/marketplace/openseaTradeState";
 import {
-  bnbOfferCurrency,
   marketplaceAssetKey,
   seaportDeployment
 } from "@/lib/marketplace/registry";
@@ -33,7 +28,6 @@ import {
   type SeaportOrderComponents
 } from "@/lib/marketplace/seaport";
 import {
-  buildBnbCurrencyAction,
   buildBnbNftApproval,
   buildSeaportCancellation,
   type MarketTransactionIntent
@@ -61,17 +55,15 @@ export async function inspectOrderCreation(
   const viaOpenSea = isOpenSeaChain(chain);
   if (viaOpenSea !== "chain" in source.policy)
     throw new Error("Unexpected order policy source.");
-  const checked =
+  const side =
     "chain" in source.policy
-      ? {
-          side: intent.summary.side,
-          grossAmount: BigInt(intent.summary.grossAmount)
-        }
-      : validateOwnSeaportOrder(intent.order, source.policy);
+      ? intent.summary.side
+      : validateOwnSeaportOrder(intent.order, source.policy).side;
   const { asset } = source;
-  const action = checked.side === "listing" ? "createListing" : "createOffer";
+  if (side !== "listing" || intent.order.offer[0]?.itemType !== 2)
+    throw new Error("Only listings can be published.");
   if (
-    !source.capabilities[chain]?.[action] ||
+    !source.capabilities[chain]?.createListing ||
     asset.availability.evidence !== "current"
   )
     throw new Error("New orders are temporarily unavailable.");
@@ -121,21 +113,15 @@ export async function inspectOrderCreation(
       "Ownership is still syncing. Refresh the NFT before signing."
     );
   const owns = getAddress(owner) === getAddress(intent.order.offerer);
-  if (checked.side === "listing" ? !owns : owns)
-    throw new Error(
-      checked.side === "listing"
-        ? "Only the current NFT owner can list it."
-        : "You already own this NFT."
-    );
+  if (!owns) throw new Error("Only the current NFT owner can list it.");
   if (counter !== intent.order.counter || status[1] || status[2] > 0n)
     throw new Error("The order counter or status changed. Review a new order.");
   if (viaOpenSea)
     await assertOpenSeaDeployment(client, block.number, intent.order.zone, [
       spender
     ]);
-  const orders = checked.side === "listing" ? asset.listings : asset.offers;
   if (
-    orders.some(
+    asset.listings.some(
       (order) =>
         getAddress(order.maker) === getAddress(intent.order.offerer) &&
         order.orderHash.toLowerCase() !== intent.orderHash.toLowerCase() &&
@@ -149,7 +135,7 @@ export async function inspectOrderCreation(
     );
   if (replacing) {
     if (
-      replacing.side !== checked.side ||
+      replacing.side !== "listing" ||
       getAddress(replacing.maker) !== getAddress(intent.order.offerer) ||
       marketplaceAssetKey(replacing.asset) !== marketplaceAssetKey(intent.asset)
     )
@@ -174,103 +160,35 @@ export async function inspectOrderCreation(
         prerequisite: cancellation
       };
   }
-  if (checked.side === "listing") {
-    const [operator, approved] = await Promise.all([
-      client.readContract({
-        address: intent.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "isApprovedForAll",
-        args: [intent.order.offerer, spender],
-        blockNumber: block.number
-      }),
-      client.readContract({
-        address: intent.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "getApproved",
-        args: [BigInt(intent.asset.tokenId)],
-        blockNumber: block.number
-      })
-    ]);
-    return {
-      blockNumber: block.number,
-      timestamp: block.timestamp,
-      prerequisite:
-        operator || getAddress(approved) === getAddress(spender)
-          ? null
-          : viaOpenSea
-            ? buildOpenSeaApproval(intent.asset, intent.order.offerer, {
-                kind: "nft",
-                token: intent.asset.contractAddress,
-                tokenId: intent.asset.tokenId,
-                spender
-              })
-            : buildBnbNftApproval(intent.asset, intent.order.offerer)
-    };
-  }
-  const currency = viaOpenSea
-    ? openSeaCurrency(chain, intent.summary.currency.address)
-    : bnbOfferCurrency;
-  const [balance, allowance] = await Promise.all([
+  const [operator, approved] = await Promise.all([
     client.readContract({
-      address: currency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [intent.order.offerer],
+      address: intent.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "isApprovedForAll",
+      args: [intent.order.offerer, spender],
       blockNumber: block.number
     }),
     client.readContract({
-      address: currency.address,
-      abi: erc20Abi,
-      functionName: "allowance",
-      args: [intent.order.offerer, spender],
+      address: intent.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "getApproved",
+      args: [BigInt(intent.asset.tokenId)],
       blockNumber: block.number
     })
   ]);
-  if (viaOpenSea && balance < checked.grossAmount) {
-    if (!openSeaCurrency(chain, currency.address).canWrapNative)
-      throw new Error(
-        "You need more WETH on Polygon for this offer. Native POL cannot be wrapped into WETH."
-      );
-    if (
-      (await client.getBalance({
-        address: intent.order.offerer,
-        blockNumber: block.number
-      })) <
-      checked.grossAmount - balance
-    )
-      throw new Error("Your ETH balance does not cover the missing WETH.");
-  }
   return {
     blockNumber: block.number,
     timestamp: block.timestamp,
     prerequisite:
-      balance < checked.grossAmount
-        ? viaOpenSea
-          ? buildOpenSeaWrap(
-              chain,
-              intent.order.offerer,
-              currency.address,
-              checked.grossAmount - balance
-            )
-          : buildBnbCurrencyAction(
-              "wrap",
-              intent.order.offerer,
-              checked.grossAmount - balance
-            )
-        : allowance < checked.grossAmount
-          ? viaOpenSea
-            ? buildOpenSeaApproval(intent.asset, intent.order.offerer, {
-                kind: "currency",
-                token: currency.address,
-                spender,
-                amount: checked.grossAmount,
-                fundedByOffer: false
-              })
-            : buildBnbCurrencyAction(
-                "approve-currency",
-                intent.order.offerer,
-                checked.grossAmount
-              )
-          : null
+      operator || getAddress(approved) === getAddress(spender)
+        ? null
+        : viaOpenSea
+          ? buildOpenSeaApproval(intent.asset, intent.order.offerer, {
+              kind: "nft",
+              token: intent.asset.contractAddress,
+              tokenId: intent.asset.tokenId,
+              spender
+            })
+          : buildBnbNftApproval(intent.asset, intent.order.offerer)
   };
 }

@@ -25,7 +25,7 @@ test("browse expiry is bounded and reuse never extends the original lifetime", a
   assert.equal(policy.expiresAt, fixtureTimestamp + 300n);
 });
 
-test("shared listing and offer validators keep transaction freshness as their default", async () => {
+test("listing validators enforce transaction freshness and never authorize offers", async () => {
   for (const side of ["listing", "offer"] as const) {
     const item = await admissionFixture("ethereum", side);
     const check = (purpose?: "transaction" | "catalog") => {
@@ -39,6 +39,11 @@ test("shared listing and offer validators keep transaction freshness as their de
       );
     };
     item.policy.expiresAt = fixtureTimestamp + 300n;
+    if (side === "offer") {
+      assert.throws(() => check("catalog"));
+      assert.throws(() => check("transaction"));
+      continue;
+    }
     assert.doesNotThrow(() => check("catalog"));
     assert.throws(() =>
       checkOpenSeaOrder(item.input, item.policy, fixtureTimestamp)

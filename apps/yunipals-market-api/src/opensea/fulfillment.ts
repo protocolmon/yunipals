@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
 import {
   erc20Abi,
-  erc721Abi,
   getAddress,
   zeroAddress,
   type Address,
@@ -126,6 +125,8 @@ export class OpenSeaFulfillmentService {
       chain,
       hash
     );
+    if (candidate.summary.side !== "listing")
+      throw new OpenSeaOrderError("market_unavailable", 503);
     if (candidate.summary.lifecycle !== lifecycle)
       throw new OpenSeaOrderError("asset_changed");
     if (getAddress(candidate.summary.maker) === actor)
@@ -181,8 +182,6 @@ export class OpenSeaFulfillmentService {
         candidate.mintHash !== indexed.mint.transactionHash)
     )
       throw new OpenSeaOrderError("asset_changed");
-    if (summary.side === "offer" && indexed.owner !== actor)
-      throw new OpenSeaOrderError("fulfiller_ownership_mismatch");
     // Validate durable order/ownership evidence before fetching the short-lived
     // actor authorization. The final canonical check still fences this same block.
     const observed = await this.timed("chain_validation", () =>
@@ -365,60 +364,36 @@ export class OpenSeaFulfillmentService {
       )
         throw new OpenSeaOrderError("buyer_funding_required");
       for (const approval of trade.approvals) {
-        if (approval.kind === "nft") {
-          const [operator, approved] = await Promise.all([
-            client.readContract({
-              address: approval.token,
-              abi: erc721Abi,
-              functionName: "isApprovedForAll",
-              args: [intent.account, approval.spender],
-              blockNumber: observed.number
-            }),
-            client.readContract({
-              address: approval.token,
-              abi: erc721Abi,
-              functionName: "getApproved",
-              args: [BigInt(approval.tokenId)],
-              blockNumber: observed.number
-            })
-          ]);
-          if (
-            !operator &&
-            getAddress(approved) !== getAddress(approval.spender)
-          )
-            throw new OpenSeaOrderError("nft_approval_required");
-        } else {
-          const [balance, allowance] = await Promise.all([
-            client.readContract({
-              address: approval.token,
-              abi: erc20Abi,
-              functionName: "balanceOf",
-              args: [intent.account],
-              blockNumber: observed.number
-            }),
-            client.readContract({
-              address: approval.token,
-              abi: erc20Abi,
-              functionName: "allowance",
-              args: [intent.account, approval.spender],
-              blockNumber: observed.number
-            })
-          ]);
-          if (!approval.fundedByOffer && balance < approval.amount)
-            throw new OpenSeaOrderError("buyer_funding_required");
-          if (allowance < approval.amount)
-            throw new OpenSeaOrderError("currency_approval_required");
-        }
+        if (approval.kind === "nft" || approval.fundedByOffer)
+          throw new OpenSeaOrderError("provider_fulfillment_mismatch");
+        const [balance, allowance] = await Promise.all([
+          client.readContract({
+            address: approval.token,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [intent.account],
+            blockNumber: observed.number
+          }),
+          client.readContract({
+            address: approval.token,
+            abi: erc20Abi,
+            functionName: "allowance",
+            args: [intent.account, approval.spender],
+            blockNumber: observed.number
+          })
+        ]);
+        if (balance < approval.amount)
+          throw new OpenSeaOrderError("buyer_funding_required");
+        if (allowance < approval.amount)
+          throw new OpenSeaOrderError("currency_approval_required");
       }
     } catch (error) {
       if (
         !allowPrerequisites ||
         !(error instanceof OpenSeaOrderError) ||
-        ![
-          "buyer_funding_required",
-          "nft_approval_required",
-          "currency_approval_required"
-        ].includes(error.code)
+        !["buyer_funding_required", "currency_approval_required"].includes(
+          error.code
+        )
       )
         throw error;
       await checked.finish();

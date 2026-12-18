@@ -158,6 +158,7 @@ export async function retainOpenSeaCandidateInTransaction(
     hash: hex(input.admissionBlock.hash, 32)
   };
   const { summary, order, signature } = publication;
+  if (summary.side !== "listing") throw new Error("Unsupported order side.");
   const id = identity(summary.asset.chainId, summary.orderHash);
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
     `opensea-retain:${key(id, "0")}`
@@ -241,7 +242,7 @@ export async function scheduleOpenSeaSubmissions(
       `SELECT o.chain_id,o.order_hash,o.reconcile_generation::text AS generation,j.state AS job_state
       FROM yunipals_market.orders o LEFT JOIN yunipals_market.job j ON j.kind='opensea_submission'
         AND j.deduplication_key=o.chain_id::text||':'||o.order_hash||':'||o.reconcile_generation::text
-      WHERE o.source='opensea' AND o.chain_id IN (1,8453,137) AND o.protocol_address=$1
+      WHERE o.source='opensea' AND o.side='listing' AND o.chain_id IN (1,8453,137) AND o.protocol_address=$1
         AND o.publication_state IN ('pending','indeterminate') AND o.next_reconcile_at<=clock_timestamp()
         ${filter ? `AND o.chain_id=$2${filter.orderHash ? " AND o.order_hash=$3" : ""}` : ""}
       ORDER BY o.next_reconcile_at,o.chain_id,o.order_hash LIMIT ${limit} FOR UPDATE OF o SKIP LOCKED`,
@@ -360,6 +361,7 @@ export async function processOpenSeaSubmission(
   const input = await stored(pool, id);
   if (
     !input ||
+    input.publication.summary.side !== "listing" ||
     input.generation !== generation ||
     ["accepted", "rejected"].includes(input.state)
   )

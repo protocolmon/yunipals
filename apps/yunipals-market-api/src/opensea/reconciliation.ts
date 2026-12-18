@@ -186,7 +186,7 @@ export async function scheduleOpenSeaReconciliation(
         ON j.kind='opensea_order_reconcile' AND j.deduplication_key=
           o.chain_id::text||':'||o.order_hash||':'||o.reconcile_generation::text
       ${retainedStreamWakeSql.joins}
-      WHERE o.chain_id=$1 AND o.protocol_address=$2 AND o.source='opensea' AND o.publication_state='accepted'
+      WHERE o.chain_id=$1 AND o.side='listing' AND o.protocol_address=$2 AND o.source='opensea' AND o.publication_state='accepted'
         AND o.terminal_at IS NULL
         AND (o.next_reconcile_at<=clock_timestamp() OR (
           ${retainedStreamWakeSql.version}>o.stream_ack_seq AND coalesce(j.state,'') NOT IN ('pending','running')
@@ -207,7 +207,7 @@ export async function scheduleOpenSeaReconciliation(
           ON j.kind='opensea_order_reconcile' AND j.deduplication_key=
             o.chain_id::text||':'||o.order_hash||':'||o.reconcile_generation::text
         ${retainedStreamWakeSql.joins}
-        WHERE o.chain_id=$1 AND o.protocol_address=$2 AND o.source='opensea'
+        WHERE o.chain_id=$1 AND o.side='listing' AND o.protocol_address=$2 AND o.source='opensea'
           AND o.publication_state='accepted' AND o.bound_transfer_hash IS NOT NULL
           AND o.terminal_at IS NULL
           AND o.token_id IS NOT NULL AND ($3::text IS NULL OR o.order_hash=$3)
@@ -299,6 +299,7 @@ export async function reconcileOpenSeaJob(
   const retained = await readRetainedOpenSeaCandidate(pool, chainId, hash);
   if (
     !retained ||
+    retained.publication.summary.side !== "listing" ||
     retained.state !== "accepted" ||
     retained.generation !== generation
   ) {

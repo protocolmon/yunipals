@@ -85,9 +85,9 @@ export async function readOrderSources(
           THEN 'unavailable'
         WHEN s.caught_up_at IS NULL OR v.target_block IS NULL OR v.next_block<=v.target_block
           OR EXISTS (SELECT 1 FROM yunipals_market.bnb_discovered_order d
-            WHERE d.bound_lifecycle IS NULL AND d.end_time>extract(epoch FROM $1::timestamptz))
+            WHERE d.side='listing' AND d.bound_lifecycle IS NULL AND d.end_time>extract(epoch FROM $1::timestamptz))
           OR EXISTS (SELECT 1 FROM yunipals_market.bnb_discovered_order d
-            WHERE d.state IN ('active','unavailable','inconsistent')
+            WHERE d.side='listing' AND d.state IN ('active','unavailable','inconsistent')
               AND d.end_time>extract(epoch FROM $1::timestamptz)
               AND (d.state_observed_at IS NULL OR d.state_observed_at<
                 $1::timestamptz-interval '720 seconds'))
@@ -98,11 +98,11 @@ export async function readOrderSources(
         OR s.updated_at NOT BETWEEN $1::timestamptz-interval '720 seconds' AND $1::timestamptz+interval '30 seconds'
         THEN 'unavailable'
       WHEN s.caught_up_at IS NULL OR h.block_number IS NULL
-        OR EXISTS(SELECT 1 FROM yunipals_market.orders o WHERE o.chain_id=56 AND o.publication_state='accepted'
+        OR EXISTS(SELECT 1 FROM yunipals_market.orders o WHERE o.chain_id=56 AND o.side='listing' AND o.publication_state='accepted'
           AND (${orderObservationStaleSql} OR o.state_block_number IS NULL OR o.state_block_hash IS NULL
             OR (o.state='unavailable' AND (o.state_reason IS NULL OR o.state_reason NOT IN (
               'asset_changed','maker_ownership_mismatch','order_invalidated','nft_approval_required',
-              'offer_funding_required','invalid_maker_signature','order_policy_rejected','order_not_active')))))
+              'invalid_maker_signature','order_policy_rejected','order_not_active')))))
         THEN 'syncing' ELSE 'available' END AS status,
       jsonb_build_object('workerBlock',h.block_number::text,'workerHash',h.block_hash,'workerCheckedAt',h.checked_at,
         'indexerBlock',s.last_scanned_block::text,'indexerHash',s.last_scanned_hash,'indexerUpdatedAt',s.updated_at,
@@ -142,11 +142,7 @@ export async function readOrderSources(
           completedAt: item.listing_completed_at?.toISOString() ?? null,
           revision: item.listing_revision
         },
-        offers: {
-          status: item.offer_coverage,
-          completedAt: item.offer_completed_at?.toISOString() ?? null,
-          revision: item.offer_revision
-        }
+        offers: { status: "unavailable", completedAt: null, revision: null }
       }
     ]),
     [
@@ -160,7 +156,7 @@ export async function readOrderSources(
               ? "recovering"
               : "unavailable",
         listings: { status: bnbCoverage, completedAt: null, revision: null },
-        offers: { status: bnbCoverage, completedAt: null, revision: null }
+        offers: { status: "unavailable", completedAt: null, revision: null }
       }
     ]
   ]) as Record<MarketplaceChain, MarketChainAvailability>;
@@ -292,14 +288,12 @@ export class OrderReadService {
     const view = params.get("view") ?? "listings";
     const chain = params.get("chain") ?? "all";
     if (
-      !["listings", "offers-made", "offers-received", "history"].includes(
-        view
-      ) ||
+      !["listings", "history"].includes(view) ||
       (chain !== "all" && !Object.hasOwn(marketplaceChains, chain))
     )
       throw new BnbOrderError("invalid_wallet_query", 400);
     const page = parsePageRequest(params);
-    const query = `wallet:${wallet}:${chain}:${view}`;
+    const query = `wallet:listings-only:${wallet}:${chain}:${view}`;
     const selected = (
       Object.keys(marketplaceChains) as MarketplaceChain[]
     ).filter((name) => chain === "all" || name === chain);
@@ -328,8 +322,7 @@ export class OrderReadService {
           LIMIT 1
         ) t ON true
         WHERE o.protocol_address=$2 AND o.chain_id=ANY($3::integer[])
-          AND CASE WHEN $4='offers-received' THEN o.side='offer' AND o.maker<>$5 AND lower(t.owner)=$5 AND NOT t.burned
-            ELSE o.maker=$5 AND ($4='history' OR o.side=CASE WHEN $4='listings' THEN 'listing' ELSE 'offer' END) END
+          AND o.maker=$5 AND o.side='listing'
           AND CASE WHEN $4='history' THEN (${observedOrderStateSql}) NOT IN ('active','unavailable')
             ELSE (${observedOrderStateSql}) IN ('active','unavailable') END
         ORDER BY o.created_at DESC,o.chain_id,o.protocol_address,o.order_hash LIMIT $6`,
@@ -424,12 +417,7 @@ export class OrderReadService {
           revision: null
         },
         offers: {
-          status:
-            sourceStatus === "available"
-              ? ("complete" as const)
-              : sourceStatus === "syncing"
-                ? ("partial" as const)
-                : ("unavailable" as const),
+          status: "unavailable" as const,
           completedAt: null,
           revision: null
         }
@@ -462,15 +450,14 @@ export class OrderReadService {
           offers: []
         };
       const orders = await db.query<OrderRow>(
-        `WITH eligible AS (SELECT ${orderSummarySql} AS summary,o.recovery_components,o.side,${observedOrderStateSql} AS state,o.chain_id,o.protocol_address,o.contract_address,o.token_id::text,o.order_hash,o.maker,o.lifecycle,
-          $8::jsonb AS current_asset,row_number() OVER (PARTITION BY o.side
-            ORDER BY CASE WHEN o.side='listing' THEN o.gross_amount ELSE -o.gross_amount END,o.order_hash) AS rank
+        `SELECT ${orderSummarySql} AS summary,o.recovery_components,o.side,${observedOrderStateSql} AS state,o.chain_id,o.protocol_address,o.contract_address,o.token_id::text,o.order_hash,o.maker,o.lifecycle,
+          $8::jsonb AS current_asset
           FROM ${marketOrderRowsStatementSql()} o
         WHERE o.chain_id=$2 AND o.contract_address=$3 AND o.token_id=$4 AND o.protocol_address=$5
           AND o.browse_candidate AND o.lifecycle=$6
           AND (${observedOrderStateSql})='active' AND o.start_time<=extract(epoch FROM $1::timestamptz)
-          AND o.end_time>extract(epoch FROM $1::timestamptz) AND (o.side='offer' OR o.maker=$7)
-        ) SELECT * FROM eligible WHERE rank<=100 ORDER BY side,rank`,
+          AND o.end_time>extract(epoch FROM $1::timestamptz) AND o.maker=$7
+        ORDER BY o.gross_amount,o.order_hash LIMIT 100`,
         [
           observedAt,
           asset.chainId,
@@ -482,14 +469,7 @@ export class OrderReadService {
           current
         ]
       );
-      // Bound each side independently: popular offers cannot crowd out listings.
-      const items = orders.rows.map(readItem).map((item) => item.order);
-      const listings = items
-        .filter((order) => order.side === "listing")
-        .slice(0, 100);
-      const offers = items
-        .filter((order) => order.side === "offer")
-        .slice(0, 100);
+      const listings = orders.rows.map(readItem).map((item) => item.order);
       const response = {
         ...result,
         ...(readVersion === 2
@@ -502,11 +482,11 @@ export class OrderReadService {
                   : availability.listings.status === "partial"
                     ? ("updating" as const)
                     : ("unavailable" as const),
-              offerAvailability: availability.offers.status
+              offerAvailability: "unavailable" as const
             }
           : {}),
         listings,
-        offers
+        offers: []
       };
       if (
         Buffer.byteLength(JSON.stringify(response)) >

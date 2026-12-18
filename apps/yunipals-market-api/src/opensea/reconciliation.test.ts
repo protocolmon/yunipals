@@ -194,23 +194,15 @@ test("all three accepted chains require chain checks and recover when NFT approv
 
 test("retained catalog orders accept fresh browse policies and reject expired or oversized lifetimes", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    for (const side of ["listing", "offer"] as const) {
-      const item = await accepted(chain, side);
-      for (const remaining of [300n, 182n]) {
-        item.policy.expiresAt = fixtureTimestamp + remaining;
-        assert.equal((await reconcile(item)).state, "active");
-      }
-      item.policy.expiresAt = fixtureTimestamp;
-      assert.equal(
-        (await reconcile(item)).state_reason,
-        "order_policy_rejected"
-      );
-      item.policy.expiresAt = fixtureTimestamp + 301n;
-      assert.equal(
-        (await reconcile(item)).state_reason,
-        "order_policy_rejected"
-      );
+    const item = await accepted(chain);
+    for (const remaining of [300n, 182n]) {
+      item.policy.expiresAt = fixtureTimestamp + remaining;
+      assert.equal((await reconcile(item)).state, "active");
     }
+    item.policy.expiresAt = fixtureTimestamp;
+    assert.equal((await reconcile(item)).state_reason, "order_policy_rejected");
+    item.policy.expiresAt = fixtureTimestamp + 301n;
+    assert.equal((await reconcile(item)).state_reason, "order_policy_rejected");
   }
 });
 
@@ -391,14 +383,8 @@ test("terminal state survives provider/indexer failure and filled takes preceden
   }
 });
 
-test("funds, allowance, signature, policy and RPC failures do not permanently retire an order", async () => {
-  const item = await accepted("base", "offer", true);
-  item.state.balance = 0n;
-  assert.equal((await reconcile(item)).state_reason, "offer_funding_required");
-  item.state.balance = 10n ** 18n;
-  item.state.allowance = 0n;
-  assert.equal((await reconcile(item)).state_reason, "offer_funding_required");
-  item.state.allowance = 10n ** 18n;
+test("signature, policy and RPC failures do not permanently retire an order", async () => {
+  const item = await accepted("base", "listing", true);
   item.state.erc1271 = true;
   item.state.signatureValid = false;
   assert.equal((await reconcile(item)).state_reason, "invalid_maker_signature");

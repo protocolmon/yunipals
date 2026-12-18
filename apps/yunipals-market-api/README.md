@@ -76,6 +76,23 @@ Compare `rpc_draining`, optional `rpc_drain_cancel`, `rpc_drained` and
 `rpc_budget_closed` events to distinguish request delays from pool shutdown.
 These events report elapsed milliseconds and aggregate counts only.
 
+## OpenSea discovery and retries
+
+Apply marketplace migration 31 with the migration owner and roll out matching
+API and worker builds together. Readiness checks require an exact migration
+history. Scans already in progress keep their 50-order pages and cursors.
+New scans request up to 200 orders per page. If a response exceeds the byte
+limit, the worker retries that scan from the beginning with 50-order pages
+after backoff. Only a complete scan can mark previously present orders missing.
+Stream notifications remain pending during backoff.
+
+Marketplace discovery, reconciliation, publication and purchases support NFT
+listings only. OpenSea bid events are ignored, and BNB indexing skips buyer
+offers while advancing the chain cursor. Older offer scans and orders do not
+affect listing availability. The API preserves empty or disabled offer fields
+for older clients. Existing signatures, cancellation evidence and completed
+sales remain available. Stopping discovery does not cancel external orders.
+
 ## BNB on-chain order discovery
 
 Set `MARKET_BNB_DISCOVERY_START_BLOCK` on the **marketplace worker** to the BNB
@@ -147,7 +164,7 @@ Start an isolated Anvil BNB fork on `127.0.0.1:18647` and set
 targets, verifies that B's credentials cannot access A, and uses only public
 test wallet keys. It verifies a historic mint receipt via the BNB public
 dataseed, then tests real Seaport validation, listing purchase, cancellation,
-replacement and WBNB offer acceptance. Each installation rebuilds and serves
+replacement and exclusion of WBNB offers. Each installation rebuilds and serves
 the resulting orders from its own database; B's first rebuild runs after A's
 database pool is closed. Two separate HTTP API processes serve the same listing,
 and B continues after A stops. Only the isolated fork receives transactions.

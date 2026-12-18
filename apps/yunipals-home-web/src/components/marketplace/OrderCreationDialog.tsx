@@ -35,7 +35,6 @@ const button =
 export function OrderCreationDialog({
   asset,
   lifecycle,
-  side,
   replacing,
   name,
   returnFocus,
@@ -44,7 +43,6 @@ export function OrderCreationDialog({
 }: {
   asset: MarketAssetId;
   lifecycle: number;
-  side: "listing" | "offer";
   replacing?: MarketOrder;
   name: string;
   returnFocus: HTMLElement;
@@ -57,7 +55,7 @@ export function OrderCreationDialog({
   const expiryId = useId();
   const { address } = useAccount();
   const { openConnectModal } = useAnalyticsConnectModal("order-creation");
-  const creation = useOrderCreation({ asset, lifecycle, side, replacing });
+  const creation = useOrderCreation({ asset, lifecycle, replacing });
   const viaOpenSea = isOpenSeaChain(asset.chain);
   const policy = useQuery({
     queryKey: ["marketplace", "order-policy", asset.chain],
@@ -109,13 +107,11 @@ export function OrderCreationDialog({
   const summary = creation.intent?.summary;
   const prerequisite = creation.prerequisite;
   const paymentToken = isOpenSeaChain(asset.chain)
-    ? side === "offer"
-      ? openseaCurrencies[asset.chain].address
-      : (selectedCurrency ??
-        policy.data?.listingCurrencies[0] ??
-        (asset.chain === "polygon"
-          ? openseaCurrencies.polygon.address
-          : zeroAddress))
+    ? (selectedCurrency ??
+      policy.data?.listingCurrencies[0] ??
+      (asset.chain === "polygon"
+        ? openseaCurrencies.polygon.address
+        : zeroAddress))
     : undefined;
   const selectedPayment = (() => {
     if (!isOpenSeaChain(asset.chain) || !paymentToken) return undefined;
@@ -127,18 +123,9 @@ export function OrderCreationDialog({
   })();
   const currency =
     summary?.currency.symbol ??
-    (viaOpenSea
-      ? (selectedPayment?.symbol ?? "unsupported currency")
-      : side === "listing"
-        ? "BNB"
-        : "WBNB");
-  const wrapSymbol = viaOpenSea ? "ETH" : "BNB";
+    (viaOpenSea ? (selectedPayment?.symbol ?? "unsupported currency") : "BNB");
   const spenderName = viaOpenSea ? "OpenSea's transfer conduit" : "Seaport";
-  const title = replacing
-    ? "Change order price"
-    : side === "listing"
-      ? "List your Yunipal"
-      : "Make an offer";
+  const title = replacing ? "Change order price" : "List your Yunipal";
   useLayoutEffect(() => {
     const dialog = element.current;
     dialog?.showModal();
@@ -164,11 +151,9 @@ export function OrderCreationDialog({
         ? "Cancel previous order"
         : prerequisite?.kind === "approve-nft"
           ? "Approve this NFT"
-          : prerequisite?.kind === "wrap"
-            ? `Wrap ${formatUnits(prerequisite.amount, 18)} ${wrapSymbol}`
-            : prerequisite?.kind === "approve-currency"
-              ? `Approve ${formatUnits(prerequisite.amount, 18)} ${currency}`
-              : `${creation.bnbOnchain ? "Publish on chain" : "Sign and publish"} ${side === "listing" ? "listing" : "offer"}`;
+          : creation.bnbOnchain
+            ? "Publish on chain listing"
+            : "Sign and publish listing";
   return (
     <DialogSurface
       ref={element}
@@ -240,7 +225,6 @@ export function OrderCreationDialog({
             </p>
           )}
           {viaOpenSea &&
-            side === "listing" &&
             policy.data &&
             policy.data.listingCurrencies.length > 1 && (
               <div>
@@ -269,7 +253,7 @@ export function OrderCreationDialog({
             )}
           <div>
             <label htmlFor={priceId} className="text-sm font-bold">
-              {side === "listing" ? "Buyer pays" : "Offer amount"} ({currency})
+              Buyer pays ({currency})
             </label>
             <input
               id={priceId}
@@ -319,7 +303,7 @@ export function OrderCreationDialog({
             }
             className={cn(button, "bg-grape text-white")}
           >
-            Review {side === "listing" ? "listing" : "offer"}
+            Review listing
           </button>
         </form>
       ) : (
@@ -327,7 +311,7 @@ export function OrderCreationDialog({
           <>
             <dl className="mt-6 space-y-4 rounded-2xl border border-lavender/50 bg-lavender/10 p-4 text-sm [&_dt]:text-muted">
               <div className="flex justify-between gap-4">
-                <dt>{side === "listing" ? "Buyer pays" : "Your offer"}</dt>
+                <dt>Buyer pays</dt>
                 <dd className="break-all text-right font-bold">
                   {formatUnits(BigInt(summary.grossAmount), 18)} {currency}
                 </dd>
@@ -346,21 +330,19 @@ export function OrderCreationDialog({
                 </div>
               ))}
               <div className="flex justify-between gap-4">
-                <dt>{side === "listing" ? "You receive" : "Seller payment"}</dt>
+                <dt>You receive</dt>
                 <dd className="break-all text-right font-bold">
                   {formatUnits(
                     BigInt(summary.sellerProceeds) +
-                      (side === "listing"
-                        ? summary.fees.reduce(
-                            (total, fee) =>
-                              total +
-                              (getAddress(fee.recipient) ===
-                              getAddress(summary.maker)
-                                ? BigInt(fee.amount)
-                                : 0n),
-                            0n
-                          )
-                        : 0n),
+                      summary.fees.reduce(
+                        (total, fee) =>
+                          total +
+                          (getAddress(fee.recipient) ===
+                          getAddress(summary.maker)
+                            ? BigInt(fee.amount)
+                            : 0n),
+                        0n
+                      ),
                     18
                   )}{" "}
                   {currency}
@@ -387,17 +369,11 @@ export function OrderCreationDialog({
                 ? "Publishing on BNB Chain requires a network transaction; your wallet shows its gas fee before you confirm."
                 : "Your wallet shows network gas for each transaction."}
             </p>
-            {side === "offer" && (
-              <p className="mt-3 text-sm leading-relaxed text-muted">
-                Payment is in {currency}. Your funds remain in your wallet until
-                acceptance and are not reserved for this offer.
-              </p>
-            )}
             {prerequisite && (
               <div className="mt-4 rounded-2xl bg-lavender/25 p-4 text-sm leading-relaxed">
                 {prerequisite.kind === "cancel" ? (
                   <p>
-                    Cancel your previous {side} at{" "}
+                    Cancel your previous listing at{" "}
                     {formatUnits(BigInt(replacing!.grossAmount), 18)}{" "}
                     {replacing!.currency.symbol} first. Its cancellation must
                     confirm before you can publish the replacement. A competing
@@ -407,19 +383,6 @@ export function OrderCreationDialog({
                   <p>
                     Approve {spenderName} to transfer token #{asset.tokenId}.
                     You will review and publish the order separately.
-                  </p>
-                ) : prerequisite.kind === "wrap" ? (
-                  <p>
-                    Convert {formatUnits(prerequisite.amount, 18)} {wrapSymbol}{" "}
-                    into the same amount of {currency} in your wallet, then
-                    review the remaining steps.
-                  </p>
-                ) : prerequisite.kind === "approve-currency" ? (
-                  <p>
-                    Set the {currency} allowance for {spenderName} to{" "}
-                    {formatUnits(prerequisite.amount, 18)} {currency}. The
-                    approval can also be used by your other valid Seaport
-                    orders.
                   </p>
                 ) : null}
               </div>
@@ -456,7 +419,7 @@ export function OrderCreationDialog({
         creation.hash) && (
         <TransactionStatus
           className="mt-4"
-          title={side === "listing" ? "Listing status" : "Offer status"}
+          title="Listing status"
           tone={
             creation.stage === "error"
               ? "error"
@@ -476,7 +439,7 @@ export function OrderCreationDialog({
               {creation.published && (
                 <p>
                   {creation.published.status === "active"
-                    ? `${side === "listing" ? "Listing" : "Offer"} published.`
+                    ? `Listing published.`
                     : creation.bnbOnchain
                       ? "Publication confirmed on chain; the order is waiting for indexing."
                       : `Order saved. Current status: ${creation.published.status}.`}

@@ -95,6 +95,14 @@ test("stream configuration fixes the provider endpoint and rejects trading setti
     assert.throws(() => readOpenSeaStreamEnvironment(input));
 });
 
+test("buyer bids and collection or trait offers never trigger discovery", () => {
+  for (const type of ["item_received_bid", "collection_offer", "trait_offer"])
+    assert.equal(
+      parseOpenSeaStreamNotice(event({ order_hash: order }, type)),
+      null
+    );
+});
+
 test("validated stream events canonicalize redelivery and retain only reconciliation coordinates", () => {
   const first = parseOpenSeaStreamNotice(
     event({ order_hash: order, item: { nft_id: `base/${contract}/42` } })

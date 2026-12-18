@@ -15,8 +15,6 @@ export const PAGE_STATES = [
 export const MARKET_STATES = [
   { id: "empty", label: "No listings" },
   { id: "listed", label: "Listed" },
-  { id: "listed-only", label: "Listed, no offers" },
-  { id: "offers-only", label: "Offers, not listed" },
   { id: "owner", label: "Your Yunipal" },
   { id: "loading", label: "Loading" },
   { id: "unavailable", label: "Unavailable" },
@@ -57,7 +55,7 @@ function exampleWallet(seed: number) {
 
 export type SampleOrder = {
   id: string;
-  side: "listing" | "offer";
+  side: "listing";
   price: string;
   maker: string;
   expires: string;
@@ -80,20 +78,6 @@ export function exampleOrders(yunipal: SampleYunipal): SampleOrder[] {
       price: "0.42",
       maker: yunipal.owner,
       expires: "Ends in 6 days"
-    },
-    {
-      id: "offer-1",
-      side: "offer",
-      price: "0.35",
-      maker: exampleWallet(1),
-      expires: "Ends in 2 days"
-    },
-    {
-      id: "offer-2",
-      side: "offer",
-      price: "0.3",
-      maker: exampleWallet(2),
-      expires: "Ends in 9 hours"
     }
   ];
 }

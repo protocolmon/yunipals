@@ -195,7 +195,7 @@ export async function createRestoreHarness({ sourceUrl, sourcePool, client }) {
         )
       ).rows[0].count,
       "1",
-      "Capture the actual native receipt before the WBNB fill"
+      "Capture the actual native receipt before the resale"
     );
     expected = await fingerprint(sourcePool);
     const began = performance.now();
@@ -424,7 +424,7 @@ export async function createRestoreHarness({ sourceUrl, sourcePool, client }) {
       storageAndReplayMs: Math.round(performance.now() - startedAt)
     };
     pass(
-      "The restored worker replays the post-backup WBNB fill and exposes two canonical sale receipts through the actual API"
+      "The restored worker replays the post-backup resale and exposes two canonical sale receipts through the actual API"
     );
     const prefix = `${base}/v1/market/orders/bnb/${seaportDeployment.address}/${recoverable}`;
     const accepted = await fetch(prefix, {

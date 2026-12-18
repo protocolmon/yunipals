@@ -1,5 +1,4 @@
 import {
-  erc20Abi,
   erc721Abi,
   getAddress,
   parseAbiItem,
@@ -7,10 +6,7 @@ import {
   type PublicClient
 } from "viem";
 import type { OwnOrderSummary } from "@protopals/yunipals-market-core/orderPolicy";
-import {
-  bnbOfferCurrency,
-  seaportDeployment
-} from "@protopals/yunipals-market-core/registry";
+import { seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import { verifySeaportOrderMaker } from "@protopals/yunipals-market-core/verifyOrderMaker";
 
 import type { IndexedBnbAsset } from "@/bnb/indexer";
@@ -42,6 +38,8 @@ export async function inspectBnbAdmission(
   },
   protocolState?: BnbProtocolState
 ): Promise<BnbAdmissionObservation> {
+  if (summary.side !== "listing")
+    throw new BnbOrderError("market_unavailable", 503);
   const now = options.now ?? Date.now;
   const startedAt = now();
   if (
@@ -117,8 +115,7 @@ export async function inspectBnbAdmission(
   if (transfers.length || getAddress(owner) !== indexed.owner)
     throw new BnbOrderError("asset_still_syncing", 503);
   const owns = getAddress(owner) === getAddress(summary.maker);
-  if (summary.side === "listing" ? !owns : owns)
-    throw new BnbOrderError("maker_ownership_mismatch");
+  if (!owns) throw new BnbOrderError("maker_ownership_mismatch");
   if (
     state.counter !== input.order.counter ||
     state.cancelled ||
@@ -127,48 +124,27 @@ export async function inspectBnbAdmission(
     throw new BnbOrderError("order_invalidated");
   if (input.signature === "0x" && !state.validated)
     throw new BnbOrderError("order_not_validated");
-  if (summary.side === "listing") {
-    const [operator, approved] = await Promise.all([
-      client.readContract({
-        address: input.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "isApprovedForAll",
-        args: [summary.maker, seaportDeployment.address],
-        blockNumber: block.number
-      }),
-      client.readContract({
-        address: input.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "getApproved",
-        args: [summary.tokenId],
-        blockNumber: block.number
-      })
-    ]);
-    if (
-      !operator &&
-      getAddress(approved) !== getAddress(seaportDeployment.address)
-    )
-      throw new BnbOrderError("nft_approval_required");
-  } else {
-    const [balance, allowance] = await Promise.all([
-      client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [summary.maker],
-        blockNumber: block.number
-      }),
-      client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [summary.maker, seaportDeployment.address],
-        blockNumber: block.number
-      })
-    ]);
-    if (balance < summary.grossAmount || allowance < summary.grossAmount)
-      throw new BnbOrderError("offer_funding_required");
-  }
+  const [operator, approved] = await Promise.all([
+    client.readContract({
+      address: input.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "isApprovedForAll",
+      args: [summary.maker, seaportDeployment.address],
+      blockNumber: block.number
+    }),
+    client.readContract({
+      address: input.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "getApproved",
+      args: [summary.tokenId],
+      blockNumber: block.number
+    })
+  ]);
+  if (
+    !operator &&
+    getAddress(approved) !== getAddress(seaportDeployment.address)
+  )
+    throw new BnbOrderError("nft_approval_required");
   if (
     input.signature &&
     input.signature !== "0x" &&

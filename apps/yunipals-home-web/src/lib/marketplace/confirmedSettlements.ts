@@ -50,17 +50,15 @@ function confirmedToken(
     hidden: false
   };
 }
-function cachedToken(
-  client: QueryClient,
-  asset: ConfirmedSettlement["asset"]
-) {
+function cachedToken(client: QueryClient, asset: ConfirmedSettlement["asset"]) {
   for (const [, data] of client.getQueriesData<InfiniteData<CatalogPage>>({
     queryKey: ["marketplace", "catalog"]
   })) {
     const token = data?.pages
       .flatMap((page) => page.items)
-      .find((item) => marketplaceAssetKey(item.token) === marketplaceAssetKey(asset))
-      ?.token;
+      .find(
+        (item) => marketplaceAssetKey(item.token) === marketplaceAssetKey(asset)
+      )?.token;
     if (token) return token;
   }
 }
@@ -120,14 +118,14 @@ export function recordSettlement(
     synced: false
   };
   const token = cachedToken(client, entry.asset);
-  if (token)
-    entry.token = confirmedToken(token, entry.to, entry.blockNumber);
+  if (token) entry.token = confirmedToken(token, entry.to, entry.blockNumber);
   client.setQueryData(settlementsKey, [
     ...previous.filter(
       (item) =>
         item.id !== id &&
         !(
-          marketplaceAssetKey(item.asset) === marketplaceAssetKey(entry.asset) &&
+          marketplaceAssetKey(item.asset) ===
+            marketplaceAssetKey(entry.asset) &&
           BigInt(item.blockNumber) <= BigInt(entry.blockNumber)
         )
     ),
@@ -233,13 +231,10 @@ export function applySettlementsToAsset(
   const listings = data.listings.filter(
     (order) => !orderWasSettled(order, changes, transferBlock)
   );
-  const offers = data.offers.filter(
-    (order) => !orderWasSettled(order, changes, transferBlock)
-  );
   return {
     ...data,
     listings,
-    offers,
+    offers: [],
     listingState: listings.length
       ? data.listingState
       : data.listings.length

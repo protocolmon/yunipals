@@ -1,4 +1,5 @@
 import { zeroAddress, type Address } from "viem";
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import type { MarketOrder } from "@protopals/yunipals-market-core/marketOrder";
 import {
   openseaConduit,
@@ -10,7 +11,6 @@ import {
   seaportDeployment
 } from "@protopals/yunipals-market-core/registry";
 import {
-  createItemOffer,
   createNativeListing,
   seaportOrderHash
 } from "@protopals/yunipals-market-core/seaport";
@@ -48,7 +48,7 @@ export function publicationFixture(
   const base =
     side === "listing"
       ? createNativeListing({ ...fields, seller: fixtureMaker })
-      : createItemOffer({
+      : legacyOfferFixture({
           ...fields,
           buyer: fixtureMaker,
           paymentToken: currency

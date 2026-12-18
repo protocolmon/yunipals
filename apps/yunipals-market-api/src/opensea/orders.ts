@@ -186,23 +186,20 @@ export function checkOpenSeaOrder(
     if (input.policyVersion !== policy.version) throw new Error();
     const firstOffer = input.order.offer[0];
     const firstConsideration = input.order.consideration[0];
-    if (!firstOffer || !firstConsideration) throw new Error();
-    const listing = firstOffer.itemType === 2;
-    const grossAmount = listing
-      ? input.order.consideration.reduce(
-          (sum, item) => sum + item.startAmount,
-          0n
-        )
-      : firstOffer.startAmount;
+    if (firstOffer?.itemType !== 2 || !firstConsideration) throw new Error();
+    const grossAmount = input.order.consideration.reduce(
+      (sum, item) => sum + item.startAmount,
+      0n
+    );
     const intent = createOpenSeaPublicationIntent(
       {
         asset: input.asset,
         lifecycle: input.lifecycle,
         maker: input.order.offerer,
-        side: listing ? "listing" : "offer",
+        side: "listing",
         grossAmount,
         endTime: input.order.endTime,
-        currency: listing ? firstConsideration.token : firstOffer.token
+        currency: firstConsideration.token
       },
       { ...policy, expiresAt: input.order.startTime + 120n },
       { timestamp: input.order.startTime, counter: input.order.counter },

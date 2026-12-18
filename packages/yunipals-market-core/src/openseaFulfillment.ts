@@ -46,7 +46,7 @@ export type OpenSeaApproval =
     };
 export type OpenSeaTrade = {
   intent: {
-    kind: "buy" | "accept-offer";
+    kind: "buy";
     chainId: number;
     account: Address;
     to: Address;
@@ -144,8 +144,7 @@ function basicParameters(value: unknown) {
 function encodedBasic(
   order: SeaportOrderComponents,
   signature: Hex,
-  fulfillerConduitKey: Hex,
-  listing: boolean
+  fulfillerConduitKey: Hex
 ) {
   const first = order.consideration[0];
   const offered = order.offer[0];
@@ -159,8 +158,7 @@ function encodedBasic(
     offerToken: offered.token,
     offerIdentifier: offered.identifierOrCriteria,
     offerAmount: offered.startAmount,
-    basicOrderType:
-      (listing ? (first.itemType === 0 ? 0 : 2) : 4) * 4 + order.orderType,
+    basicOrderType: (first.itemType === 0 ? 0 : 2) * 4 + order.orderType,
     startTime: order.startTime,
     endTime: order.endTime,
     zoneHash: order.zoneHash,
@@ -182,6 +180,7 @@ export function buildOpenSeaFulfillment(
   nowSeconds: bigint
 ): OpenSeaTrade {
   if (
+    reviewed.side !== "listing" ||
     marketplaceAssetKey(quote.asset) !== marketplaceAssetKey(reviewed.asset) ||
     quote.lifecycle !== reviewed.lifecycle ||
     quote.orderHash.toLowerCase() !== reviewed.orderHash.toLowerCase() ||
@@ -202,7 +201,7 @@ export function buildOpenSeaFulfillment(
   if (!original) throw new Error("Missing original order.");
   const order = components(original.parameters);
   const signature = bytes(original.signature);
-  const { currency, fees } = bindOrder(order, reviewed);
+  const { currency } = bindOrder(order, reviewed);
   if (
     order.startTime > nowSeconds ||
     order.endTime <= nowSeconds ||
@@ -216,11 +215,9 @@ export function buildOpenSeaFulfillment(
     !same(address(transaction.to), seaportDeployment.address)
   )
     throw new Error("OpenSea returned a different settlement chain or target.");
-  const listing = reviewed.side === "listing";
-  const value =
-    listing && same(currency.address, zeroAddress)
-      ? BigInt(reviewed.grossAmount)
-      : 0n;
+  const value = same(currency.address, zeroAddress)
+    ? BigInt(reviewed.grossAmount)
+    : 0n;
   if (
     uint(transaction.value) !== value ||
     (transaction.value_hex !== undefined &&
@@ -244,7 +241,6 @@ export function buildOpenSeaFulfillment(
   }
   let data: Hex;
   let fulfillerKey: Hex;
-  let feesFromActor = false;
   if (
     method === "fulfillBasicOrder" ||
     method === "fulfillBasicOrder_efficient_6GL6yc"
@@ -252,7 +248,7 @@ export function buildOpenSeaFulfillment(
     exactFields(input, ["parameters"]);
     const parameters = basicParameters(input.parameters);
     fulfillerKey = parameters.fulfillerConduitKey;
-    const expected = encodedBasic(order, signature, fulfillerKey, listing);
+    const expected = encodedBasic(order, signature, fulfillerKey);
     data = encodeFunctionData({
       abi: seaportWriteAbi,
       functionName: method,
@@ -296,7 +292,6 @@ export function buildOpenSeaFulfillment(
     )
       throw new Error("OpenSea's fulfillment changes the signed order.");
     fulfillerKey = hex(input.fulfillerConduitKey, 32);
-    feesFromActor = !listing && fees > 0n;
     const parameters = seaportFulfillmentOrder(order, signature);
     if (advanced) {
       if (
@@ -345,24 +340,17 @@ export function buildOpenSeaFulfillment(
     throw new Error("Invalid OpenSea attribution suffix.");
   data = `${data}${suffix.slice(2)}`;
   const approvals: OpenSeaApproval[] = [];
-  if (!listing)
-    approvals.push({
-      kind: "nft",
-      token: reviewed.asset.contractAddress,
-      spender,
-      tokenId: reviewed.asset.tokenId
-    });
-  if ((listing && !same(currency.address, zeroAddress)) || feesFromActor)
+  if (!same(currency.address, zeroAddress))
     approvals.push({
       kind: "currency",
       token: currency.address,
       spender,
-      amount: listing ? BigInt(reviewed.grossAmount) : fees,
-      fundedByOffer: feesFromActor
+      amount: BigInt(reviewed.grossAmount),
+      fundedByOffer: false
     });
   return {
     intent: {
-      kind: listing ? "buy" : "accept-offer",
+      kind: "buy",
       chainId: reviewed.asset.chainId,
       account: getAddress(actor),
       to: seaportDeployment.address,

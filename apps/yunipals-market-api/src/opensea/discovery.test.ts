@@ -78,7 +78,7 @@ function envelope(
 }
 async function claim(
   chain: OpenSeaChain = "ethereum",
-  side: "listing" | "offer" = "listing"
+  side: "listing" = "listing"
 ) {
   const chainId = marketplaceChains[chain].chainId;
   if (!scans.some((s) => s.chainId === chainId && s.side === side))
@@ -107,16 +107,18 @@ const providerPage = (orders: unknown[], next: string | null = null) => ({
 test("scheduled discovery skips provider work during scan intervals, live leases and backoff", async () => {
   assert.equal(await isOpenSeaDiscoveryDue(db.runtime, "ethereum"), true);
   const listing = await claim("ethereum", "listing");
-  const offer = await claim("ethereum", "offer");
+  scans.push({ chainId: 1, side: "offer" });
+  await db.owner.query(
+    "INSERT INTO yunipals_market.opensea_discovery_scan(chain_id,side,collection_slug,run_id) VALUES(1,'offer','yunipals-ethereum',gen_random_uuid())"
+  );
   assert.equal(await isOpenSeaDiscoveryDue(db.runtime, "ethereum"), false);
-  for (const scan of [listing, offer])
-    await processOpenSeaDiscoveryPage(
-      db.runtime,
-      providerPage([]),
-      "ethereum",
-      scan,
-      { scanIntervalMs: 240000 }
-    );
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    providerPage([]),
+    "ethereum",
+    listing,
+    { scanIntervalMs: 240000 }
+  );
   assert.equal(await isOpenSeaDiscoveryDue(db.runtime, "ethereum"), false);
   await due();
   assert.equal(await isOpenSeaDiscoveryDue(db.runtime, "ethereum"), true);
@@ -295,11 +297,110 @@ test("collection GETs encode opaque cursors, bound pages and honor rate-limit re
     await assert.rejects(
       client.listCollectionOrders({ ...input, slug: "../other" })
     );
-    await assert.rejects(client.listCollectionOrders({ ...input, limit: 51 }));
+    await assert.rejects(client.listCollectionOrders({ ...input, limit: 201 }));
     assert.equal(requests.length, 4);
   } finally {
     await server.close();
   }
+});
+
+test("a full 200-listing page and its cursor commit together", async () => {
+  const side = "listing";
+  const orders = Array.from({ length: 201 }, (_, index) =>
+    envelope("ethereum", side, String(index + 1))
+  );
+  const requests: string[] = [];
+  const server = await fixtureProvider((req, res) => {
+    const url = new URL(req.url!, "http://fixture");
+    requests.push(url.search);
+    const first = !url.searchParams.has("next");
+    fixtureJsonResponse(res, {
+      listings: first ? orders.slice(0, 200) : orders.slice(200),
+      next: first ? "last" : null
+    });
+  });
+  try {
+    const client = new OpenSeaClient({
+      apiKey: "yunipals-fixture-only",
+      fixtureOrigin: server.origin
+    });
+    for (let page = 1; page <= 2; page++) {
+      if (page === 2) await due("ethereum", side);
+      const scan = await claim("ethereum", side);
+      const result = await processOpenSeaDiscoveryPage(
+        db.runtime,
+        client,
+        "ethereum",
+        scan
+      );
+      assert.equal(result.completed, page === 2);
+    }
+    assert.deepEqual(requests, ["?limit=200", "?limit=200&next=last"]);
+    const pages = await db.owner.query(
+      `SELECT order_count FROM yunipals_market.opensea_discovery_page
+          WHERE chain_id=1 AND side=$1 ORDER BY page_number`,
+      [side]
+    );
+    assert.deepEqual(pages.rows, [{ order_count: 200 }, { order_count: 1 }]);
+    assert.equal((await saved()).filter((r) => r.side === side).length, 201);
+  } finally {
+    await server.close();
+  }
+});
+
+test("oversized responses restart on smaller pages without hiding orders or mixing cursors", async () => {
+  const first = await claim();
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    providerPage([envelope()], "large-page-cursor"),
+    "ethereum",
+    first
+  );
+  await due();
+  const large = await claim();
+  assert.equal(large.page_size, 200);
+  const oversized = {
+    async listCollectionOrders() {
+      throw new OpenSeaError("provider_response_too_large", 200);
+    }
+  };
+  await assert.rejects(
+    processOpenSeaDiscoveryPage(db.runtime, oversized, "ethereum", large),
+    /provider_response_too_large/
+  );
+  assert.equal((await saved())[0].present, true);
+  await due();
+  const fresh = await claim();
+  assert.notEqual(fresh.run_id, large.run_id);
+  assert.equal(fresh.page_count, 0);
+  assert.equal(fresh.provider_cursor, null);
+  assert.equal(fresh.page_size, 50);
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    providerPage([], "small-page-cursor"),
+    "ethereum",
+    fresh
+  );
+  await due();
+  const resumed = await claim();
+  assert.equal(resumed.provider_cursor, "small-page-cursor");
+  assert.equal(resumed.page_size, 50);
+  await assert.rejects(
+    processOpenSeaDiscoveryPage(db.runtime, oversized, "ethereum", resumed),
+    /provider_response_too_large/
+  );
+  await due();
+  const retry = await claim();
+  assert.equal(retry.run_id, fresh.run_id);
+  assert.equal(retry.provider_cursor, resumed.provider_cursor);
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    providerPage([envelope()]),
+    "ethereum",
+    retry
+  );
+  await due();
+  assert.equal((await claim()).page_size, 200);
 });
 
 test("all chains retain missing signatures, explicit criteria and unsupported economics without inventing lifecycle or acceptance", async () => {
@@ -321,11 +422,15 @@ test("all chains retain missing signatures, explicit criteria and unsupported ec
     criterion.order_hash = seaportOrderHash(
       decodeOpenSeaParameters(criterion.protocol_data.parameters)
     );
-    await processOpenSeaDiscoveryPage(
-      db.runtime,
-      providerPage([criterion]),
-      chain,
-      await claim(chain, "offer")
+    await assert.rejects(
+      claimOpenSeaDiscovery(
+        db.runtime,
+        chain,
+        // @ts-expect-error Old callers cannot schedule a retired scan.
+        "offer",
+        "yunipals"
+      ),
+      /Invalid discovery scope/
     );
     const unsupported = parseOpenSeaDiscoveredOrder(criterion, chain, "offer");
     assert.equal(unsupported.classification, "criteria");
@@ -349,10 +454,9 @@ test("all chains retain missing signatures, explicit criteria and unsupported ec
       0
     );
     const status = await readOpenSeaDiscoveryStatus(db.runtime, chain);
-    assert.equal(status.scans.length, 2);
-    assert.equal(
-      status.scans.find((s) => s.side === "offer")!.unsupported_orders,
-      1
+    assert.deepEqual(
+      status.scans.map((scan) => scan.side),
+      ["listing"]
     );
   }
 });
@@ -612,6 +716,24 @@ test("only a complete subsequent scan marks absence; reappearance preserves the 
   )!;
   assert.equal(missing.present, false);
   assert.equal(missing.signature, "0x1234");
+  const missingVersion = async () =>
+    (
+      await db.owner.query(
+        `SELECT xmin::text,missing_since::text FROM yunipals_market.opensea_discovered_order
+          WHERE order_hash=$1`,
+        [first.order_hash]
+      )
+    ).rows[0];
+  const before = await missingVersion();
+  assert.ok(before.missing_since);
+  await due();
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    providerPage([second]),
+    "ethereum",
+    await claim()
+  );
+  assert.deepEqual(await missingVersion(), before);
   await due();
   first.protocol_data.signature = "0x";
   await processOpenSeaDiscoveryPage(
@@ -624,11 +746,16 @@ test("only a complete subsequent scan marks absence; reappearance preserves the 
     (r) => r.order_hash === first.order_hash
   )!;
   assert.equal(returned.present, true);
+  assert.equal(returned.missing_since, null);
   assert.equal(returned.signature, "0x1234");
 });
 
 test("a local quota rejection is reported apart from the stored code", async () => {
   const scan = await claim();
+  await db.owner.query(
+    `INSERT INTO yunipals_market.opensea_stream_wakeup(chain_id,target,version,reason)
+     VALUES(1,'scan',1,'item_listed')`
+  );
   await assert.rejects(
     processOpenSeaDiscoveryPage(
       db.runtime,
@@ -651,6 +778,18 @@ test("a local quota rejection is reported apart from the stored code", async () 
       error.detail === "local_quota" &&
       error.retryMs === 64000
   );
+  assert.equal(await isOpenSeaDiscoveryDue(db.runtime, "ethereum"), false);
+  assert.equal(
+    await claimOpenSeaDiscovery(
+      db.runtime,
+      "ethereum",
+      "listing",
+      "yunipals-ethereum"
+    ),
+    null
+  );
+  await due();
+  assert.equal((await claim()).stream_scan_seq, "1");
   const status = (await readOpenSeaDiscoveryStatus(db.runtime, "ethereum"))
     .scans[0]!;
   assert.equal(status.last_error_code, "provider_busy");

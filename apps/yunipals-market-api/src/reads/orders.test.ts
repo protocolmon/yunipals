@@ -81,7 +81,6 @@ function items(page: Awaited<ReturnType<OrderReadService["wallet"]>>) {
 
 test("wallet queries cover accepted maker history beyond current inventory and preserve paused cancellation", async () => {
   const listing = await admitted();
-  const offer = await admitted("offer");
   await db.owner.query(
     "UPDATE yunipals_read_v4.token SET owner=$1,burned=true,lifecycle=1 WHERE token_id=$2",
     [zeroAddress, listing.input.asset.tokenId]
@@ -98,18 +97,10 @@ test("wallet queries cover accepted maker history beyond current inventory and p
   assert.equal(page.items[0].currentAsset.lifecycle, 1);
   assert.equal("provenance" in page, false);
   assert.equal("signature" in page.items[0].order, false);
-  const offered = await service.wallet(buyer.address, params("offers-made"));
-  assert.equal(items(offered)[0]!.order.orderHash, offer.input.hash);
-  const received = await service.wallet(
-    seller.address,
-    params("offers-received")
-  );
-  assert.equal(items(received)[0]!.order.orderHash, offer.input.hash);
-  const foreign = await service.wallet(
-    buyer.address,
-    params("offers-received")
-  );
-  assert.equal(foreign.items.length, 0);
+  for (const view of ["offers-made", "offers-received"])
+    await assert.rejects(service.wallet(buyer.address, params(view)), {
+      code: "invalid_wallet_query"
+    });
   // Trading remains disabled regardless of readable history.
   assert.equal(
     (await (await app.request("/v1/market/capabilities")).json()).chains.bnb
@@ -323,33 +314,34 @@ test("available asset books join current lifecycle and maker, and source recover
       [cursorHash]
     );
     const listing = await admitted();
-    const offer = await admitted(
-      "offer",
-      BigInt(listing.input.asset.tokenId),
-      78n
+    const legacy = await db.legacyOffer(BigInt(listing.input.asset.tokenId));
+    await db.owner.query(
+      "UPDATE yunipals_market.orders SET state_observed_at=NULL WHERE order_hash=$1",
+      [legacy.item.input.hash]
     );
+    const cancellation = await new BnbRecoveryService(db.runtime).cancellation(
+      legacy.item.input.hash,
+      { actor: buyer.address }
+    );
+    assert.deepEqual(cancellation.order, legacy.item.draft.order);
     const asset = await service.asset(listing.input.asset);
     assert.equal(asset.sourceStatus, "available");
     assert.equal(asset.listings.length, 1);
-    assert.equal(asset.offers.length, 1);
+    assert.deepEqual(asset.offers, []);
     assert.equal(asset.listings[0]!.orderHash, listing.input.hash);
-    assert.equal(asset.offers[0]!.orderHash, offer.input.hash);
     await db.owner.query(
       "UPDATE yunipals_market.orders SET state='unavailable',state_reason='chain_or_indexer_unavailable' WHERE order_hash=$1",
-      [offer.input.hash.toLowerCase()]
+      [listing.input.hash.toLowerCase()]
     );
     assert.equal(
       (await service.asset(listing.input.asset)).sourceStatus,
       "syncing"
     );
     await db.owner.query(
-      "UPDATE yunipals_market.orders SET state_reason='offer_funding_required' WHERE order_hash=$1",
-      [offer.input.hash.toLowerCase()]
+      "UPDATE yunipals_market.orders SET state='active',state_reason=NULL WHERE order_hash=$1",
+      [listing.input.hash.toLowerCase()]
     );
-    const unfunded = await service.asset(listing.input.asset);
-    assert.equal(unfunded.sourceStatus, "available");
-    assert.equal(unfunded.listings.length, 1);
-    assert.equal(unfunded.offers.length, 0);
+    assert.equal((await service.asset(listing.input.asset)).listings.length, 1);
     await db.owner.query(
       "UPDATE yunipals_read_v4.token SET owner=$1 WHERE token_id=$2",
       [buyer.address.toLowerCase(), listing.input.asset.tokenId]

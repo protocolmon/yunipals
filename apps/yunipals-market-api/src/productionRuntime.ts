@@ -36,17 +36,11 @@ export function buildProductionBnbPolicy(
 }
 
 function admissionSides(capabilities: MarketCapabilitySet) {
-  return [
-    ...(capabilities.createListing ? (["listing"] as const) : []),
-    ...(capabilities.createOffer ? (["offer"] as const) : [])
-  ];
+  return [...(capabilities.createListing ? (["listing"] as const) : [])];
 }
 
 function fulfillmentSides(capabilities: MarketCapabilitySet) {
-  return [
-    ...(capabilities.buy ? (["listing"] as const) : []),
-    ...(capabilities.acceptOffer ? (["offer"] as const) : [])
-  ];
+  return [...(capabilities.buy ? (["listing"] as const) : [])];
 }
 
 export async function createProductionRuntime(
@@ -130,8 +124,7 @@ export async function createProductionRuntime(
           try {
             if (!authorization) throw new Error();
             assertOwnerTradeAuthorized(authorization, {
-              action:
-                summary.side === "listing" ? "createListing" : "createOffer",
+              action: "createListing",
               order: summary,
               actor: summary.maker,
               policyVersion: input.policyVersion
@@ -167,7 +160,7 @@ export async function createProductionRuntime(
               try {
                 if (!authorization) throw new Error();
                 assertOwnerTradeAuthorized(authorization, {
-                  action: summary.side === "listing" ? "buy" : "acceptOffer",
+                  action: "buy",
                   order: summary,
                   actor,
                   policyVersion
@@ -211,7 +204,7 @@ export async function createProductionRuntime(
                 try {
                   if (!authorization) throw new Error();
                   assertOwnerTradeAuthorized(authorization, {
-                    action: summary.side === "listing" ? "buy" : "acceptOffer",
+                    action: "buy",
                     order: bnbOrderSummary(input, summary, "active"),
                     actor,
                     policyVersion: policy.version

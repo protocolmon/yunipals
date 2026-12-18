@@ -125,32 +125,30 @@ function setup(side: "listing" | "offer" = "listing") {
   };
 }
 
-test("listing and offer publication keep reviewed totals and sign only the BNB domain", async () => {
-  for (const side of ["listing", "offer"] as const) {
-    const run = setup(side);
-    const result = await publishOrder(run.intent, run.deps);
-    assert.equal(result.orderHash, run.intent.orderHash);
-    assert.equal(result.sellerProceeds, "975000000000000000");
-    assert.equal(run.signs(), 1);
-    assert.equal(run.submissions.length, 1);
-    assert.equal(readRecoverableOrders(run.storage)[0].state, "accepted");
-    const data = orderSigningData(run.intent);
-    assert.deepEqual(data.domain, {
-      name: "Seaport",
-      version: "1.6",
-      chainId: 56,
-      verifyingContract: seaportDeployment.address
-    });
-    assert.equal(
-      await verifyTypedData({
-        ...data,
-        domain: { ...data.domain, chainId: 1 },
-        address: testSeller,
-        signature: run.submissions[0].signature
-      }),
-      false
-    );
-  }
+test("listing publication keeps reviewed totals and sign only the BNB domain", async () => {
+  const run = setup();
+  const result = await publishOrder(run.intent, run.deps);
+  assert.equal(result.orderHash, run.intent.orderHash);
+  assert.equal(result.sellerProceeds, "975000000000000000");
+  assert.equal(run.signs(), 1);
+  assert.equal(run.submissions.length, 1);
+  assert.equal(readRecoverableOrders(run.storage)[0].state, "accepted");
+  const data = orderSigningData(run.intent);
+  assert.deepEqual(data.domain, {
+    name: "Seaport",
+    version: "1.6",
+    chainId: 56,
+    verifyingContract: seaportDeployment.address
+  });
+  assert.equal(
+    await verifyTypedData({
+      ...data,
+      domain: { ...data.domain, chainId: 1 },
+      address: testSeller,
+      signature: run.submissions[0].signature
+    }),
+    false
+  );
 });
 
 test("changed backend preparation, expiry, account or recovery storage prevents signing", async () => {

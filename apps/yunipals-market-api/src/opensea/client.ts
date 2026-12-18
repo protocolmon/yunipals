@@ -83,6 +83,8 @@ type ClientOptions = {
   authorizePublication?: (publication: OpenSeaPublication) => Promise<void>;
 };
 
+export const openSeaMaxCollectionPageSize = 200;
+
 function limit(value: number | undefined, fallback: number, maximum: number) {
   const n = value ?? fallback;
   if (!Number.isSafeInteger(n) || n < 1 || n > maximum)
@@ -123,8 +125,7 @@ function requestClassification(
     return { kind: "read", endpointClass: "contract" };
   if (/^\/api\/v2\/listings\/collection\//.test(path))
     return { kind: "read", endpointClass: "listings" };
-  if (/^\/api\/v2\/offers\/collection\//.test(path))
-    return { kind: "read", endpointClass: "offers" };
+
   if (/^\/api\/v2\/orders\/chain\//.test(path))
     return { kind: "read", endpointClass: "order_lookup" };
   return { kind: "read", endpointClass: "unknown" };
@@ -348,9 +349,9 @@ export class OpenSeaClient {
     signal?: AbortSignal;
   }) {
     slugPath(input.slug);
-    if (!["listing", "offer"].includes(input.side))
+    if (input.side !== "listing")
       throw new Error("Invalid OpenSea discovery side.");
-    const pageSize = limit(input.limit, 50, 50);
+    const pageSize = limit(input.limit, 50, openSeaMaxCollectionPageSize);
     const cursor = input.cursor;
     if (
       cursor !== undefined &&
@@ -363,7 +364,7 @@ export class OpenSeaClient {
       throw new Error("Invalid OpenSea discovery cursor.");
     const params = new URLSearchParams({ limit: String(pageSize) });
     if (cursor) params.set("next", cursor);
-    const kind = input.side === "listing" ? "listings" : "offers";
+    const kind = "listings";
     const raw = await this.request(
       "GET",
       `/api/v2/${kind}/collection/${input.slug}/all?${params}`,
@@ -425,6 +426,8 @@ export class OpenSeaClient {
     if (!this.authorizePublication)
       return { state: "not_sent", code: "publication_disabled" };
     const publication = snapshotOpenSeaPublication(input);
+    if (publication.summary.side !== "listing")
+      return { state: "not_sent", code: "publication_disabled" };
     try {
       // Give the authorizer a separate copy, retaining the exact transmitted bytes.
       await this.authorizePublication(structuredClone(publication));
@@ -434,7 +437,7 @@ export class OpenSeaClient {
     try {
       const raw = await this.request(
         "POST",
-        `/api/v2/orders/${chainName(publication.chain)}/seaport/${publication.summary.side === "listing" ? "listings" : "offers"}`,
+        `/api/v2/orders/${chainName(publication.chain)}/seaport/listings`,
         publication.body
       );
       return {
@@ -476,28 +479,17 @@ export class OpenSeaClient {
     const actor = address(fulfiller);
     if (actor === zeroAddress || actor === reviewed.maker)
       throw new Error("Invalid fulfiller.");
-    const listing = reviewed.side === "listing";
-    return this.request(
-      "POST",
-      `/api/v2/${listing ? "listings" : "offers"}/fulfillment_data`,
-      {
-        [listing ? "listing" : "offer"]: {
-          hash: reviewed.orderHash,
-          chain: chainName(reviewed.asset.chain),
-          protocol_address: reviewed.protocolAddress
-        },
-        fulfiller: { address: actor },
-        units_to_fill: "1",
-        include_optional_creator_fees: false,
-        ...(listing
-          ? { recipient: actor }
-          : {
-              consideration: {
-                asset_contract_address: reviewed.asset.contractAddress,
-                token_id: reviewed.asset.tokenId
-              }
-            })
-      }
-    );
+    if (reviewed.side !== "listing") throw new Error("Unsupported order side.");
+    return this.request("POST", `/api/v2/listings/fulfillment_data`, {
+      listing: {
+        hash: reviewed.orderHash,
+        chain: chainName(reviewed.asset.chain),
+        protocol_address: reviewed.protocolAddress
+      },
+      fulfiller: { address: actor },
+      units_to_fill: "1",
+      include_optional_creator_fees: false,
+      recipient: actor
+    });
   }
 }

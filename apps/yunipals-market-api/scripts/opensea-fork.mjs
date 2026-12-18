@@ -791,16 +791,6 @@ try {
           .map(ack),
         next: null
       });
-    if (
-      req.method === "GET" &&
-      path === `/api/v2/offers/collection/${sourceSlug}/all`
-    )
-      return fixtureJsonResponse(res, {
-        offers: [...records.values(), ...discovered]
-          .filter((o) => o.order.offer[0].itemType !== 2)
-          .map(ack),
-        next: null
-      });
     if (req.method === "POST" && path === "/api/v2/listings/fulfillment_data") {
       const body = await fixtureJsonBody(req);
       assert.equal(body.listing.chain, chain);
@@ -951,7 +941,6 @@ try {
       "authorization-required",
       "maker_signature_required"
     );
-    await scanSide("offer");
     const assetPath = `/v1/market/assets/${chain}/${config.contractAddress}/${mint.tokenId}`;
     let unknownBook;
     await until(async () => {
@@ -1134,59 +1123,6 @@ try {
     );
     await cancel(replacement);
     await fundWeth();
-    const offer = await publish("offer", buyer);
-    await accepted(offer);
-    await observed(offer, "active");
-    const importedOffer = await discoverOrder(offer, "offer");
-    await discoveredObserved(
-      importedOffer,
-      "authorization-required",
-      "maker_signature_required"
-    );
-    await tx(
-      buyer.address,
-      currency.address,
-      encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [openseaConduit.address, 0n]
-      })
-    );
-    await sync();
-    await observed(offer, "unavailable", "offer_funding_required");
-    await discoveredObserved(
-      importedOffer,
-      "unavailable",
-      "offer_funding_required"
-    );
-    await tx(
-      buyer.address,
-      currency.address,
-      encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [openseaConduit.address, price]
-      })
-    );
-    await sync();
-    await observed(offer, "active");
-    await discoveredObserved(
-      importedOffer,
-      "authorization-required",
-      "maker_signature_required"
-    );
-    pass(
-      "Discovered unsigned offer follows actual WETH allowance revocation and restoration without local admission"
-    );
-    pass(
-      "Built worker observes actual WETH allowance revocation and restoration for a signed-zone offer"
-    );
-    await cancel(offer);
-    await sync();
-    await observed(offer, "cancelled");
-    pass(
-      "Actual WETH funding/allowance and signed-zone offer pass API admission, fixture acceptance and onchain cancellation"
-    );
     listingCurrency = currency.address;
     // Policy caching is bounded; the next prepare and worker send force refresh.
     await delay(20500);
@@ -1214,7 +1150,7 @@ try {
     });
     providerOffline = true;
     await startApi(false);
-    for (const order of [listing, replacement, offer, wethListing]) {
+    for (const order of [listing, replacement, wethListing]) {
       assert.equal(
         (await request(orderPath(order.hash))).providerAccepted,
         true

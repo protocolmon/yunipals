@@ -17,11 +17,7 @@ import {
   type PublicationIntent
 } from "./orderPublication";
 import { seaportDeployment } from "./registry";
-import {
-  createItemOffer,
-  createNativeListing,
-  seaportOrderHash
-} from "./seaport";
+import { createNativeListing, seaportOrderHash } from "./seaport";
 
 /** Local price/expiry/fees are fixed before the server prepares a signature. */
 export function createOpenSeaPublicationIntent(
@@ -37,7 +33,7 @@ export function createOpenSeaPublicationIntent(
     getAddress(asset.contractAddress) !== getAddress(policy.collection) ||
     !Number.isSafeInteger(draft.lifecycle) ||
     draft.lifecycle < 0 ||
-    !["listing", "offer"].includes(draft.side)
+    draft.side !== "listing"
   )
     throw new Error("Unsupported OpenSea signing identity.");
   assertOpenSeaPolicyCurrent(policy, chainState.timestamp);
@@ -47,13 +43,10 @@ export function createOpenSeaPublicationIntent(
   )
     throw new Error("Choose an expiry within the current collection policy.");
   const currency = openSeaCurrency(asset.chain, draft.currency);
-  const listing = draft.side === "listing";
   if (
-    listing
-      ? !policy.listingCurrencies.some(
-          (token) => getAddress(token) === getAddress(currency.address)
-        )
-      : getAddress(currency.address) !== getAddress(policy.offerCurrency)
+    !policy.listingCurrencies.some(
+      (token) => getAddress(token) === getAddress(currency.address)
+    )
   )
     throw new Error("The selected currency is not accepted for this order.");
   const fees = calculateOrderFees(draft.grossAmount, policy.fees);
@@ -67,28 +60,18 @@ export function createOpenSeaPublicationIntent(
     salt,
     fees
   };
-  const base = listing
-    ? createNativeListing({ ...common, seller: draft.maker })
-    : createItemOffer({
-        ...common,
-        buyer: draft.maker,
-        paymentToken: currency.address
-      });
-  const zone = listing ? policy.listingZone : policy.offerZone;
+  const base = createNativeListing({ ...common, seller: draft.maker });
+  const zone = policy.listingZone;
   const order = {
     ...base,
     zone,
     orderType: getAddress(zone) === zeroAddress ? 0 : 2,
     conduitKey: openseaConduit.key,
-    consideration: base.consideration.map((item) =>
-      listing
-        ? {
-            ...item,
-            token: currency.address,
-            itemType: currency.address === zeroAddress ? 0 : 1
-          }
-        : item
-    )
+    consideration: base.consideration.map((item) => ({
+      ...item,
+      token: currency.address,
+      itemType: currency.address === zeroAddress ? 0 : 1
+    }))
   };
   assertOrderActiveAt(order, chainState.timestamp);
   const orderHash = seaportOrderHash(order);

@@ -7,7 +7,6 @@ import { useAccount } from "wagmi";
 import { Select, SelectItem } from "@/components/ui/select";
 import { useAnalyticsConnectModal } from "@/hooks/useAnalyticsConnectModal";
 import { OrderCreationDialog } from "@/components/marketplace/OrderCreationDialog";
-import { TradeReviewDialog } from "@/components/marketplace/TradeReviewDialog";
 import { OrderCancellationDialog } from "@/components/marketplace/OrderCancellationDialog";
 import { useTradingConsent } from "@/components/marketplace/TradingConsentProvider";
 import { chainDetails } from "@/data/chains";
@@ -33,8 +32,6 @@ const button =
   "rounded-full border border-line px-4 py-2 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-50";
 const views: Record<WalletOrderView, string> = {
   listings: "Listings",
-  "offers-made": "Offers made",
-  "offers-received": "Offers received",
   history: "Past orders"
 };
 const statuses: Record<MarketOrder["status"], string> = {
@@ -46,7 +43,7 @@ const statuses: Record<MarketOrder["status"], string> = {
   "counter-changed": "Counter changed"
 };
 type Selection = {
-  kind: "cancel" | "reprice" | "accept";
+  kind: "cancel" | "reprice";
   item: WalletOrderItem;
   trigger: HTMLElement;
 };
@@ -169,12 +166,6 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
           Past orders you made, including filled, cancelled and expired orders.
         </p>
       )}
-      {view === "offers-made" && (
-        <p className="mt-2 text-sm text-muted">
-          Offers do not reserve your balance. Spending or approving funds can
-          change which offers can fill.
-        </p>
-      )}
       {!configured ? (
         <p className="mt-4 text-sm text-muted">
           Order history is not available yet. Your saved cancellation records
@@ -258,19 +249,7 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                   !query.isError &&
                   !capabilities.isError;
                 const reprice =
-                  own &&
-                  open &&
-                  actionable &&
-                  (order.side === "listing"
-                    ? ownsNft && flags?.createListing
-                    : !ownsNft && flags?.createOffer);
-                const accept =
-                  !own &&
-                  order.side === "offer" &&
-                  order.status === "active" &&
-                  actionable &&
-                  ownsNft &&
-                  flags?.acceptOffer;
+                  own && open && actionable && ownsNft && flags?.createListing;
                 const expiry = new Date(Number(order.endTime) * 1000);
                 return (
                   <li
@@ -284,8 +263,7 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                           {order.source === "yunipals" ? "Yunipals" : "OpenSea"}
                         </p>
                         <p className="mt-1 font-extrabold">
-                          {order.side === "listing" ? "Listing" : "Offer"} ·
-                          Token #{order.asset.tokenId}
+                          Listing · Token #{order.asset.tokenId}
                         </p>
                         <p className="mt-2 break-all text-lg font-black">
                           {formatMarketAmount(order.grossAmount, order)}
@@ -295,14 +273,6 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                         {statuses[order.status]}
                       </span>
                     </div>
-                    {!own && (
-                      <p
-                        className="mt-2 text-sm text-muted"
-                        title={order.maker}
-                      >
-                        Offer from {shortAddress(order.maker)}
-                      </p>
-                    )}
                     <p className="mt-2 text-xs text-muted">
                       Expires{" "}
                       {Number.isFinite(expiry.getTime()) ? (
@@ -319,9 +289,7 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                       {currentAsset.lifecycle !== order.lifecycle && (
                         <span>NFT lifecycle changed</span>
                       )}
-                      {own && order.side === "listing" && !ownsNft && (
-                        <span>No longer in your wallet</span>
-                      )}
+                      {own && !ownsNft && <span>No longer in your wallet</span>}
                     </div>
                     <p
                       className="mt-3 break-all font-mono text-xs text-muted"
@@ -350,7 +318,7 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                             })
                           }
                         >
-                          Cancel {order.side}
+                          Cancel listing
                         </button>
                       )}
                       {reprice && (
@@ -369,24 +337,6 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
                           }}
                         >
                           Change price
-                        </button>
-                      )}
-                      {accept && (
-                        <button
-                          type="button"
-                          className={button}
-                          onClick={(event) => {
-                            const trigger = event.currentTarget;
-                            requestTradingConsent(() =>
-                              setSelected({
-                                kind: "accept",
-                                item,
-                                trigger
-                              })
-                            );
-                          }}
-                        >
-                          Accept offer
                         </button>
                       )}
                     </div>
@@ -421,17 +371,7 @@ function OrdersForWallet({ wallet }: { wallet: Address }) {
         <OrderCreationDialog
           asset={selected.item.order.asset}
           lifecycle={selected.item.currentAsset.lifecycle}
-          side={selected.item.order.side}
           replacing={selected.item.order}
-          name="Yunipal"
-          returnFocus={selected.trigger}
-          fallbackFocus={heading}
-          onClose={() => setSelected(null)}
-        />
-      )}
-      {selected?.kind === "accept" && (
-        <TradeReviewDialog
-          order={selected.item.order}
           name="Yunipal"
           returnFocus={selected.trigger}
           fallbackFocus={heading}
@@ -447,7 +387,7 @@ export function OrdersPage() {
   const { openConnectModal } = useAnalyticsConnectModal("orders");
   usePageMetadata(
     "My orders | Yunipals",
-    "Manage Yunipals listings, offers and past orders across networks."
+    "Manage Yunipals listings and past orders across networks."
   );
   return (
     <main className="mx-auto min-h-[65vh] max-w-5xl px-5 py-12 sm:px-8">
@@ -469,7 +409,7 @@ export function OrdersPage() {
       ) : (
         <>
           <p className="mt-4 text-sm text-muted">
-            Connect your wallet to review your listings and offers.
+            Connect your wallet to review your listings.
           </p>
           <button
             type="button"

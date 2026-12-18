@@ -228,45 +228,28 @@ test("all three chains bind unsigned discovery to indexed lifecycle without inve
   }
 });
 
-test("a verified maker signature permits an open listing observation; protected offers still need actor authorization", async () => {
+test("a verified maker signature permits an open listing observation", async () => {
   const listing = await discover(await db.setup("base"), true);
   assert.equal((await reconcile(listing)).state, "eligible");
   listing.state.approved = false;
   assert.equal((await reconcile(listing)).reason, "nft_approval_required");
   listing.state.approved = true;
   assert.equal((await reconcile(listing)).state, "eligible");
-  const offer = await db.setup("polygon", "offer");
-  offer.signature = "0x1234";
-  offer.state.erc1271 = true;
-  await discover(offer, true);
-  assert.equal(
-    (await reconcile(offer)).reason,
-    "provider_authorization_required"
-  );
-  offer.state.allowance = 0n;
-  assert.equal((await reconcile(offer)).reason, "offer_funding_required");
-  offer.state.allowance = 10n ** 18n;
-  assert.equal((await reconcile(offer)).state, "authorization-required");
-  offer.state.erc1271 = true;
-  offer.state.signatureValid = false;
-  assert.equal((await reconcile(offer)).reason, "invalid_maker_signature");
 });
 
-test("catalog discovery accepts fresh five-minute browse policies for listings and offers", async () => {
+test("catalog discovery accepts fresh five-minute browse policies for listings", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    for (const side of ["listing", "offer"] as const) {
-      const item = await discover(await db.setup(chain, side));
-      for (const remaining of [300n, 182n]) {
-        item.policy.expiresAt = fixtureTimestamp + remaining;
-        const row = await reconcile(item);
-        assert.equal(row.state, "authorization-required");
-        assert.equal(row.reason, "maker_signature_required");
-      }
-      item.policy.expiresAt = fixtureTimestamp;
-      assert.equal((await reconcile(item)).reason, "order_policy_rejected");
-      item.policy.expiresAt = fixtureTimestamp + 301n;
-      assert.equal((await reconcile(item)).reason, "order_policy_rejected");
+    const item = await discover(await db.setup(chain));
+    for (const remaining of [300n, 182n]) {
+      item.policy.expiresAt = fixtureTimestamp + remaining;
+      const row = await reconcile(item);
+      assert.equal(row.state, "authorization-required");
+      assert.equal(row.reason, "maker_signature_required");
     }
+    item.policy.expiresAt = fixtureTimestamp;
+    assert.equal((await reconcile(item)).reason, "order_policy_rejected");
+    item.policy.expiresAt = fixtureTimestamp + 301n;
+    assert.equal((await reconcile(item)).reason, "order_policy_rejected");
   }
 });
 
@@ -329,6 +312,24 @@ test("canonical protocol termination remains observable without provider visibil
       );
     }
   }
+});
+
+test("even present legacy offers are excluded from reconciliation after stream wakeups", async () => {
+  const item = await discover(await db.setup("ethereum", "offer"));
+  const hash = item.input.hash;
+  const next = () =>
+    claimDiscoveredOpenSeaOrder(readPool, "ethereum", 30000, hash);
+  assert.equal(await next(), null);
+  const inserted = await db.owner.query(
+    "INSERT INTO yunipals_market.opensea_discovered_state(chain_id,protocol_address,order_hash) SELECT chain_id,protocol_address,order_hash FROM yunipals_market.opensea_discovered_order WHERE order_hash=$1",
+    [hash]
+  );
+  assert.equal(inserted.rowCount, 1);
+  await db.owner.query(
+    "INSERT INTO yunipals_market.opensea_stream_wakeup(chain_id,target,version,reason) VALUES(1,$1,1,'order_revalidate')",
+    ["order:" + hash]
+  );
+  assert.equal(await next(), null);
 });
 
 test("missing or stale provider evidence cannot enable an order; a provider cancellation is not an onchain cancellation", async () => {

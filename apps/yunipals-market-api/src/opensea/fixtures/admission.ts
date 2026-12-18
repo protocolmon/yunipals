@@ -11,6 +11,7 @@ import {
   type PublicClient
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import { createOpenSeaPublicationIntent } from "@protopals/yunipals-market-core/openseaPublication";
 import {
   openseaConduit,
@@ -26,6 +27,7 @@ import { seaportSigningData } from "@protopals/yunipals-market-core/seaport";
 import { encodeSeaportOrder } from "@protopals/yunipals-market-core/seaportWire";
 import type { OpenSeaOrderPolicy } from "@protopals/yunipals-market-core/openseaOrderPolicy";
 
+import { summarizeDiscoveredOpenSeaOrder } from "@/opensea/discoveryOrder";
 import { inspectOpenSeaAdmission } from "@/opensea/chain";
 import type { IndexedOpenSeaAsset } from "@/opensea/indexer";
 import { parseOpenSeaOrderRequest } from "@/opensea/orders";
@@ -70,26 +72,67 @@ export async function admissionFixture(
     ]
   };
   const maker = side === "listing" ? seller : buyer;
-  const intent = createOpenSeaPublicationIntent(
-    {
-      asset: {
-        chain,
-        chainId: config.chainId,
-        contractAddress: config.contractAddress,
-        tokenId: String(tokenId)
-      },
+  const asset = {
+    chain,
+    chainId: config.chainId,
+    contractAddress: config.contractAddress,
+    tokenId: String(tokenId)
+  };
+  const grossAmount = 10n ** 18n;
+  const endTime = fixtureTimestamp + 3600n;
+  function legacyOffer() {
+    const order = {
+      ...legacyOfferFixture({
+        collection: config.contractAddress,
+        tokenId,
+        buyer: buyer.address,
+        paymentToken: policy.offerCurrency,
+        totalPrice: grossAmount,
+        startTime: fixtureTimestamp - 1n,
+        endTime,
+        counter: 0n,
+        salt,
+        fees: [
+          { recipient: policy.fees[0]!.recipient, amount: grossAmount / 40n }
+        ]
+      }),
+      orderType: 2,
+      zone: policy.offerZone,
+      conduitKey: openseaConduit.key
+    };
+    const summary = summarizeDiscoveredOpenSeaOrder(
+      order,
+      chain,
+      "offer",
+      seaportDeployment.address,
+      1
+    );
+    return {
+      asset,
+      order,
+      summary,
+      orderHash: summary.orderHash,
       lifecycle: 1,
-      maker: maker.address,
-      side,
-      grossAmount: 10n ** 18n,
-      endTime: fixtureTimestamp + 3600n,
-      currency:
-        side === "listing" ? listingCurrency : openseaCurrencies[chain].address
-    },
-    policy,
-    { timestamp: fixtureTimestamp - 1n, counter: 0n },
-    salt
-  );
+      policyVersion: policy.version
+    };
+  }
+  const intent =
+    side === "offer"
+      ? legacyOffer()
+      : createOpenSeaPublicationIntent(
+          {
+            asset,
+            lifecycle: 1,
+            maker: maker.address,
+            side,
+            grossAmount,
+            endTime,
+            currency: listingCurrency
+          },
+          policy,
+          { timestamp: fixtureTimestamp - 1n, counter: 0n },
+          salt
+        );
   const draft = {
     asset: intent.asset,
     lifecycle: 1,

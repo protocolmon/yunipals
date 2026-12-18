@@ -769,10 +769,12 @@ try {
     console.error("Browser error:", error.stack);
   });
   page.setDefaultTimeout(25_000);
-  const visit = () =>
-    page.goto(`${values.url}/collection/ethereum/${tokenId}`, {
+  const visit = async () => {
+    await page.goto(`${values.url}/collection/ethereum/${tokenId}`, {
       waitUntil: "domcontentloaded"
     });
+    await page.locator("#yunipal-tab-market").click();
+  };
   await page.goto(`${values.url}/?chain=ethereum&sale=listed`, {
     waitUntil: "domcontentloaded"
   });
@@ -950,74 +952,12 @@ try {
   assert.equal(sends, 3);
   assert.equal(await dialog.count(), 0);
   pass("Closing preparation prevents a late wallet request");
-  await clearWeth(seller.address);
-  await transaction(
-    buyer.address,
-    weth,
-    encodeFunctionData({
-      abi: parseAbi(["function deposit() payable"]),
-      functionName: "deposit"
-    }),
-    price
-  );
-  await transaction(
-    buyer.address,
-    weth,
-    encodeFunctionData({
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [openseaConduit.address, price]
-    })
-  );
-  // Clear the seller's per-NFT approval so both prerequisites are exercised.
-  await transaction(
-    seller.address,
-    collection,
-    encodeFunctionData({
-      abi: erc721Abi,
-      functionName: "approve",
-      args: ["0x0000000000000000000000000000000000000000", tokenId]
-    })
-  );
   await prepare("offer");
-  account = seller.address;
-  await page.evaluate(
-    (account) => window.marketplaceFixtureAccountsChanged([account]),
-    account
-  );
   await visit();
-  await page.getByRole("button", { name: "Accept offer", exact: true }).click();
-  const offerDialog = page.getByRole("dialog", {
-    name: "Review offer acceptance"
-  });
-  const accept = () =>
-    offerDialog
-      .getByRole("button", { name: "Accept offer", exact: true })
-      .click();
-  await accept();
-  await offerDialog
-    .getByRole("button", { name: "Approve this NFT", exact: true })
-    .click();
-  await stepConfirmed();
-  await accept();
-  await offerDialog.getByRole("button", { name: /Approve .*WETH/ }).click();
-  await stepConfirmed();
-  assert.equal(await balance(seller.address), 0n);
-  const offerFeeBefore = await balance(feeRecipient);
-  await accept();
-  await page
-    .getByText("Offer acceptance confirmed.", { exact: true })
-    .waitFor();
-  assert.equal((await owner()).toLowerCase(), buyer.address.toLowerCase());
-  assert.equal(await balance(seller.address), price - fee);
-  assert.equal((await balance(feeRecipient)) - offerFeeBefore, fee);
-  assert.equal(sends, 6);
-  pass(
-    "Advanced offer acceptance uses exact NFT and fee approvals without prefunding seller WETH"
-  );
-  await page
-    .getByRole("button", { name: "Close trade review", exact: true })
-    .click();
+  await page.getByText("No active listings.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /offer/i }).count(), 0);
+  pass("Legacy OpenSea offers do not enable trading");
+  await transferNft(buyer.address);
   account = buyer.address;
   await page.evaluate(
     (address) => window.marketplaceFixtureAccountsChanged([address]),
@@ -1133,54 +1073,7 @@ try {
   );
   await visit();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page
-    .getByRole("button", { name: "Make an offer", exact: true })
-    .click();
-  await page.getByLabel("Offer amount (WETH)", { exact: true }).fill("0.5");
-  await page.getByRole("button", { name: "Review offer", exact: true }).click();
-  await page.getByRole("button", { name: "Wrap 0.5 ETH", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Approve 0.5 WETH", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Sign and publish offer", exact: true })
-    .click();
-  await page.getByText("Offer published.", { exact: true }).waitFor();
-  assert.equal(walletSignatures, 3);
-  const madeOffer = [...publications.values()].find(
-    (entry) => entry.intent.summary.side === "offer"
-  );
-  assert.ok(madeOffer);
-  assert.equal(madeOffer.intent.order.orderType, 2);
-  assert.equal(await balance(buyer.address), 5n * 10n ** 17n);
-  await page.screenshot({
-    path: values.screenshot.replace(/\.png$/, "-offer.png")
-  });
-  await page
-    .getByRole("button", { name: "Close order review", exact: true })
-    .click();
-  pass(
-    "Mobile OpenSea item-offer creation explicitly wraps, approves and signs the protected WETH offer"
-  );
-  await page.getByRole("button", { name: "Cancel offer", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Confirm cancellation", exact: true })
-    .click();
-  await page.getByText("Order cancelled onchain.", { exact: true }).waitFor();
-  assert.equal(
-    (
-      await client.readContract({
-        address: protocol,
-        abi: seaportReadAbi,
-        functionName: "getOrderStatus",
-        args: [madeOffer.intent.orderHash]
-      })
-    )[1],
-    true
-  );
-  await page
-    .getByRole("button", { name: "Close cancellation review", exact: true })
-    .click();
+  assert.equal(await page.getByRole("button", { name: /offer/i }).count(), 0);
   // A fresh listing is saved locally, then cancellation is recovered with the
   // provider offline and the NFT transferred away from the maker.
   await transferNft(buyer.address);
@@ -1224,7 +1117,7 @@ try {
     true
   );
   pass(
-    "OpenSea offer cancellation and transferred-listing recovery work on mobile while the API is offline"
+    "OpenSea transferred-listing recovery works on mobile while the API is offline"
   );
   assert.deepEqual(errors, []);
   report.status = "passed";

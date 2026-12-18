@@ -7,10 +7,19 @@ import {
   fixtureTimestamp
 } from "@/opensea/fixtures/admission";
 
-test("OpenSea admission binds native listings and WETH offers on all three registered chains", async () => {
+test("OpenSea admission binds listings and rejects WETH offers on all three registered chains", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
     for (const side of ["listing", "offer"] as const) {
       const fixture = await admissionFixture(chain, side);
+      if (side === "offer") {
+        assert.throws(
+          () =>
+            checkOpenSeaOrder(fixture.input, fixture.policy, fixtureTimestamp),
+          /order_policy_rejected/
+        );
+        await assert.rejects(fixture.inspect(), /market_unavailable/);
+        continue;
+      }
       assert.deepEqual(
         checkOpenSeaOrder(fixture.input, fixture.policy, fixtureTimestamp),
         fixture.intent.summary
@@ -169,17 +178,13 @@ test("OpenSea chain admission checks exact deployment, ownership, funding, cance
     mutate(fixture);
     await assert.rejects(fixture.inspect());
   }
-  for (const field of ["balance", "allowance"] as const) {
-    const fixture = await admissionFixture("polygon", "offer");
-    fixture.state[field] = 0n;
-    await assert.rejects(fixture.inspect(), /offer_funding_required/);
-  }
-  const contract = await admissionFixture("base", "offer");
+  const contract = await admissionFixture("base");
   contract.input.signature = "0x1234";
   contract.state.erc1271 = true;
   await contract.inspect();
   contract.state.signatureValid = false;
   await assert.rejects(contract.inspect(), /invalid_maker_signature/);
+  contract.input.order.zone = contract.policy.offerZone;
   contract.state.zoneCode = "0x";
   await assert.rejects(contract.inspect(), /provider_zone_unavailable/);
 });

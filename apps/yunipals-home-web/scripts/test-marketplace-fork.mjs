@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 import {
   createPublicClient,
   createWalletClient,
-  erc20Abi,
   erc721Abi,
   http,
   keccak256,
@@ -20,9 +19,7 @@ import {
   seaportDeployment
 } from "../src/lib/marketplace/registry.ts";
 import {
-  createItemOffer,
   createNativeListing,
-  seaportBasicOfferParameters,
   seaportFulfillmentOrder,
   seaportOrderHash,
   seaportReadAbi,
@@ -33,8 +30,7 @@ import { encodeSeaportOrder } from "../src/lib/marketplace/seaportWire.ts";
 import { observeMarketSale } from "../src/lib/marketplace/settledSale.ts";
 import {
   assertMarketReceipt,
-  buildBnbFulfillment,
-  buildBnbNftApproval
+  buildBnbFulfillment
 } from "../src/lib/marketplace/transactionIntent.ts";
 import {
   pendingTransaction,
@@ -94,13 +90,6 @@ const nftAbi = [
     "function MINTER_ROLE() view returns (bytes32)",
     "function hasRole(bytes32 role, address account) view returns (bool)",
     "function getRoleMember(bytes32 role, uint256 index) view returns (address)"
-  ])
-];
-const wrappedAbi = [
-  ...erc20Abi,
-  ...parseAbi([
-    "function deposit() payable",
-    "function withdraw(uint256 amount)"
   ])
 ];
 // Verified Base implementation ABI: Sourcify chain 8453, implementation
@@ -244,55 +233,6 @@ async function rejectsOnchain(action) {
     return Boolean(reverted?.raw && reverted.raw !== "0x");
   });
 }
-async function createOffer(overrides = {}) {
-  const block = await client.getBlock();
-  const counter = await client.readContract({
-    address: protocol,
-    abi: seaportReadAbi,
-    functionName: "getCounter",
-    args: [buyer.address]
-  });
-  return createItemOffer({
-    buyer: buyer.address,
-    collection,
-    tokenId,
-    paymentToken: bnbOfferCurrency.address,
-    totalPrice: price,
-    startTime: block.timestamp,
-    endTime: block.timestamp + 3600n,
-    counter,
-    salt: 654321n,
-    fees: [{ recipient: feeRecipient, amount: fee }],
-    ...overrides
-  });
-}
-async function signOffer(order, signingDomain = domain) {
-  return buyer.signTypedData(seaportSigningData(signingDomain, order));
-}
-async function acceptOffer(order, signature) {
-  return send(seller, protocol, seaportWriteAbi, "fulfillBasicOrder", [
-    seaportBasicOfferParameters(order, signature)
-  ]);
-}
-async function rejectOffer(order, signature) {
-  await rejectsOnchain(
-    client.simulateContract({
-      account: seller,
-      address: protocol,
-      abi: seaportWriteAbi,
-      functionName: "fulfillBasicOrder",
-      args: [seaportBasicOfferParameters(order, signature)]
-    })
-  );
-}
-async function wrappedBalance(address) {
-  return client.readContract({
-    address: bnbOfferCurrency.address,
-    abi: wrappedAbi,
-    functionName: "balanceOf",
-    args: [address]
-  });
-}
 async function remintToSeller() {
   const role = await client.readContract({
     address: collection,
@@ -371,7 +311,7 @@ async function scenario(name, run) {
   }
 }
 
-async function frontendIntent(order, signature, side) {
+async function frontendIntent(order, signature) {
   const block = await client.getBlock();
   const asset = {
     chain: "bnb",
@@ -385,14 +325,11 @@ async function frontendIntent(order, signature, side) {
     orderHash: seaportOrderHash(order),
     protocolAddress: protocol,
     source: "yunipals",
-    side,
+    side: "listing",
     maker: order.offerer,
     currency: {
-      address:
-        side === "listing"
-          ? "0x0000000000000000000000000000000000000000"
-          : bnbOfferCurrency.address,
-      symbol: side === "listing" ? "BNB" : "WBNB",
+      address: "0x0000000000000000000000000000000000000000",
+      symbol: "BNB",
       decimals: 18
     },
     grossAmount: price.toString(),
@@ -402,7 +339,7 @@ async function frontendIntent(order, signature, side) {
     endTime: order.endTime.toString(),
     status: "active"
   };
-  const actor = side === "listing" ? buyer.address : seller.address;
+  const actor = buyer.address;
   knownSaleOrders.set(summary.orderHash, summary);
   return buildBnbFulfillment(
     {
@@ -443,7 +380,7 @@ async function sendFrontendIntent(intent, account) {
   const recovered = decodePendingTransactions(saved);
   assert.equal(recovered.length, 1);
   assertMarketReceipt(recovered[0].expectation, receipt);
-  if (intent.kind === "buy" || intent.kind === "accept-offer") {
+  if (intent.kind === "buy") {
     const order = knownSaleOrders.get(intent.orderHash);
     assert.ok(order);
     const block = await client.getBlock({ blockHash: receipt.blockHash });
@@ -707,204 +644,9 @@ try {
       async () => {
         const order = await createOrder();
         await sendFrontendIntent(
-          await frontendIntent(order, await sign(order), "listing"),
+          await frontendIntent(order, await sign(order)),
           buyer
         );
-      }
-    );
-    assert.equal(
-      await client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: wrappedAbi,
-        functionName: "decimals"
-      }),
-      bnbOfferCurrency.decimals
-    );
-    assert.equal(
-      await client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: wrappedAbi,
-        functionName: "symbol"
-      }),
-      bnbOfferCurrency.symbol
-    );
-    report.offerCurrency = bnbOfferCurrency;
-    await send(
-      buyer,
-      bnbOfferCurrency.address,
-      wrappedAbi,
-      "deposit",
-      [],
-      price * 3n
-    );
-    await send(buyer, bnbOfferCurrency.address, wrappedAbi, "approve", [
-      protocol,
-      price * 3n
-    ]);
-    // Demonstrate basic acceptance works without a seller ERC-20 approval.
-    await send(seller, bnbOfferCurrency.address, wrappedAbi, "approve", [
-      protocol,
-      0n
-    ]);
-    await scenario(
-      "frontend NFT approval and offer acceptance confirm against actual contract receipts",
-      async () => {
-        await send(seller, collection, nftAbi, "setApprovalForAll", [
-          protocol,
-          false
-        ]);
-        const order = await createOffer();
-        const intent = await frontendIntent(
-          order,
-          await signOffer(order),
-          "offer"
-        );
-        await sendFrontendIntent(
-          buildBnbNftApproval(intent.asset, seller.address),
-          seller
-        );
-        await sendFrontendIntent(intent, seller);
-      }
-    );
-
-    await scenario(
-      "WBNB offer acceptance pays exact proceeds and fees without seller ERC-20 allowance",
-      async () => {
-        const order = await createOffer();
-        const signature = await signOffer(order);
-        const sellerBefore = await wrappedBalance(seller.address);
-        const buyerBefore = await wrappedBalance(buyer.address);
-        const feeBefore = await wrappedBalance(feeRecipient);
-        await acceptOffer(order, signature);
-        assert.equal(
-          (await wrappedBalance(seller.address)) - sellerBefore,
-          price - fee
-        );
-        assert.equal(
-          buyerBefore - (await wrappedBalance(buyer.address)),
-          price
-        );
-        assert.equal((await wrappedBalance(feeRecipient)) - feeBefore, fee);
-        assert.equal(
-          (
-            await client.readContract({
-              address: collection,
-              abi: nftAbi,
-              functionName: "ownerOf",
-              args: [tokenId]
-            })
-          ).toLowerCase(),
-          buyer.address.toLowerCase()
-        );
-        assert.equal(
-          await client.readContract({
-            address: bnbOfferCurrency.address,
-            abi: wrappedAbi,
-            functionName: "allowance",
-            args: [seller.address, protocol]
-          }),
-          0n
-        );
-        await rejectOffer(order, signature);
-      }
-    );
-    await scenario(
-      "buyer cancellation invalidates an individual offer",
-      async () => {
-        const order = await createOffer();
-        const signature = await signOffer(order);
-        await send(buyer, protocol, seaportWriteAbi, "cancel", [[order]]);
-        assert.equal(
-          (
-            await client.readContract({
-              address: protocol,
-              abi: seaportReadAbi,
-              functionName: "getOrderStatus",
-              args: [seaportOrderHash(order)]
-            })
-          )[1],
-          true
-        );
-        await rejectOffer(order, signature);
-      }
-    );
-    await scenario("buyer counter increment invalidates an offer", async () => {
-      const order = await createOffer();
-      const signature = await signOffer(order);
-      await send(buyer, protocol, seaportWriteAbi, "incrementCounter", []);
-      await rejectOffer(order, signature);
-    });
-    await scenario(
-      "revoked allowance blocks an offer and restoring it revives the offer",
-      async () => {
-        const order = await createOffer();
-        const signature = await signOffer(order);
-        await send(buyer, bnbOfferCurrency.address, wrappedAbi, "approve", [
-          protocol,
-          0n
-        ]);
-        await rejectOffer(order, signature);
-        await send(buyer, bnbOfferCurrency.address, wrappedAbi, "approve", [
-          protocol,
-          price
-        ]);
-        await acceptOffer(order, signature);
-      }
-    );
-    await scenario(
-      "spent WBNB blocks an offer and replenishing the balance revives it",
-      async () => {
-        const order = await createOffer();
-        const signature = await signOffer(order);
-        await send(buyer, bnbOfferCurrency.address, wrappedAbi, "transfer", [
-          feeRecipient,
-          await wrappedBalance(buyer.address)
-        ]);
-        await rejectOffer(order, signature);
-        await send(
-          buyer,
-          bnbOfferCurrency.address,
-          wrappedAbi,
-          "deposit",
-          [],
-          price
-        );
-        await acceptOffer(order, signature);
-      }
-    );
-    await scenario(
-      "offer acceptance rejects signatures for another chain and expired offers",
-      async () => {
-        const order = await createOffer();
-        await rejectOffer(
-          order,
-          await signOffer(order, { ...domain, chainId: config.chainId + 1 })
-        );
-        const signature = await signOffer(order);
-        await rpc("evm_setNextBlockTimestamp", [Number(order.endTime + 1n)]);
-        await rpc("evm_mine");
-        await rejectOffer(order, signature);
-      }
-    );
-    await scenario(
-      "competing offers cannot both be accepted by a seller who no longer owns the NFT",
-      async () => {
-        const first = await createOffer();
-        const second = await createOffer({ salt: first.salt + 1n });
-        const secondSignature = await signOffer(second);
-        await acceptOffer(first, await signOffer(first));
-        await rejectOffer(second, secondSignature);
-      }
-    );
-    await scenario(
-      "a buyer's pre-burn item offer can accept the reminted token ID",
-      async () => {
-        const order = await createOffer();
-        const signature = await signOffer(order);
-        await send(seller, collection, nftAbi, "burn", [tokenId]);
-        await rejectOffer(order, signature);
-        await remintToSeller();
-        await acceptOffer(order, signature);
       }
     );
   }

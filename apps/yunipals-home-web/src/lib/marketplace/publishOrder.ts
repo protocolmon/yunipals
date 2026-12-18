@@ -139,6 +139,8 @@ export async function retryPublication(
   signed: SignedOrder,
   deps: PublicationDependencies
 ) {
+  if (signed.intent.summary.side !== "listing")
+    throw new Error("Only listings can be published.");
   try {
     deps.signal?.throwIfAborted();
     const existing = await deps.api.lookup(signed.intent, deps.signal);
@@ -169,6 +171,8 @@ export async function publishOrder(
   intent: PublicationIntent,
   deps: PublicationDependencies
 ) {
+  if (intent.summary.side !== "listing")
+    throw new Error("Only listings can be published.");
   deps.signal?.throwIfAborted();
   const account = deps.wallet.context().address;
   if (!account || getAddress(account) !== getAddress(intent.order.offerer))

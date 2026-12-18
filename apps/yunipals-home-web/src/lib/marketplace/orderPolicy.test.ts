@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { zeroAddress } from "viem";
 
+import {
+  legacyOfferFixture,
+  type LegacyOfferInput
+} from "@protopals/yunipals-market-core/seaport.testFixtures";
 import { bnbOfferCurrency, marketplaceChains } from "./registry";
 import {
   createNativeListing,
-  createItemOffer,
   type NativeListingInput,
-  type ItemOfferInput,
   type SeaportOrderComponents
 } from "./seaport";
 import {
@@ -39,11 +41,11 @@ const input = {
   salt: 10n,
   counter: 0n,
   fees: calculateOrderFees(10001n, policy.fees)
-} satisfies NativeListingInput & ItemOfferInput;
+} satisfies NativeListingInput & LegacyOfferInput;
 
 test("admission computes matching listing and offer proceeds from trusted fee policy", () => {
   const listing = validateOwnSeaportOrder(createNativeListing(input), policy);
-  const offer = validateOwnSeaportOrder(createItemOffer(input), policy);
+  const offer = validateOwnSeaportOrder(legacyOfferFixture(input), policy);
   assert.equal(listing.grossAmount, 10001n);
   assert.equal(listing.sellerProceeds, 9751n);
   assert.equal(offer.sellerProceeds, listing.sellerProceeds);
@@ -96,7 +98,7 @@ test("admission rejects unsupported assets, arbitrary fee splits, routes and dur
       o.counter = -1n;
     }
   ];
-  for (const create of [createNativeListing, createItemOffer]) {
+  for (const create of [createNativeListing, legacyOfferFixture]) {
     for (const mutate of mutations) {
       const order = create(input);
       mutate(order);
@@ -111,11 +113,11 @@ test("admission rejects unsupported assets, arbitrary fee splits, routes and dur
   }
   assert.throws(() =>
     validateOwnSeaportOrder(
-      createItemOffer({ ...input, paymentToken: other }),
+      legacyOfferFixture({ ...input, paymentToken: other }),
       policy
     )
   );
-  const nft = createItemOffer(input);
+  const nft = legacyOfferFixture(input);
   nft.consideration[0].itemType = 4;
   assert.throws(() => validateOwnSeaportOrder(nft, policy));
 });

@@ -395,9 +395,10 @@ export function assertOwnerTradeAuthorized(
   const actor = getAddress(candidate.actor);
   // Publication leaves an order executable after this request. Filling an
   // existing order is authorized at settlement time, regardless of its expiry.
-  const publication =
-    candidate.action === "createListing" || candidate.action === "createOffer";
+  const publication = candidate.action === "createListing";
   if (
+    order.side !== "listing" ||
+    (!publication && candidate.action !== "buy") ||
     now < Date.parse(schedule.validFrom) ||
     now >= Date.parse(schedule.validUntil) ||
     ((schedule.mode === "canary" || publication) &&
@@ -406,14 +407,7 @@ export function assertOwnerTradeAuthorized(
     !schedule.chains.includes(order.asset.chain) ||
     !schedule.actions.includes(candidate.action) ||
     !feeWithinLimit(order, schedule.maximumFeesBasisPoints) ||
-    ((candidate.action === "createListing" ||
-      candidate.action === "createOffer") &&
-      getAddress(order.maker) !== actor) ||
-    ((candidate.action === "createListing" || candidate.action === "buy") &&
-      order.side !== "listing") ||
-    ((candidate.action === "createOffer" ||
-      candidate.action === "acceptOffer") &&
-      order.side !== "offer")
+    (publication && getAddress(order.maker) !== actor)
   )
     throw new Error("Trade is outside the owner-authorized scope.");
   if (schedule.mode === "public") return;

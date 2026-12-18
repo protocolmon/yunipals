@@ -44,12 +44,10 @@ export const openSeaStreamEventTypes = [
 ] as const;
 export type OpenSeaStreamEventType = (typeof openSeaStreamEventTypes)[number];
 
-const openSeaStreamEventsThatDiscoverOrders = new Set<OpenSeaStreamEventType>([
-  "item_listed",
+const ignoredOfferEvents = new Set<OpenSeaStreamEventType>([
   "item_received_bid",
   "collection_offer",
-  "trait_offer",
-  "order_revalidate"
+  "trait_offer"
 ]);
 
 export type OpenSeaStreamNotice = {
@@ -197,6 +195,7 @@ export function parseOpenSeaStreamNotice(
     !openSeaStreamEventTypes.includes(event as OpenSeaStreamEventType)
   )
     throw new Error("stream_event_unknown_scope");
+  if (ignoredOfferEvents.has(event as OpenSeaStreamEventType)) return null;
   const payload = validateJson(parsed[4], { nodes: 0 });
   const config = openSeaStreamCollections[topic as OpenSeaStreamTopic];
   const canonical = canonicalJson({ topic, event, payload });
@@ -354,6 +353,8 @@ export async function recordOpenSeaStreamNotice(
   lease: OpenSeaStreamLease,
   notice: OpenSeaStreamNotice
 ) {
+  if (ignoredOfferEvents.has(notice.eventType))
+    return { duplicate: false, sequence: null };
   return transaction(pool, async (db) => {
     const locked = await db.query(
       `SELECT 1 FROM yunipals_market.opensea_stream_state
@@ -374,7 +375,8 @@ export async function recordOpenSeaStreamNotice(
     // those targeted wakeups plus the canonical chain indexer. Fall back to a
     // collection scan when a lifecycle notice has neither coordinate.
     if (
-      openSeaStreamEventsThatDiscoverOrders.has(notice.eventType) ||
+      notice.eventType === "item_listed" ||
+      notice.eventType === "order_revalidate" ||
       (!notice.orderHash && !notice.tokenId)
     )
       targets.push({ chainId: notice.chainId, target: "scan" });

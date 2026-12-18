@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { bnbOrderSummary } from "@/bnb/orders";
 import { BnbAdmissionService } from "@/bnb/admission";
 import {
   fixture,
@@ -167,7 +168,55 @@ export function createBnbTestDatabase() {
     return { ...item, service, draft };
   }
 
+  // Historical receipts and cancellation still need real offer components.
+  // Seed the previous storage format without reopening live admission.
+  async function legacyOffer(tokenId?: bigint) {
+    const item = await setup("offer", tokenId);
+    const { input, summary } = item;
+    const order = bnbOrderSummary(input, summary, "active");
+    await owner.query(
+      `INSERT INTO yunipals_market.orders
+        (chain_id,protocol_address,order_hash,contract_address,token_id,lifecycle,source,side,maker,currency,gross_amount,
+          seller_proceeds,start_time,end_time,counter,components,signature,summary,policy_version,publication_state,
+          accepted_at,state,state_observed_at,state_block_number,state_block_hash,admission_block_number,admission_block_hash)
+        VALUES (56,$1,$2,$3,$4,0,'yunipals','offer',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'accepted',clock_timestamp(),
+          'active',clock_timestamp(),121,$16,121,$16)`,
+      [
+        order.protocolAddress.toLowerCase(),
+        input.hash.toLowerCase(),
+        input.asset.contractAddress.toLowerCase(),
+        input.asset.tokenId,
+        summary.maker.toLowerCase(),
+        summary.currency.toLowerCase(),
+        summary.grossAmount.toString(),
+        summary.sellerProceeds.toString(),
+        input.order.startTime.toString(),
+        input.order.endTime.toString(),
+        input.order.counter.toString(),
+        input.wire,
+        input.signature,
+        order,
+        policy.version,
+        item.state.blockHash
+      ]
+    );
+    return { item, order };
+  }
+
+  async function admittedForReplay(side: "listing" | "offer" = "listing") {
+    if (side === "offer") return legacyOffer();
+    const item = await setup();
+    const prepared = await item.service.prepare(item.draft);
+    const { order } = await item.service.submit({
+      ...item.request,
+      preparationId: prepared.id
+    });
+    return { item, order };
+  }
+
   return {
+    admittedForReplay,
+    legacyOffer,
     owner,
     runtime,
     initialize,

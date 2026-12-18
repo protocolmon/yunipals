@@ -7,6 +7,7 @@
   "exports": {
     "./registry": "./src/registry.ts",
     "./seaport": "./src/seaport.ts",
+    "./seaport.testFixtures": "./src/seaport.testFixtures.ts",
     "./seaportWire": "./src/seaportWire.ts",
     "./orderPolicy": "./src/orderPolicy.ts",
     "./validation": "./src/validation.ts",

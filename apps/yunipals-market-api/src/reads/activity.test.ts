@@ -122,13 +122,7 @@ async function persisted(
   side: "listing" | "offer" = "listing",
   recipient: Address = buyer.address
 ) {
-  const item = await db.setup(side);
-  const prepared = await item.service.prepare(item.draft);
-  const accepted = await item.service.submit({
-    ...item.request,
-    preparationId: prepared.id
-  });
-  const order = accepted.order;
+  const { item, order } = await db.admittedForReplay(side);
   const number = 1000 + ++sequence;
   const sale: ObservedMarketSale = {
     eventId: `56:${hash(number)}:3`,

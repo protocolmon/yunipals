@@ -131,14 +131,9 @@ export function createApp(
             requested.createListing &&
             admission &&
             (chain !== "bnb" || !environment.bnbActionsPaused),
-          createOffer:
-            requested.createOffer &&
-            admission &&
-            (chain !== "bnb" || !environment.bnbActionsPaused),
-          acceptOffer:
-            requested.acceptOffer &&
-            fulfillment &&
-            (chain !== "bnb" || !environment.bnbActionsPaused),
+          // Keep the v1 capability shape for clients during rollout.
+          createOffer: false,
+          acceptOffer: false,
           cancel: requested.cancel && recovery
         }
       ];
@@ -321,12 +316,7 @@ export function createApp(
         health = await services.capabilityHealth.current();
       } catch {
         for (const chain of Object.values(chains))
-          for (const action of [
-            "buy",
-            "createListing",
-            "createOffer",
-            "acceptOffer"
-          ] as const)
+          for (const action of ["buy", "createListing"] as const)
             chain[action] = false;
         return context.json({ schemaVersion: 1, bnbDiscovery: true, chains });
       }
@@ -334,11 +324,8 @@ export function createApp(
         if (!health.openSeaRead[chain]) {
           chains[chain].buy = false;
           chains[chain].createListing = false;
-          chains[chain].createOffer = false;
-          chains[chain].acceptOffer = false;
         } else if (!health.openSeaPublication[chain]) {
           chains[chain].createListing = false;
-          chains[chain].createOffer = false;
         }
       }
       let bnbReady = health.bnbWorker;
@@ -355,8 +342,6 @@ export function createApp(
       if (!bnbReady) {
         chains.bnb.buy = false;
         chains.bnb.createListing = false;
-        chains.bnb.createOffer = false;
-        chains.bnb.acceptOffer = false;
       }
     }
     return context.json({ schemaVersion: 1, bnbDiscovery: true, chains });
@@ -517,11 +502,10 @@ export function createApp(
     ) {
       if (environment.deployment === "production") {
         const input = parseOpenSeaOrderRequest(body, submission);
-        const action =
-          input.order.offer[0]?.itemType === 2
-            ? "createListing"
-            : "createOffer";
-        if (!serviceCapabilities[chain][action])
+        if (
+          input.order.offer[0]?.itemType !== 2 ||
+          !serviceCapabilities[chain].createListing
+        )
           throw new OpenSeaOrderError("market_unavailable", 503);
         await assertProductionRuntimeHealthy(chain, true);
       }
@@ -555,8 +539,7 @@ export function createApp(
               productionOpenSea(chain)
             ) ||
             (environment.deployment === "production" &&
-              !serviceCapabilities[chain].buy &&
-              !serviceCapabilities[chain].acceptOffer)
+              !serviceCapabilities[chain].buy)
           )
             throw new OpenSeaOrderError("market_unavailable", 503);
           const hash = openSeaHash(context);
@@ -588,8 +571,7 @@ export function createApp(
         if (
           !service ||
           (environment.deployment === "production" &&
-            !serviceCapabilities.bnb.buy &&
-            !serviceCapabilities.bnb.acceptOffer)
+            !serviceCapabilities.bnb.buy)
         )
           throw new BnbOrderError("market_unavailable", 503);
         const hash = bnbOrderIdentity(

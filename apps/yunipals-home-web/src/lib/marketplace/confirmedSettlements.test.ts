@@ -272,7 +272,7 @@ test("scope is chain/asset/order aware and permits new owner listings and later 
   f.client.clear();
 });
 
-test("asset detail hides the filled order while preserving unrelated offers", () => {
+test("asset detail hides the filled listing and discards legacy offers", () => {
   const f = fixture();
   recordSettlement(f.client, f.expectation, f.receipt);
   const offer = { ...f.summary, side: "offer" as const, orderHash: zeroHash };
@@ -297,11 +297,11 @@ test("asset detail hides the filled order while preserving unrelated offers", ()
   };
   const result = applySettlementsToAsset(asset, f.changes());
   assert.equal(result.listings.length, 0);
-  assert.deepEqual(result.offers, [offer]);
+  assert.deepEqual(result.offers, []);
   f.client.clear();
 });
 
-test("offer acceptance suppresses the filled offer and seller listings without hiding other offers", () => {
+test("a recovered legacy offer receipt invalidates the seller’s stale listings", () => {
   const f = fixture();
   const receipt = {
     ...f.receipt,

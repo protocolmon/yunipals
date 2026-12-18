@@ -25,7 +25,6 @@ import {
 } from "@/lib/marketplace/pendingTransactions";
 import {
   buildBnbFulfillment,
-  buildBnbNftApproval,
   assertMarketReceipt
 } from "@/lib/marketplace/transactionIntent";
 import {
@@ -55,8 +54,8 @@ export function useBnbTrade() {
   useEffect(() => () => controller.current?.abort(), []);
   const [state, setState] = useState<BnbTradeState>({ stage: "idle" });
 
-  async function perform(order: MarketOrder, approval = false) {
-    if (running.current) return;
+  async function perform(order: MarketOrder) {
+    if (running.current || order.side !== "listing") return;
     const releaseWallet = acquireMarketplaceWallet();
     if (!releaseWallet) {
       setState({
@@ -73,7 +72,7 @@ export function useBnbTrade() {
     let analyticsStage:
       | "preparing"
       | Exclude<MarketExecutionStage, "confirmed"> = "preparing";
-    if (!approval) trackAnalyticsEvent("Trade Started", analyticsProperties);
+    trackAnalyticsEvent("Trade Started", analyticsProperties);
     try {
       if (!marketClient) throw new Error("Marketplace trading is not enabled.");
       const api = marketClient;
@@ -100,14 +99,13 @@ export function useBnbTrade() {
           throw new SubmittedTransactionError(record.hash, error);
         }
       }
-      const action = order.side === "listing" ? "buy" : "acceptOffer";
       const checkAsset = async () => {
         const [capabilities, market] = await Promise.all([
           api.capabilities(operation.signal),
           api.asset(order.asset, operation.signal)
         ]);
         if (
-          !capabilities.bnb?.[action] ||
+          !capabilities.bnb?.buy ||
           market.availability.evidence !== "current"
         )
           throw new Error("Trading is temporarily unavailable for this order.");
@@ -119,12 +117,11 @@ export function useBnbTrade() {
           throw new Error(
             "This NFT changed or is hidden. Refresh it before trading."
           );
-        const owner = order.side === "listing" ? order.maker : account;
-        if (getAddress(market.owner) !== getAddress(owner))
+        if (getAddress(market.owner) !== getAddress(order.maker))
           throw new Error(
             "The NFT owner changed. Refresh it before continuing."
           );
-        const current = [...market.listings, ...market.offers].find(
+        const current = market.listings.find(
           (item) =>
             item.orderHash.toLowerCase() === order.orderHash.toLowerCase()
         );
@@ -136,40 +133,17 @@ export function useBnbTrade() {
           throw new Error("This order is no longer available.");
       };
       await checkAsset();
-      if (approval && order.side !== "offer")
-        throw new Error("This purchase does not need an NFT approval.");
-      if (order.side === "offer") {
-        const preflight = await api.bnbPreflight(
-          order,
-          account,
-          operation.signal
-        );
-        if (preflight.needsNftApproval && !approval) {
-          setState({ stage: "approval-required" });
-          return;
-        }
-        if (!preflight.needsNftApproval && approval) {
-          setState({ stage: "approved" });
-          return;
-        }
-      }
-      // A fulfillment quote is issued only after prerequisites are satisfied,
-      // so its server-side simulation never needs hypothetical approval state.
-      const intent = approval
-        ? buildBnbNftApproval(order.asset, account)
-        : await (async () => {
-            const [quote, policy] = await Promise.all([
-              api.fulfillment(order, account, operation.signal),
-              api.bnbPolicy(operation.signal)
-            ]);
-            return buildBnbFulfillment(
-              quote,
-              order,
-              account,
-              policy,
-              BigInt(Math.floor(Date.now() / 1000))
-            );
-          })();
+      const [quote, policy] = await Promise.all([
+        api.fulfillment(order, account, operation.signal),
+        api.bnbPolicy(operation.signal)
+      ]);
+      const intent = buildBnbFulfillment(
+        quote,
+        order,
+        account,
+        policy,
+        BigInt(Math.floor(Date.now() / 1000))
+      );
       const wallet = marketplaceWallet(
         config,
         "quoteExpiresAt" in intent ? intent.quoteExpiresAt : undefined
@@ -199,7 +173,7 @@ export function useBnbTrade() {
         order.lifecycle
       );
       setState({
-        stage: approval ? "approved" : "confirmed",
+        stage: "confirmed",
         hash: receipt.transactionHash
       });
       // Refresh read views after success without holding the wallet lock on
@@ -213,12 +187,11 @@ export function useBnbTrade() {
         )
       );
     } catch (error) {
-      if (!approval)
-        trackAnalyticsEvent("Trade Interrupted", {
-          ...analyticsProperties,
-          stage: analyticsStage,
-          reason: analyticsInterruptionReason(error)
-        });
+      trackAnalyticsEvent("Trade Interrupted", {
+        ...analyticsProperties,
+        stage: analyticsStage,
+        reason: analyticsInterruptionReason(error)
+      });
       setState(
         error instanceof SubmittedTransactionError
           ? {

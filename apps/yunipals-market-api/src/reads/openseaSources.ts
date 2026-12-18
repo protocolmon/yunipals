@@ -23,9 +23,6 @@ export type OpenSeaSourceAvailability = {
   listing_coverage: MarketDiscoveryCoverage;
   listing_completed_at: Date | null;
   listing_revision: string | null;
-  offer_coverage: MarketDiscoveryCoverage;
-  offer_completed_at: Date | null;
-  offer_revision: string | null;
   provenance: Record<string, unknown>;
 };
 
@@ -88,24 +85,21 @@ export async function readOpenSeaSources(
             ELSE 'unavailable'
           END AS coverage
         FROM health h LEFT JOIN yunipals_market.opensea_discovery_scan s
-          ON s.chain_id=h.chain_id AND s.collection_slug=h.collection_slug
+          ON s.side='listing' AND s.chain_id=h.chain_id AND s.collection_slug=h.collection_slug
       ), rolled AS (
         SELECT h.chain,h.chain_id,h.collection_slug,h.evidence,
           h.head_block,h.head_hash,h.head_checked_at,h.indexer_block,h.indexer_hash,
           h.indexer_checked_at,h.indexer_progress_at,h.reorg_at,
-          coalesce(max(coverage) FILTER(WHERE side='listing'),'unavailable') AS listing_coverage,
-          max(completed_at) FILTER(WHERE side='listing') AS listing_completed_at,
-          max(revision) FILTER(WHERE side='listing') AS listing_revision,
-          coalesce(max(coverage) FILTER(WHERE side='offer'),'unavailable') AS offer_coverage,
-          max(completed_at) FILTER(WHERE side='offer') AS offer_completed_at,
-          max(revision) FILTER(WHERE side='offer') AS offer_revision
+          coalesce(max(coverage),'unavailable') AS listing_coverage,
+          max(completed_at) AS listing_completed_at,
+          max(revision) AS listing_revision
         FROM health h LEFT JOIN scans s ON s.chain=h.chain AND s.chain_id=h.chain_id
         GROUP BY h.chain,h.chain_id,h.collection_slug,h.evidence,h.head_block,h.head_hash,
           h.head_checked_at,h.indexer_block,h.indexer_hash,h.indexer_checked_at,h.indexer_progress_at,h.reorg_at
       )
       SELECT c.chain,
         CASE WHEN c.evidence<>'current' THEN 'unavailable'
-          WHEN c.listing_coverage<>'complete' OR c.offer_coverage<>'complete'
+          WHEN c.listing_coverage<>'complete'
             OR EXISTS(SELECT 1 FROM ${openSeaOrderRowsSql} o
               WHERE o.chain_id=c.chain_id AND o.browse_candidate
                 AND o.end_time>extract(epoch FROM $1::timestamptz) AND (
@@ -114,11 +108,10 @@ export async function readOpenSeaSources(
                   OR (c.reorg_at IS NOT NULL AND o.state_observed_at<=c.reorg_at)
                   OR (o.state='unavailable' AND (o.state_reason IS NULL OR o.state_reason NOT IN (
                     'asset_changed','maker_ownership_mismatch','order_invalidated','nft_approval_required',
-                    'offer_funding_required','invalid_maker_signature','order_policy_rejected','order_not_active',
+                    'invalid_maker_signature','order_policy_rejected','order_not_active',
                     'provider_order_unavailable','order_predates_lifecycle')))))
             THEN 'syncing' ELSE 'available' END AS status,
         c.evidence,c.listing_coverage,c.listing_completed_at,c.listing_revision,
-        c.offer_coverage,c.offer_completed_at,c.offer_revision,
         jsonb_build_object(
           'workerBlock',c.head_block::text,'workerHash',c.head_hash,'workerCheckedAt',c.head_checked_at,
           'indexerBlock',c.indexer_block::text,'indexerHash',c.indexer_hash,

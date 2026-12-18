@@ -116,7 +116,7 @@ export async function scheduleBnbReconciliation(
       `SELECT o.order_hash,o.reconcile_generation::text,j.state AS job_state FROM yunipals_market.orders o
       LEFT JOIN yunipals_market.job j ON j.kind='bnb_order_reconcile' AND j.deduplication_key=
         CASE WHEN o.reconcile_generation=0 THEN o.order_hash ELSE o.order_hash||':'||o.reconcile_generation::text END
-      WHERE o.chain_id=56 AND o.protocol_address=$1 AND o.source='yunipals' AND o.publication_state='accepted'
+      WHERE o.chain_id=56 AND o.side='listing' AND o.protocol_address=$1 AND o.source='yunipals' AND o.publication_state='accepted'
         AND o.next_reconcile_at<=clock_timestamp()
         AND ($2::text IS NULL OR o.order_hash=$2)
       ORDER BY o.next_reconcile_at,o.order_hash
@@ -132,7 +132,7 @@ export async function scheduleBnbReconciliation(
         FROM yunipals_market.orders o
         LEFT JOIN yunipals_market.job j ON j.kind='bnb_order_reconcile' AND j.deduplication_key=
           CASE WHEN o.reconcile_generation=0 THEN o.order_hash ELSE o.order_hash||':'||o.reconcile_generation::text END
-        WHERE o.chain_id=56 AND o.protocol_address=$1 AND o.source='yunipals'
+        WHERE o.chain_id=56 AND o.side='listing' AND o.protocol_address=$1 AND o.source='yunipals'
           AND o.publication_state='accepted' AND o.bound_transfer_hash IS NOT NULL
           AND o.state IN ('active','unavailable')
           AND o.token_id IS NOT NULL AND ($2::text IS NULL OR o.order_hash=$2)
@@ -226,7 +226,10 @@ export async function reconcileBnbJob(
     }
     throw error;
   }
-  if (input.reconcileGeneration !== generation) {
+  if (
+    input.order.offer[0]?.itemType !== 2 ||
+    input.reconcileGeneration !== generation
+  ) {
     await completeJob(pool, job, async () => false);
     return;
   }

@@ -44,6 +44,7 @@ export async function inspectOpenSeaTrade(
   trade: OpenSeaTrade
 ): Promise<{ blockNumber: bigint; next?: OpenSeaPrerequisite }> {
   const { intent, approvals } = trade;
+  if (intent.kind !== "buy") throw new Error("Only listings can be purchased.");
   const chain = intent.asset.chain;
   if (!isOpenSeaChain(chain) || (await client.getChainId()) !== intent.chainId)
     throw new Error("The marketplace connection is on a different chain.");
@@ -78,11 +79,7 @@ export async function inspectOpenSeaTrade(
       blockNumber
     })
   ]);
-  const listing = intent.kind === "buy";
-  if (
-    getAddress(owner) !==
-    getAddress(listing ? intent.order.offerer : intent.account)
-  )
+  if (getAddress(owner) !== getAddress(intent.order.offerer))
     throw new Error("The NFT owner changed. Refresh the order.");
   if (counter !== intent.order.counter || status[1] || status[2] !== 0n)
     throw new Error(
@@ -144,57 +141,17 @@ export async function inspectOpenSeaTrade(
     ]);
     return operator || getAddress(approved) === getAddress(spender);
   }
-  if (listing) {
-    if (!(await nftApproved(intent.order.offerer, trade.makerSpender)))
-      throw new Error("The seller has not approved the NFT transfer.");
-    if (
-      intent.value > 0n &&
-      (await client.getBalance({ address: intent.account, blockNumber })) <
-        intent.value
-    )
-      throw new Error(
-        "Your native-token balance does not cover this purchase."
-      );
-  } else {
-    const offered = intent.order.offer[0];
-    const [balance, allowance] = await Promise.all([
-      client.readContract({
-        address: offered.token,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [intent.order.offerer],
-        blockNumber
-      }),
-      client.readContract({
-        address: offered.token,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [intent.order.offerer, trade.makerSpender],
-        blockNumber
-      })
-    ]);
-    if (balance < offered.startAmount || allowance < offered.startAmount)
-      throw new Error(
-        "The offer maker no longer has the required balance or approval."
-      );
-  }
+  if (!(await nftApproved(intent.order.offerer, trade.makerSpender)))
+    throw new Error("The seller has not approved the NFT transfer.");
+  if (
+    intent.value > 0n &&
+    (await client.getBalance({ address: intent.account, blockNumber })) <
+      intent.value
+  )
+    throw new Error("Your native-token balance does not cover this purchase.");
   for (const approval of approvals) {
-    if (approval.kind === "nft") {
-      if (!(await nftApproved(intent.account, approval.spender)))
-        return {
-          blockNumber,
-          next: {
-            intent: buildOpenSeaApproval(
-              intent.asset,
-              intent.account,
-              approval
-            ),
-            label: "Approve this NFT",
-            message: `Approve ${getAddress(approval.spender)} to transfer token #${intent.asset.tokenId}, then review the offer again.`
-          }
-        };
-      continue;
-    }
+    if (approval.kind !== "currency" || approval.fundedByOffer)
+      throw new Error("Unexpected listing approval.");
     const currency = openSeaCurrency(chain, approval.token);
     const [balance, allowance] = await Promise.all([
       client.readContract({
@@ -212,9 +169,7 @@ export async function inspectOpenSeaTrade(
         blockNumber
       })
     ]);
-    // General Seaport offer fulfillment transfers the buyer's WETH first, then
-    // pulls consideration fees from the seller. Existing WETH is not required.
-    if (!approval.fundedByOffer && balance < approval.amount) {
+    if (balance < approval.amount) {
       const deficit = approval.amount - balance;
       if (!currency.canWrapNative)
         throw new Error(
@@ -247,7 +202,7 @@ export async function inspectOpenSeaTrade(
         next: {
           intent: buildOpenSeaApproval(intent.asset, intent.account, approval),
           label: `Approve ${amount} WETH`,
-          message: `Set the allowance for ${getAddress(approval.spender)} to ${amount} WETH.${approval.fundedByOffer ? " These fees come from the WETH received in this trade." : " This covers the reviewed purchase total."} You will review the trade again after approval.`
+          message: `Set the allowance for ${getAddress(approval.spender)} to ${amount} WETH. This covers the reviewed purchase total. You will review the trade again after approval.`
         }
       };
     }

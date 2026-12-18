@@ -62,7 +62,7 @@ test("OpenSea native and WETH listing routes retain exact NFT, price and conduit
       }
 });
 
-test("OpenSea item-offer routes distinguish buyer-funded basic fees from seller fee approvals", () => {
+test("OpenSea buyer offers are rejected for every chain and fulfillment method", () => {
   for (const chain of ["ethereum", "base", "polygon"] as const)
     for (const method of [
       "fulfillOrder",
@@ -75,17 +75,9 @@ test("OpenSea item-offer routes distinguish buyer-funded basic fees from seller 
         side: "offer",
         method
       });
-      const trade = buildOpenSeaFulfillment(quote, reviewed, actor, 120n);
-      assert.equal(trade.intent.kind, "accept-offer");
-      assert.equal(trade.intent.value, 0n);
-      assert.equal(trade.approvals[0].kind, "nft");
-      const general =
-        method === "fulfillOrder" || method === "fulfillAdvancedOrder";
-      assert.equal(trade.approvals.length, general ? 2 : 1);
-      if (trade.approvals[1]?.kind === "currency") {
-        assert.equal(trade.approvals[1].amount, 25n * 10n ** 15n);
-        assert.equal(trade.approvals[1].fundedByOffer, true);
-      }
+      assert.throws(() =>
+        buildOpenSeaFulfillment(quote, reviewed, actor, 120n)
+      );
     }
 });
 
@@ -286,7 +278,10 @@ test("provider envelopes reject unsafe numbers, unsupported routes, extra calls 
 
 test("OpenSea approval and wrap recovery preserve exact chain, spender, token and amount", () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    const { quote, reviewed, actor } = openSeaFixture({ chain, side: "offer" });
+    const { quote, reviewed, actor } = openSeaFixture({
+      chain,
+      currency: "weth"
+    });
     const trade = buildOpenSeaFulfillment(quote, reviewed, actor, 120n);
     for (const approval of trade.approvals) {
       const intent = buildOpenSeaApproval(reviewed.asset, actor, approval);

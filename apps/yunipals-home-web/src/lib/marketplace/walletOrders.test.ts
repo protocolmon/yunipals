@@ -104,32 +104,21 @@ test("history rejects another wallet, view, chain, snapshot or non-advancing pag
   );
 });
 
-test("view membership binds outgoing makers and incoming offers to the observed NFT owner", () => {
+test("wallet views require the listing maker and reject retired offer views", () => {
   const { request, page, item } = fixture();
   const offer = marketFixture("offer").summary;
-  const received = {
-    ...page,
-    view: "offers-received",
-    items: [
-      {
-        order: offer,
-        currentAsset: { ...item.currentAsset, owner: testSeller }
-      }
-    ]
-  };
-  assert.doesNotThrow(() =>
-    parseWalletOrdersPage(received, { ...request, view: "offers-received" })
-  );
-  for (const currentAsset of [
-    { ...item.currentAsset, owner: testBuyer },
-    { ...item.currentAsset, owner: testSeller, burned: true }
-  ])
+  for (const view of ["offers-received", "offers-made"] as const) {
     assert.throws(() =>
-      parseWalletOrdersPage(
-        { ...received, items: [{ order: offer, currentAsset }] },
-        { ...request, view: "offers-received" }
-      )
+      // @ts-expect-error Validate old URLs and callers at runtime.
+      parseWalletOrdersPage({ ...page, view }, { ...request, view })
     );
+  }
+  assert.throws(() =>
+    parseWalletOrdersPage(
+      { ...page, items: [{ ...item, order: offer }] },
+      request
+    )
+  );
   assert.throws(() =>
     parseWalletOrdersPage(
       {

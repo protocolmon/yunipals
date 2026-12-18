@@ -434,7 +434,7 @@ try {
     startApi: (enabled) => start("server", enabled),
     stopWorker: () => stop("worker"),
     startWorker: () => start("worker"),
-    beforeOfferFill: restore
+    beforeResale: restore
       ? async () => {
           await stop("worker");
           await stop("server");
@@ -443,8 +443,8 @@ try {
           await start("server");
         }
       : undefined,
-    afterOfferFill: restore
-      ? async ({ offer, recoverable }) => {
+    afterResale: restore
+      ? async ({ replacement, recoverable }) => {
           await stop("worker");
           await stop("server");
           const restored = await restore.restore();
@@ -466,7 +466,7 @@ try {
           await start("server", false);
           return restore.replayed({
             base: apiBase,
-            hash: offer,
+            hash: replacement,
             recoverable,
             actor: buyer.address,
             asset

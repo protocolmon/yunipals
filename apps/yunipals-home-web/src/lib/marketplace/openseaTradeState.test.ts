@@ -160,35 +160,8 @@ test("Polygon WETH shortfalls never suggest wrapping native POL", async () => {
   );
 });
 
-test("OpenSea offers recheck maker funds and approvals before requesting seller approvals", async () => {
-  for (const change of [
-    { makerBalance: 0n },
-    { makerAllowance: 0n },
-    { owner: testBuyer }
-  ]) {
-    const { state, client, trade } = stateFixture({ side: "offer" });
-    Object.assign(state, change, { nftApproved: false });
-    await assert.rejects(inspectOpenSeaTrade(client, trade));
-  }
-});
-
-test("Advanced offer fees use incoming WETH and require only the seller's exact fee allowance", async () => {
-  const { state, client, trade } = stateFixture({ side: "offer" });
-  state.actorBalance = 0n;
-  state.nativeBalance = 0n;
-  state.actorAllowance = 0n;
-  state.nftApproved = false;
-  assert.equal(
-    (await inspectOpenSeaTrade(client, trade)).next!.intent.kind,
-    "approve-nft"
-  );
-  state.nftApproved = true;
-  const approval = (await inspectOpenSeaTrade(client, trade)).next!.intent;
-  assert.equal(approval.kind, "approve-currency");
-  if (approval.kind === "approve-currency")
-    assert.equal(approval.amount, 25n * 10n ** 15n);
-  state.actorAllowance = 25n * 10n ** 15n;
-  assert.equal((await inspectOpenSeaTrade(client, trade)).next, undefined);
+test("retired offers cannot trigger seller approvals", () => {
+  assert.throws(() => stateFixture({ side: "offer" }));
 });
 
 test("Seaport simulation verifies bulk maker signatures without sending validate", async () => {
@@ -228,7 +201,9 @@ test("delegated makers use Seaport validation when direct signature checks rever
     const readContract = client.readContract;
     Object.assign(client, {
       getCode: async () => `0xef0100${testSeller.slice(2)}`,
-      readContract: async (request: Parameters<typeof client.readContract>[0]) => {
+      readContract: async (
+        request: Parameters<typeof client.readContract>[0]
+      ) => {
         if (request.functionName === "isValidSignature") {
           directChecks++;
           throw new Error("ERC-1271 reverted");

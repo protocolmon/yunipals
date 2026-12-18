@@ -116,7 +116,7 @@ function chainAvailability(
     chain,
     evidence,
     listings: { status: coverage, completedAt: null, revision: null },
-    offers: { status: coverage, completedAt: null, revision: null }
+    offers: { status: "unavailable", completedAt: null, revision: null }
   };
 }
 

@@ -7,7 +7,7 @@ export async function createActivityBrowser({
   seller,
   buyer,
   nativeSale,
-  wbnbSale
+  resale
 }) {
   const app = new URL(
     process.env.MARKET_TEST_BROWSER_URL ?? "http://127.0.0.1:5177"
@@ -140,13 +140,13 @@ export async function createActivityBrowser({
       .getByText("Yunipals API read wallet", { exact: true })
       .last()
       .click();
-    await hashes([nativeSale.transactionHash, wbnbSale.transactionHash]);
+    await hashes([nativeSale.transactionHash, resale.transactionHash]);
     await page.getByRole("button", { name: "Sales", exact: true }).click();
     await hashes([nativeSale.transactionHash]);
     await page
       .getByRole("button", { name: "Received from sales", exact: true })
       .click();
-    await hashes([wbnbSale.transactionHash]);
+    await hashes([resale.transactionHash]);
     account = buyer;
     await page.evaluate(
       (value) => window.marketActivityAccounts([value]),
@@ -154,7 +154,7 @@ export async function createActivityBrowser({
     );
     await hashes([nativeSale.transactionHash]);
     await page.getByRole("button", { name: "Sales", exact: true }).click();
-    await hashes([wbnbSale.transactionHash]);
+    await hashes([resale.transactionHash]);
     account = seller;
     await page.evaluate(
       (value) => window.marketActivityAccounts([value]),
@@ -163,7 +163,7 @@ export async function createActivityBrowser({
     await page
       .getByRole("button", { name: "All activity", exact: true })
       .click();
-    await hashes([nativeSale.transactionHash, wbnbSale.transactionHash]);
+    await hashes([nativeSale.transactionHash, resale.transactionHash]);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(
       await page.evaluate(
@@ -226,7 +226,7 @@ export async function createActivityBrowser({
           scope:
             "Chromium through the actual built API and PostgreSQL with actual fork receipts; simulated read-only wallet identity, not a real wallet connector certification.",
           checks: [
-            "native and WBNB receipts",
+            "purchase and resale receipts",
             "seller and NFT-recipient filters",
             "account switch",
             "mobile width",
