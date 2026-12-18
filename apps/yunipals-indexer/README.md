@@ -127,6 +127,10 @@ Verify `X-Collection-Replica: 1` and real paginated responses before switching
 reads. Keep writes and all other routes on the primary. A replica still
 requires healthy indexed data and respects existing readiness checks.
 
+## Ponder block cache maintenance
+
+The [maintenance guide](PONDER_CACHE.md) covers a one-time block cache rewrite, post-restart checks and rollback. Each step requires explicit operator action.
+
 ## OG metadata on a new installation
 
 Replay each OG contract from its [deployment block](lib/constants.ts) through the current chain head. Keep indexing transfers, burns and sales afterward. These [checkpoints](lib/metadata/og-coverage.ts) describe the historical mints, including tokens that later burned. Using a last mint block as a start or stop block would lose history.
