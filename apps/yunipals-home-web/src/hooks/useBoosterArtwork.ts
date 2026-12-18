@@ -65,11 +65,14 @@ export function useBoosterArtwork(
   const inspect = Boolean(environment.portalsEnabled && card && uri);
   const status = useQuery({
     queryKey: ["portals", "active"],
-    queryFn: ({ signal }) => fetchPortalStatus(signal),
+    queryFn: ({ signal }) =>
+      fetchPortalStatus(AbortSignal.any([signal, AbortSignal.timeout(5000)])),
     enabled: inspect,
     staleTime: 15000,
     refetchInterval: inspect ? 15000 : false,
-    retry: 1
+    // Let polling or the retry button recover instead of stacking timeouts.
+    retry: false,
+    networkMode: "always"
   });
   const deployment = status.data?.enabled ? status.data.deployment : null;
   const portalCard =
@@ -88,13 +91,16 @@ export function useBoosterArtwork(
     refetchInterval: (value) =>
       value.state.data && value.state.data.status !== "ready" ? 5000 : false
   });
-  const source = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
+  // Keep the detail request independent of queued collection thumbnails.
+  const metadata = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
+  const source = thumbnail ? metadata : `${metadata}?view=artwork`;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
     queryFn: ({ signal }) => fetchGradedArtwork(source, signal, thumbnail),
     enabled: Boolean(portalCard),
     staleTime: thumbnail ? 30000 : 5000,
-    retry: thumbnail ? false : 1,
+    retry: false,
+    networkMode: "always",
     refetchInterval: portalCard ? (thumbnail ? 60000 : 15000) : false
   });
   // Keep successful artwork visible while a background refresh is unavailable.

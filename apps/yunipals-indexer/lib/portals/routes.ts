@@ -140,6 +140,20 @@ export function registerPortalRoutes(
   // before source-readiness and promo middleware so these reads never start RPC.
   router.get("/v1/portals/cards/:file", async (c, next) => {
     const file = c.req.param("file");
+    // The monster page only needs the published slab and grading state.
+    // Keep ordinary NFT metadata and unpublished cards on the live path.
+    if (file.endsWith(".json") && c.req.query("view") === "artwork") {
+      const tokenId = uint.parse(file.slice(0, -5));
+      const { store, assets } = await getArtifacts();
+      const card = await publishedCard(store, assets.origin, tokenId);
+      const slab = card?.publication.at(-1)?.result.slab;
+      if (!card || !slab) return next();
+      return json({
+        name: slab.cardName ? `${slab.cardName} #${tokenId}` : null,
+        image: card.promoImage ?? slab.uri,
+        yunipals: { version: slab.version, historyCount: card.historyCount }
+      });
+    }
     if (!/^(0|[1-9][0-9]{0,77})$/.test(file)) return next();
     const tokenId = uint.parse(file);
     const before = c.req.query("before");

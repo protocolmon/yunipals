@@ -129,6 +129,32 @@ describe("published card database reads", () => {
     }
   );
 
+  it("serves the latest published artwork without RPC while keeping NFT metadata live", async () => {
+    await publish();
+    const latest = publication();
+    await publish(12, {
+      ...latest,
+      slab: {
+        ...latest.slab,
+        version: "2",
+        cardName: "Prismane Cursebreaker",
+        uri: `${origin}/latest.png`
+      }
+    });
+    const { app, runtime } = application();
+    const response = await app.request(
+      "/v1/portals/cards/14.json?view=artwork"
+    );
+    expect(await response.json()).toEqual({
+      name: "Prismane Cursebreaker #14",
+      image: `${origin}/latest.png`,
+      yunipals: { version: "2", historyCount: "2" }
+    });
+    expect(runtime).not.toHaveBeenCalled();
+    expect((await app.request("/v1/portals/cards/14.json")).status).toBe(503);
+    expect(runtime).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps numeric history order and pagination, including an empty oldest page", async () => {
     for (let id = 1; id <= 12; id++) await publish(id);
     const card = await publishedCard(store, origin, "14");
@@ -161,6 +187,9 @@ describe("published card database reads", () => {
     const { app, runtime } = application();
     expect((await app.request("/v1/portals/cards/14")).status).toBe(503);
     expect(runtime).toHaveBeenCalledTimes(1);
+    const artwork = await app.request("/v1/portals/cards/14.json?view=artwork");
+    expect(artwork.status).toBe(503);
+    expect(runtime).toHaveBeenCalledTimes(2);
   });
 
   it("serves published reports without RPC and does not expose guessed draft hashes", async () => {
@@ -196,6 +225,8 @@ describe("published card database reads", () => {
     expect(card?.promo).toEqual({ giftId: "7", openedAt: "150" });
     expect(card?.promoImage).toBe(`${origin}/v1/portals/gifts/promo/14.png`);
     const { app, runtime, input } = application(false);
+    const artwork = await app.request("/v1/portals/cards/14.json?view=artwork");
+    expect(await artwork.json()).toMatchObject({ image: card?.promoImage });
     const response = await app.request("/v1/portals/gifts/promo/14.png");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
