@@ -2695,31 +2695,30 @@ async function historicalUnifiedProxyFixture(
       counts.permitApprovals++;
     }
   };
-  const proxy = await listen(
-    createRpcBudgetProxy({
-      upstream: paid,
-      freeUpstream: free,
-      bnbArchiveUpstreams: options.bnbArchiveUpstreams,
-      freeMinimumIntervalMs: 0,
-      freeRequestTimeoutMs: options.freeRequestTimeoutMs,
-      maximumConcurrentUpstreamRequests:
-        options.maximumConcurrentUpstreamRequests,
-      unifiedSourcePaidPrimary: options.paidPrimary,
-      unifiedSourcePaidLogs: options.paidLogs,
-      unifiedSourceQueue: options.freeSourceQueue,
-      freeFirstPaidFallback: options.freeFirstPaidFallback,
-      freeFailureCooldownMs: 20,
-      sourcePaidFallbackOnFreeFailure: options.paidFallback ?? false,
-      orderPaidFallbackOnFreeFailure: options.evidencePaidFallback ?? false,
-      budget,
-      workloadBudgets: {
-        unified_source: budget,
-        unified_evidence: budget,
-        foreground: budget
-      },
-      unifiedPolicy: gate
-    })
-  );
+  const server = createRpcBudgetProxy({
+    upstream: paid,
+    freeUpstream: free,
+    bnbArchiveUpstreams: options.bnbArchiveUpstreams,
+    freeMinimumIntervalMs: 0,
+    freeRequestTimeoutMs: options.freeRequestTimeoutMs,
+    maximumConcurrentUpstreamRequests:
+      options.maximumConcurrentUpstreamRequests,
+    unifiedSourcePaidPrimary: options.paidPrimary,
+    unifiedSourcePaidLogs: options.paidLogs,
+    unifiedSourceQueue: options.freeSourceQueue,
+    freeFirstPaidFallback: options.freeFirstPaidFallback,
+    freeFailureCooldownMs: 20,
+    sourcePaidFallbackOnFreeFailure: options.paidFallback ?? false,
+    orderPaidFallbackOnFreeFailure: options.evidencePaidFallback ?? false,
+    budget,
+    workloadBudgets: {
+      unified_source: budget,
+      unified_evidence: budget,
+      foreground: budget
+    },
+    unifiedPolicy: gate
+  });
+  const proxy = await listen(server);
   const logs = {
     jsonrpc: "2.0",
     id: 1,
@@ -2748,7 +2747,15 @@ async function historicalUnifiedProxyFixture(
       signal
     });
   const metrics = async () => (await fetch(new URL("/metrics", proxy))).json();
-  return { counts, logs, address, permit, request, metrics };
+  return {
+    counts,
+    logs,
+    address,
+    permit,
+    request,
+    metrics,
+    drain: server.drain
+  };
 }
 
 function heldSourceReply() {
@@ -3851,3 +3858,55 @@ for (const [label, status, body, paidCalls] of [
     assert.equal(fixture.counts.paidDispatches, paidCalls);
   });
 }
+
+test(
+  "shutdown drains slow and queued source work without new paid fallback",
+  { timeout: 5000 },
+  async () => {
+    const held = heldSourceReply();
+    const f = await historicalUnifiedProxyFixture({
+      maximumConcurrentUpstreamRequests: 1,
+      freeSourceQueue: true,
+      freeFirstPaidFallback: true,
+      beforeReply: () => held.blocked
+    });
+    const calls = Promise.allSettled([
+      f.request(sourceBlockRequest(1)),
+      f.request(sourceBlockRequest(2))
+    ]);
+    try {
+      await waitForSourceQueue(f, 1);
+      const draining = f.drain(40);
+      assert.equal(draining, f.drain());
+      await draining;
+      assert.equal(f.counts.freeDispatches, 1);
+      assert.equal(f.counts.paidDispatches, 0);
+      assert.deepEqual(f.counts.chargedMethods, []);
+      assert.ok((await calls).every((call) => call.status === "rejected"));
+    } finally {
+      held.release();
+    }
+  }
+);
+
+test(
+  "shutdown lets admitted calls finish during the grace period",
+  { timeout: 5000 },
+  async () => {
+    const started = heldSourceReply();
+    const held = heldSourceReply();
+    const f = await historicalUnifiedProxyFixture({
+      beforeReply: () => {
+        started.release();
+        return held.blocked;
+      }
+    });
+    const call = f.request();
+    await started.blocked;
+    const draining = f.drain(2000);
+    held.release();
+    assert.equal((await call).status, 200);
+    await draining;
+    assert.equal(f.counts.freeDispatches, 1);
+  }
+);

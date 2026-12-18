@@ -64,6 +64,18 @@ limits and the worker's runtime hash check still apply. Inspect
 successes, failures and cooldowns. Remove both variables to restore ordinary
 routing.
 
+## RPC gateway shutdown
+
+On SIGTERM or SIGINT the gateway stops accepting connections and gives
+existing requests eight seconds to complete. It then cancels outstanding
+upstream calls, pacing delays and queued work, closes remaining HTTP
+connections and waits for handlers before closing the budget pool. Previously
+reserved calls remain charged. Allow extra time for database cleanup.
+
+Compare `rpc_draining`, optional `rpc_drain_cancel`, `rpc_drained` and
+`rpc_budget_closed` events to distinguish request delays from pool shutdown.
+These events report elapsed milliseconds and aggregate counts only.
+
 ## BNB on-chain order discovery
 
 Set `MARKET_BNB_DISCOVERY_START_BLOCK` on the **marketplace worker** to the BNB

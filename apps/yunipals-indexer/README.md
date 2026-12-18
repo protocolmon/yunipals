@@ -113,6 +113,20 @@ The [support-worker env](../../ops/unified-indexer/support.env.example) and [gra
 
 There is currently no general fresh-install CLI that provisions all application roles, metadata archive data, global publication and application-specific grants/selection together. Those inputs must be supplied by the database/application owner before enabling the relevant readers. The available [archive restore command](scripts/backup-metadata-source.ts) accepts `--env-file`, `--release` and `--input`; it requires a real archive backup. An empty Solana schema is not a replacement for that data. The ingestion command remains usable independently of optional application readers once its own database, archive and RPC prerequisites are ready.
 
+### Temporary collection replica
+
+Set `API_COLLECTION_REPLICA=true` on a separate main API instance to serve
+only GET and HEAD for `/v1/tokens`, `/health` and `/ready`. It binds to
+loopback and disables Discord role refresh. Use a distinct `API_PORT`, a
+SELECT-only database role with read-only transactions by default and an
+explicit `API_DB_POOL_MAX` between 1 and 4. Startup checks the transaction
+settings and requires at least ten spare database connections beyond the pool.
+Use the same ownership, metadata and Solana read configuration as the primary.
+
+Verify `X-Collection-Replica: 1` and real paginated responses before switching
+reads. Keep writes and all other routes on the primary. A replica still
+requires healthy indexed data and respects existing readiness checks.
+
 ## OG metadata on a new installation
 
 Replay each OG contract from its [deployment block](lib/constants.ts) through the current chain head. Keep indexing transfers, burns and sales afterward. These [checkpoints](lib/metadata/og-coverage.ts) describe the historical mints, including tokens that later burned. Using a last mint block as a start or stop block would lose history.

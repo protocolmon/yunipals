@@ -1,3 +1,8 @@
+import {
+  assertReplicaCapacity,
+  collectionReadsOnly,
+  collectionReplicaEnabled
+} from "./collection-replica.js";
 import { registerOgLeaderboardRoutes } from "./og-leaderboard.js";
 import { verifiedEnsJoin } from "../ens/leaderboard.js";
 import { registerEvolutionRoutes } from "../evolution/routes.js";
@@ -118,6 +123,8 @@ import {
 } from "../boosters/artwork.js";
 
 export const app = new Hono();
+const replica = collectionReplicaEnabled(process.env.API_COLLECTION_REPLICA);
+if (replica) app.use("*", collectionReadsOnly);
 const localMetadata = new LocalMetadataReader(pool, readSchemaName);
 const port = Number(process.env.API_PORT ?? 9011);
 const exactCountCache = new ExactCountCache(
@@ -364,7 +371,7 @@ app.use(
     ]
   })
 );
-const discordConfig = discordCollectorConfig(process.env);
+const discordConfig = replica ? undefined : discordCollectorConfig(process.env);
 let refreshDiscordCollectors: (() => Promise<number>) | undefined;
 if (discordConfig) {
   const discordDb = new pg.Pool({
@@ -1957,6 +1964,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  if (replica)
+    await assertReplicaCapacity(pool, Number(process.env.API_DB_POOL_MAX));
   await assertOwnershipSourceSelection(pool);
   if (refreshDiscordCollectors) {
     const refresh = refreshDiscordCollectors;
@@ -1973,7 +1982,9 @@ if (
     };
     setTimeout(() => void tick(), 60_000).unref();
   }
-  const hostname = process.env.API_HOST ?? "127.0.0.1";
+  const hostname = replica
+    ? "127.0.0.1"
+    : (process.env.API_HOST ?? "127.0.0.1");
   serve({ fetch: app.fetch, hostname, port }, (info) =>
     console.log(`Yunipals API listening on http://${hostname}:${info.port}`)
   );

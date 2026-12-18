@@ -992,6 +992,24 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
   )
     throw new Error("Free-first routing requires a free provider pool.");
   const dispatch = options.fetch ?? globalThis.fetch;
+  const shutdown = new AbortController();
+  const checkCancelled = (signal?: AbortSignal) => {
+    if (shutdown.signal.aborted || signal?.aborted)
+      throw new RpcProxyCancelledError();
+  };
+  const pause = (ms: number) =>
+    new Promise<void>((resolve, reject) => {
+      checkCancelled();
+      const timeout = setTimeout(() => {
+        shutdown.signal.removeEventListener("abort", cancel);
+        resolve();
+      }, ms);
+      const cancel = () => {
+        clearTimeout(timeout);
+        reject(new RpcProxyCancelledError());
+      };
+      shutdown.signal.addEventListener("abort", cancel, { once: true });
+    });
   const recentBlocks = options.freeRecentBlocks ?? defaultFreeRecentBlocks;
   const freeTimeoutMs =
     options.freeRequestTimeoutMs ?? defaultFreeRequestTimeoutMs;
@@ -1209,7 +1227,8 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
   let observedHead: bigint | undefined;
   type PriorityWaiter = {
     resolve: () => void;
-    reject: (error: RpcProxyBusyError) => void;
+    reject: (error: Error) => void;
+    detach?: () => void;
     timer: ReturnType<typeof setTimeout>;
   };
   const priorityQueue: Record<DelegatedRpcComputeWorkload, PriorityWaiter[]> = {
@@ -1308,7 +1327,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       beforeDispatch?: () => Promise<void>;
     }
   ) => {
-    if (sourceRequest?.signal.aborted) throw new RpcProxyCancelledError();
+    checkCancelled(sourceRequest?.signal);
     const start = () => {
       activeUpstreamRequests++;
       maximumObservedUpstreamRequests = Math.max(
@@ -1398,19 +1417,21 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       });
     }
     try {
-      if (sourceRequest?.signal.aborted) throw new RpcProxyCancelledError();
+      checkCancelled(sourceRequest?.signal);
       await sourceRequest?.beforeDispatch?.();
-      if (sourceRequest?.signal.aborted) throw new RpcProxyCancelledError();
+      checkCancelled(sourceRequest?.signal);
       try {
         return await dispatchRpc(
           dispatch,
           upstream,
           body,
           timeoutMs,
-          sourceRequest?.signal
+          sourceRequest
+            ? AbortSignal.any([sourceRequest.signal, shutdown.signal])
+            : shutdown.signal
         );
       } catch (error) {
-        if (sourceRequest?.signal.aborted) throw new RpcProxyCancelledError();
+        checkCancelled(sourceRequest?.signal);
         throw error;
       }
     } finally {
@@ -1433,6 +1454,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
     }
   };
   const acquireOrderFreeRoute = async () => {
+    checkCancelled();
     const release = () => {
       const waiter = orderFreeRouteQueue.shift();
       if (waiter) {
@@ -1474,7 +1496,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
     if (delay > freeRateLimitCooldownMs + 50) return false;
     while (delay > 0) {
       traffic.freeRateLimitWaitMs += delay;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await pause(delay);
       // Timers can wake before the wall-clock deadline. Do not spend the last
       // retry sweep while every endpoint is still cooling down.
       delay = Math.max(
@@ -1518,10 +1540,22 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
     endpoint.nextDispatchAt = scheduledAt + minimumIntervalMs;
     if (delay) {
       traffic.freePacingWaitMs += delay;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await pause(delay);
     }
   };
-  return createServer(async (request, output) => {
+  let closing = false;
+  let handlers = 0;
+  let onIdle: (() => void) | undefined;
+  const server = createServer(async (request, output) => {
+    if (closing) {
+      output.setHeader("connection", "close");
+      return response(output, 503, { error: "rpc_draining" });
+    }
+    handlers++;
+    // A socket busy at close() can become idle after its final response.
+    output.once("finish", () => {
+      if (closing) setImmediate(() => server.closeIdleConnections());
+    });
     let requestWorkload: "source" | DelegatedRpcComputeWorkload = "source";
     let unifiedWorkload: UnifiedRpcWorkload | undefined;
     let cancelSourceRequest: (() => void) | undefined;
@@ -2243,6 +2277,7 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       }
       if (!result) {
         const reservePaidDispatch = async () => {
+          checkCancelled(sourceRequest?.signal);
           const permit = request.headers[unifiedRpcPermitHeader];
           // Steady-state fallback is authorized by the explicit routing policy
           // and the existing daily/workload budgets. An explicitly supplied
@@ -2262,7 +2297,10 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
               throw new RpcPaidPermitRefusedError();
             }
           }
-          for (const call of calls) await budget.reserve(call.method);
+          for (const call of calls) {
+            checkCancelled(sourceRequest?.signal);
+            await budget.reserve(call.method);
+          }
         };
         // A queued source must own a slot before paid admission. A full,
         // timed-out or disconnected queue never spends permit/budget CU.
@@ -2306,7 +2344,8 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       output.end(result.payload);
     } catch (error) {
       const budget = rpcComputeBudgetError(error);
-      if (error instanceof RpcProxyCancelledError) return;
+      if (error instanceof RpcProxyCancelledError || shutdown.signal.aborted)
+        return;
       if (error instanceof RpcPaidPermitRefusedError)
         response(output, 403, { error: "unified_rpc_paid_permit_refused" });
       else if (error instanceof RpcProxyBusyError) {
@@ -2325,7 +2364,60 @@ export function createRpcBudgetProxy(options: RpcBudgetProxyOptions) {
       } else response(output, 502, { error: "rpc_proxy_failed" });
     } finally {
       if (cancelSourceRequest) output.off("close", cancelSourceRequest);
+      if (--handlers === 0) onIdle?.();
     }
+  });
+
+  // http.Server.close() alone waits indefinitely for partial requests and
+  // does not account for handlers still running after a client disconnects.
+  let draining: Promise<void> | undefined;
+  async function drain(graceMs: number) {
+    closing = true;
+    const start = performance.now();
+    const counts = () => ({
+      elapsedMs: Math.round(performance.now() - start),
+      handlers,
+      activeUpstreamRequests,
+      queued:
+        sourceQueue.length +
+        orderFreeRouteQueue.length +
+        Object.values(priorityQueue).reduce((n, queue) => n + queue.length, 0)
+    });
+    console.log(JSON.stringify({ event: "rpc_draining", ...counts() }));
+    const closed = new Promise<void>((resolve) =>
+      server.close(() => resolve())
+    );
+    const done = new Promise<void>((resolve) => {
+      if (handlers === 0) resolve();
+      else onIdle = resolve;
+    });
+    const timer = setTimeout(() => {
+      console.log(JSON.stringify({ event: "rpc_drain_cancel", ...counts() }));
+      shutdown.abort();
+      // Release all queue timers before an aborted fetch can promote a waiter.
+      for (const queue of [
+        sourceQueue,
+        orderFreeRouteQueue,
+        ...Object.values(priorityQueue)
+      ]) {
+        for (const waiter of queue.splice(0)) {
+          clearTimeout(waiter.timer);
+          waiter.detach?.();
+          waiter.reject(new RpcProxyCancelledError());
+        }
+      }
+      queuedSourceBytes = 0;
+      server.closeAllConnections();
+    }, graceMs);
+    try {
+      await Promise.all([closed, done]);
+      console.log(JSON.stringify({ event: "rpc_drained", ...counts() }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return Object.assign(server, {
+    drain: (graceMs = 8000) => (draining ??= drain(graceMs))
   });
 }
 
@@ -2384,14 +2476,16 @@ async function main() {
   proxy.requestTimeout = 35000;
   proxy.headersTimeout = 10000;
   proxy.maxRequestsPerSocket = 1000;
-  const stop = () => proxy.close();
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  const stop = () => {
+    void proxy.drain();
+  };
   try {
     await new Promise<void>((resolve, reject) => {
       proxy.once("error", reject);
       proxy.listen(environment.port, environment.host, resolve);
     });
+    process.on("SIGTERM", stop);
+    process.on("SIGINT", stop);
     console.log(
       JSON.stringify({
         service: "yunipals-rpc-budget-proxy",
@@ -2399,8 +2493,18 @@ async function main() {
       })
     );
     await new Promise<void>((resolve) => proxy.once("close", resolve));
+    await proxy.drain();
   } finally {
+    process.off("SIGTERM", stop);
+    process.off("SIGINT", stop);
+    const start = performance.now();
     await coordinator.close();
+    console.log(
+      JSON.stringify({
+        event: "rpc_budget_closed",
+        elapsedMs: Math.round(performance.now() - start)
+      })
+    );
   }
 }
 

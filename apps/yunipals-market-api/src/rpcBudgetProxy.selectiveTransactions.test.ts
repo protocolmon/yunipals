@@ -530,7 +530,16 @@ test("selective header pacing is absent by default and accepts only the reviewed
       }).bnbSelectiveHeaderMinimumIntervalMs,
       Number(interval)
     );
-  for (const interval of ["", "0", "199", "201", "401", "0200", " 200", "200.0"])
+  for (const interval of [
+    "",
+    "0",
+    "199",
+    "201",
+    "401",
+    "0200",
+    " 200",
+    "200.0"
+  ])
     assert.throws(
       () =>
         readRpcBudgetProxyEnvironment({
@@ -550,7 +559,10 @@ test("selective header pacing is absent by default and accepts only the reviewed
   const wrongChain = configuration().options;
   wrongChain.unifiedPolicy!.chainId = 8453;
   wrongChain.bnbSelectiveHeaderMinimumIntervalMs = 200;
-  assert.throws(() => createRpcBudgetProxy(wrongChain), /Invalid BNB selective/);
+  assert.throws(
+    () => createRpcBudgetProxy(wrongChain),
+    /Invalid BNB selective/
+  );
   const invalid = configuration().options;
   invalid.bnbSelectiveHeaderMinimumIntervalMs = 0 as 200;
   assert.throws(
@@ -566,9 +578,7 @@ test("numeric header batches reserve the explicit 200ms pace; disabled keeps 400
       if (enabled) options.bnbSelectiveHeaderMinimumIntervalMs = 200;
     });
     const responses = await Promise.all(
-      Array.from({ length: 3 }, () =>
-        f.request([header, { ...header, id: 9 }])
-      )
+      Array.from({ length: 3 }, () => f.request([header, { ...header, id: 9 }]))
     );
     assert.ok(responses.every((response) => response.status === 200));
     const metrics = await f.metrics();
@@ -700,7 +710,9 @@ test("actual CLI bootstrap forwards optional transaction configuration to the ru
         ...readRpcBudgetProxyEnvironment({
           ...env,
           ...(enabled
-            ? { MARKET_RPC_PROXY_BNB_SELECTIVE_HEADER_MINIMUM_INTERVAL_MS: "200" }
+            ? {
+                MARKET_RPC_PROXY_BNB_SELECTIVE_HEADER_MINIMUM_INTERVAL_MS: "200"
+              }
             : {})
         }),
         port: 0
@@ -724,6 +736,7 @@ test("actual CLI bootstrap forwards optional transaction configuration to the ru
         return proxy;
       },
       process: signals,
+      performance,
       console: { log: ready }
     }) as Promise<void>;
     try {
@@ -761,5 +774,7 @@ test("actual CLI bootstrap forwards optional transaction configuration to the ru
       await running;
     }
     assert.equal(closed, true);
+    assert.equal(signals.listenerCount("SIGTERM"), 0);
+    assert.equal(signals.listenerCount("SIGINT"), 0);
   }
 });
