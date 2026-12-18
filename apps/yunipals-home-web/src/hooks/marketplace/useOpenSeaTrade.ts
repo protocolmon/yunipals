@@ -62,7 +62,7 @@ export function useOpenSeaTrade() {
   useEffect(() => () => controller.current?.abort(), []);
 
   async function perform(order: MarketOrder, prerequisite = false) {
-    if (running.current) return;
+    if (running.current || order.side !== "listing") return;
     const releaseWallet = acquireMarketplaceWallet();
     if (!releaseWallet) {
       setState({
@@ -132,10 +132,9 @@ export function useOpenSeaTrade() {
           api.capabilities(operation.signal),
           api.asset(order.asset, operation.signal)
         ]);
-        const action = order.side === "listing" ? "buy" : "acceptOffer";
         if (
           !flags[order.asset.chain]?.read ||
-          !flags[order.asset.chain]?.[action] ||
+          !flags[order.asset.chain]?.buy ||
           market.availability.evidence !== "current"
         )
           throw new Error("Trading is temporarily unavailable for this order.");
@@ -143,13 +142,12 @@ export function useOpenSeaTrade() {
           market.hidden ||
           market.burned ||
           market.lifecycle !== order.lifecycle ||
-          getAddress(market.owner) !==
-            getAddress(order.side === "listing" ? order.maker : account)
+          getAddress(market.owner) !== getAddress(order.maker)
         )
           throw new Error(
             "This NFT changed or is hidden. Refresh it before trading."
           );
-        const displayed = [...market.listings, ...market.offers].find(
+        const displayed = market.listings.find(
           (item) =>
             item.orderHash.toLowerCase() === order.orderHash.toLowerCase()
         );

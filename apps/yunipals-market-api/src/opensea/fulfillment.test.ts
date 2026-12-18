@@ -114,7 +114,8 @@ async function setup(
   chain: OpenSeaChain = "ethereum",
   side: "listing" | "offer" = "listing",
   weth = false,
-  servicePool = db.runtime
+  servicePool = db.runtime,
+  observationMaxAgeMs = 10000
 ) {
   const item = await db.setup(
     chain,
@@ -168,7 +169,12 @@ async function setup(
     }
   };
   let now = fixtureNow;
-  const options = { ...item.options, providerMaxAgeMs: 300000, now: () => now };
+  const options = {
+    ...item.options,
+    observationMaxAgeMs,
+    providerMaxAgeMs: 300000,
+    now: () => now
+  };
   const claim = await claimDiscoveredOpenSeaOrder(
     db.runtime,
     chain,
@@ -332,12 +338,11 @@ async function setup(
   };
 }
 
-test("unified preparation simulates native, WETH and offer settlement with one authorization fetch", async () => {
+test("unified preparation simulates native and WETH listing settlement with one authorization fetch", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
     for (const [side, weth] of [
       ["listing", false],
-      ["listing", true],
-      ["offer", false]
+      ["listing", true]
     ] as const) {
       const item = await setup(chain, side, weth);
       const result = await item.prepare();
@@ -351,15 +356,10 @@ test("unified preparation simulates native, WETH and offer settlement with one a
 });
 
 test("unified preparation reports prerequisites without attempting settlement", async () => {
-  for (const mode of ["funding", "currency", "nft"] as const) {
-    const item = await setup(
-      "ethereum",
-      mode === "nft" ? "offer" : "listing",
-      mode === "currency"
-    );
+  for (const mode of ["funding", "currency"] as const) {
+    const item = await setup("ethereum", "listing", mode === "currency");
     if (mode === "funding") item.actorState.balance = 0n;
     if (mode === "currency") item.actorState.allowance = 0n;
-    if (mode === "nft") item.actorState.approved = false;
     assert.equal((await item.prepare()).simulated, false);
     assert.equal(item.fetches(), 1);
     assert.deepEqual(item.calls, ["validate"]);
@@ -377,8 +377,8 @@ test("unified preparation never disguises invalid settlement or a nearly expired
   await assert.rejects(invalid.prepare(), {
     code: "fulfillment_simulation_failed"
   });
-  const slow = await setup("base", "offer");
-  slow.duringCall(async () => slow.advance(1000));
+  const slow = await setup("base", "listing", false, db.runtime, 15000);
+  slow.duringCall(async () => slow.advance(11000));
   await assert.rejects(slow.prepare(), { code: "trade_preparation_too_slow" });
 });
 
@@ -389,67 +389,66 @@ test("provider policy quota deferral remains a classified fulfillment error", as
   assert.equal(item.fetches(), 0);
 });
 
-test("durable enrichment retains all-chain listing and offer maker signatures without settlement or admission", async () => {
+test("durable enrichment retains all-chain listing maker signatures without settlement or admission", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    for (const side of ["listing", "offer"] as const) {
-      const item = await setup(chain, side);
-      assert.equal(
-        await enqueueMissingOpenSeaSignatures(
-          db.runtime,
-          chain,
-          new Date(fixtureNow),
-          item.input.hash
-        ),
-        1
-      );
-      assert.equal(
-        await enqueueMissingOpenSeaSignatures(
-          db.runtime,
-          chain,
-          new Date(fixtureNow),
-          item.input.hash
-        ),
-        0
-      );
-      const result = await enrichNextOpenSeaSignature({
-        pool: db.runtime,
+    const side = "listing";
+    const item = await setup(chain, side);
+    assert.equal(
+      await enqueueMissingOpenSeaSignatures(
+        db.runtime,
         chain,
-        listingActor: buyer.address,
-        service: item.service
-      });
-      assert.equal(result.status, "retained");
-      assert.equal(item.fetches(), 1);
-      assert.equal(item.calls.includes("settle"), false);
-      assert.equal(
-        await enqueueMissingOpenSeaSignatures(
-          db.runtime,
-          chain,
-          new Date(fixtureNow),
-          item.input.hash
-        ),
-        0
-      );
-      const job = (
+        new Date(fixtureNow),
+        item.input.hash
+      ),
+      1
+    );
+    assert.equal(
+      await enqueueMissingOpenSeaSignatures(
+        db.runtime,
+        chain,
+        new Date(fixtureNow),
+        item.input.hash
+      ),
+      0
+    );
+    const result = await enrichNextOpenSeaSignature({
+      pool: db.runtime,
+      chain,
+      listingActor: buyer.address,
+      service: item.service
+    });
+    assert.equal(result.status, "retained");
+    assert.equal(item.fetches(), 1);
+    assert.equal(item.calls.includes("settle"), false);
+    assert.equal(
+      await enqueueMissingOpenSeaSignatures(
+        db.runtime,
+        chain,
+        new Date(fixtureNow),
+        item.input.hash
+      ),
+      0
+    );
+    const job = (
+      await db.owner.query(
+        "SELECT state,payload FROM yunipals_market.job WHERE kind='opensea_signature_enrichment' AND payload->>'orderHash'=$1",
+        [item.input.hash]
+      )
+    ).rows[0];
+    assert.equal(job.state, "completed");
+    assert.equal(
+      JSON.stringify(job.payload).includes(item.signature.slice(2)),
+      false
+    );
+    assert.equal(
+      (
         await db.owner.query(
-          "SELECT state,payload FROM yunipals_market.job WHERE kind='opensea_signature_enrichment' AND payload->>'orderHash'=$1",
+          "SELECT count(*)::int AS n FROM yunipals_market.orders WHERE order_hash=$1",
           [item.input.hash]
         )
-      ).rows[0];
-      assert.equal(job.state, "completed");
-      assert.equal(
-        JSON.stringify(job.payload).includes(item.signature.slice(2)),
-        false
-      );
-      assert.equal(
-        (
-          await db.owner.query(
-            "SELECT count(*)::int AS n FROM yunipals_market.orders WHERE order_hash=$1",
-            [item.input.hash]
-          )
-        ).rows[0].n,
-        0
-      );
-    }
+      ).rows[0].n,
+      0
+    );
   }
 });
 
@@ -686,22 +685,6 @@ test("discovered native listings receive actor-bound preflight and fresh simulat
   }
 });
 
-test("offer preflight survives missing actor NFT and fee approvals; settlement requires both and accepts fees funded by proceeds", async () => {
-  const item = await setup("base", "offer");
-  item.actorState.approved = false;
-  item.actorState.allowance = 0n;
-  item.actorState.balance = 0n;
-  assert.equal(
-    (await item.preflight()).expiresAt,
-    String(fixtureTimestamp + 20n)
-  );
-  await assert.rejects(item.quote(), { code: "nft_approval_required" });
-  item.actorState.approved = true;
-  await assert.rejects(item.quote(), { code: "currency_approval_required" });
-  item.actorState.allowance = 10n ** 18n;
-  assert.equal((await item.quote()).simulated, true);
-});
-
 test("invalid maker signature, insufficient native funding and settlement failure cannot return executable quotes", async () => {
   const item = await setup();
   item.actorState.signature = false;
@@ -715,16 +698,11 @@ test("invalid maker signature, insufficient native funding and settlement failur
   await assert.rejects(item.quote(), { code: "fulfillment_simulation_failed" });
 });
 
-test("provider transaction redirection and expired or misbound zone authorization fail before simulation", async () => {
-  const item = await setup("polygon", "offer");
-  const transaction = item.fulfillment.fulfillment_data.transaction;
-  transaction.input_data.recipient = buyer.address;
+test("provider transaction redirection is rejected before simulation", async () => {
+  const item = await setup("polygon");
+  item.fulfillment.fulfillment_data.transaction.input_data.recipient =
+    seller.address;
   await assert.rejects(item.quote(), { code: "provider_fulfillment_mismatch" });
-  transaction.input_data.recipient = item.actor;
-  transaction.input_data.advancedOrder.extraData = `0x00${buyer.address.slice(2)}${(fixtureTimestamp + 20n).toString(16).padStart(16, "0")}${"11".repeat(64)}`;
-  await assert.rejects(item.quote(), {
-    code: "provider_authorization_mismatch"
-  });
   assert.equal(item.calls.length, 0);
 });
 
@@ -913,16 +891,17 @@ test("verified fulfillment signatures survive unsigned collector refresh and ena
   }
 });
 
-test("signature retention never caches protected authorization or bypasses later maker approval checks", async () => {
-  const item = await setup("base", "offer");
+test("signature retention never bypasses later listing approval checks", async () => {
+  const item = await setup("base");
   await item.preflight();
-  const result = await item.reconcile();
-  assert.equal(result.state, "authorization-required");
-  assert.equal(result.reason, "provider_authorization_required");
-  await item.preflight();
-  item.state.allowance = 0n;
-  assert.equal((await item.reconcile()).reason, "offer_funding_required");
-  assert.equal(item.fetches(), 2);
+  assert.equal((await item.reconcile()).state, "eligible");
+  item.state.approved = false;
+  await db.owner.query(
+    "UPDATE yunipals_market.opensea_discovered_state SET next_reconcile_at=clock_timestamp() WHERE order_hash=$1",
+    [item.input.hash]
+  );
+  assert.equal((await item.reconcile()).reason, "nft_approval_required");
+  assert.equal(item.fetches(), 1);
 });
 
 test("rejected signatures and changed source observations never populate the signature store", async () => {
@@ -1325,56 +1304,55 @@ test("restricted fleet rotates real jobs across restart and holds a budget-defer
   }
 });
 
-test("restricted recurring signature runtime completes listing and offer jobs on all chains and drains on shutdown", async () => {
+test("restricted recurring signature runtime completes listing jobs on all chains and drains on shutdown", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    for (const side of ["listing", "offer"] as const) {
-      // Prior fixtures must not compete with this test's bounded recurring run.
-      await db.owner.query(
-        "UPDATE yunipals_market.opensea_discovered_state SET state='unavailable' WHERE order_hash=ANY($1::text[])",
-        [hashes]
-      );
-      await db.owner.query(
-        "UPDATE yunipals_market.job SET state='failed',lease_token=NULL,lease_until=NULL WHERE kind='opensea_signature_enrichment' AND payload->>'orderHash'=ANY($1::text[])",
-        [hashes]
-      );
-      const item = await setup(chain, side, false, workerPool);
-      const abort = new AbortController();
-      const report = await runOpenSeaSignatureWorker({
-        pool: workerPool,
-        chain,
-        listingActor: buyer.address,
-        signal: abort.signal,
-        now: () => fixtureNow,
-        service: {
-          async preflight(...args) {
-            const result = await item.service.preflight(...args);
-            abort.abort();
-            return result;
-          }
+    const side = "listing";
+    // Prior fixtures must not compete with this test's bounded recurring run.
+    await db.owner.query(
+      "UPDATE yunipals_market.opensea_discovered_state SET state='unavailable' WHERE order_hash=ANY($1::text[])",
+      [hashes]
+    );
+    await db.owner.query(
+      "UPDATE yunipals_market.job SET state='failed',lease_token=NULL,lease_until=NULL WHERE kind='opensea_signature_enrichment' AND payload->>'orderHash'=ANY($1::text[])",
+      [hashes]
+    );
+    const item = await setup(chain, side, false, workerPool);
+    const abort = new AbortController();
+    const report = await runOpenSeaSignatureWorker({
+      pool: workerPool,
+      chain,
+      listingActor: buyer.address,
+      signal: abort.signal,
+      now: () => fixtureNow,
+      service: {
+        async preflight(...args) {
+          const result = await item.service.preflight(...args);
+          abort.abort();
+          return result;
         }
-      });
-      assert.equal(report.enqueued, 1);
-      assert.equal(report.processed, 1);
-      assert.equal(report.outcomes.retained, 1);
-      assert.equal(item.fetches(), 1);
-      assert.deepEqual(item.calls, ["validate"]);
-      const job = (
-        await workerPool.query(
-          "SELECT state,lease_token FROM yunipals_market.job WHERE payload->>'orderHash'=$1",
+      }
+    });
+    assert.equal(report.enqueued, 1);
+    assert.equal(report.processed, 1);
+    assert.equal(report.outcomes.retained, 1);
+    assert.equal(item.fetches(), 1);
+    assert.deepEqual(item.calls, ["validate"]);
+    const job = (
+      await workerPool.query(
+        "SELECT state,lease_token FROM yunipals_market.job WHERE payload->>'orderHash'=$1",
+        [item.input.hash]
+      )
+    ).rows[0];
+    assert.deepEqual(job, { state: "completed", lease_token: null });
+    assert.equal(
+      (
+        await db.owner.query(
+          "SELECT count(*)::int AS n FROM yunipals_market.orders WHERE order_hash=$1",
           [item.input.hash]
         )
-      ).rows[0];
-      assert.deepEqual(job, { state: "completed", lease_token: null });
-      assert.equal(
-        (
-          await db.owner.query(
-            "SELECT count(*)::int AS n FROM yunipals_market.orders WHERE order_hash=$1",
-            [item.input.hash]
-          )
-        ).rows[0].n,
-        0
-      );
-    }
+      ).rows[0].n,
+      0
+    );
   }
   const abort = new AbortController();
   abort.abort();

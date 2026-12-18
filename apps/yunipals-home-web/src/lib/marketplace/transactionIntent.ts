@@ -4,7 +4,6 @@ import {
   erc20Abi,
   erc721Abi,
   getAddress,
-  maxUint256,
   parseAbi,
   parseEventLogs,
   zeroHash,
@@ -27,7 +26,6 @@ import {
 } from "@/lib/marketplace/orderPolicy";
 import { decodeSeaportOrder } from "@/lib/marketplace/seaportWire";
 import {
-  seaportBasicOfferParameters,
   seaportFulfillmentOrder,
   seaportOrderHash,
   seaportWriteAbi,
@@ -108,13 +106,8 @@ export type MarketReceiptExpectation = Pick<
 function sameAddress(a: Address, b: Address) {
   return getAddress(a) === getAddress(b);
 }
-function positive(amount: bigint) {
-  if (typeof amount !== "bigint" || amount <= 0n || amount > maxUint256)
-    throw new Error("The amount must be a positive uint256 integer.");
-  return amount;
-}
 
-/** Bind a fresh quote to the exact listing/offer and lifecycle the user reviewed. */
+/** Bind a fresh quote to the exact listing and lifecycle the user reviewed. */
 export function buildBnbFulfillment(
   quote: BnbFulfillmentQuote,
   reviewed: MarketOrder,
@@ -156,12 +149,12 @@ export function buildBnbFulfillment(
     seaportOrderHash(order).toLowerCase() !==
       reviewed.orderHash.toLowerCase() ||
     !sameAddress(summary.maker, reviewed.maker) ||
+    summary.side !== "listing" ||
     summary.side !== reviewed.side ||
     summary.tokenId.toString() !== reviewed.asset.tokenId ||
     !sameAddress(summary.currency, reviewed.currency.address) ||
     reviewed.currency.decimals !== 18 ||
-    reviewed.currency.symbol !==
-      (summary.side === "listing" ? "BNB" : "WBNB") ||
+    reviewed.currency.symbol !== "BNB" ||
     summary.grossAmount.toString() !== reviewed.grossAmount ||
     summary.sellerProceeds.toString() !== reviewed.sellerProceeds ||
     order.startTime.toString() !== reviewed.startTime ||
@@ -179,26 +172,18 @@ export function buildBnbFulfillment(
   }
   if (sameAddress(actor, order.offerer))
     throw new Error("You cannot fill your own order through this action.");
-  const kind = summary.side === "listing" ? "buy" : "accept-offer";
-  const data =
-    kind === "buy"
-      ? encodeFunctionData({
-          abi: seaportWriteAbi,
-          functionName: "fulfillOrder",
-          args: [seaportFulfillmentOrder(order, quote.signature), zeroHash]
-        })
-      : encodeFunctionData({
-          abi: seaportWriteAbi,
-          functionName: "fulfillBasicOrder",
-          args: [seaportBasicOfferParameters(order, quote.signature)]
-        });
+  const data = encodeFunctionData({
+    abi: seaportWriteAbi,
+    functionName: "fulfillOrder",
+    args: [seaportFulfillmentOrder(order, quote.signature), zeroHash]
+  });
   return {
-    kind,
+    kind: "buy",
     chainId: 56,
     account: getAddress(actor),
     to: seaportDeployment.address,
     data,
-    value: kind === "buy" ? summary.grossAmount : 0n,
+    value: summary.grossAmount,
     orderHash: reviewed.orderHash,
     order,
     asset: reviewed.asset,
@@ -244,7 +229,11 @@ export function buildBnbValidation(
   if (
     asset.chain !== "bnb" ||
     asset.chainId !== 56 ||
-    !sameAddress(asset.contractAddress, marketplaceChains.bnb.contractAddress) ||
+    order.offer[0]?.itemType !== 2 ||
+    !sameAddress(
+      asset.contractAddress,
+      marketplaceChains.bnb.contractAddress
+    ) ||
     !sameAddress(order.offerer, actor) ||
     seaportOrderHash(order).toLowerCase() !== expectedHash.toLowerCase()
   )
@@ -289,30 +278,6 @@ export function buildBnbNftApproval(
       functionName: "approve",
       args: [seaportDeployment.address, BigInt(asset.tokenId)]
     })
-  };
-}
-
-export function buildBnbCurrencyAction(
-  kind: "approve-currency" | "wrap",
-  actor: Address,
-  amount: bigint
-): MarketTransactionIntent {
-  positive(amount);
-  return {
-    kind,
-    chainId: 56,
-    account: getAddress(actor),
-    to: bnbOfferCurrency.address,
-    amount,
-    value: kind === "wrap" ? amount : 0n,
-    data:
-      kind === "wrap"
-        ? encodeFunctionData({ abi: wrappedNativeAbi, functionName: "deposit" })
-        : encodeFunctionData({
-            abi: erc20Abi,
-            functionName: "approve",
-            args: [seaportDeployment.address, amount]
-          })
   };
 }
 

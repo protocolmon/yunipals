@@ -76,6 +76,17 @@ function policyFixture(chain: OpenSeaChain = "ethereum") {
   };
 }
 
+test("listing policy is independent of bid pricing metadata", () => {
+  const fixture = policyFixture();
+  Reflect.deleteProperty(
+    fixture.collection.pricing_currencies,
+    "offer_currency"
+  );
+  assert.doesNotThrow(() =>
+    resolveOpenSeaCollectionPolicy(fixture.collection, fixture.options)
+  );
+});
+
 test("provider contract and collection policies bind registered NFTs, required fees, currencies and zones on all three chains", () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
     const fixture = policyFixture(chain);
@@ -232,10 +243,12 @@ test("wrong contracts, disabled collections and unsupported payment or zone fiel
       Object.assign(data, { pricing_currencies: undefined });
     },
     (data) => {
-      data.pricing_currencies.offer_currency.address = zeroAddress;
+      Object.assign(data.pricing_currencies.listing_currency, {
+        address: fixtureMaker
+      });
     },
     (data) => {
-      data.pricing_currencies.offer_currency.decimals = 6;
+      data.pricing_currencies.listing_currency.decimals = 6;
     },
     (data) => {
       Object.assign(data.pricing_currencies.listing_currency, {
@@ -243,7 +256,7 @@ test("wrong contracts, disabled collections and unsupported payment or zone fiel
       });
     },
     (data) => {
-      data.pricing_currencies.offer_currency.chain = "base";
+      data.pricing_currencies.listing_currency.chain = "base";
     }
   ];
   for (const mutate of mutations) {

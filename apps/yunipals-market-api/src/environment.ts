@@ -413,7 +413,10 @@ function capabilitySet(raw: string | undefined): MarketCapabilitySet {
     )
   )
     throw new Error("Invalid marketplace capability configuration.");
-  for (const value of values) result[value as MarketCapabilityAction] = true;
+  // Older deployments can still have these retired actions in their config.
+  for (const value of values)
+    if (value !== "createOffer" && value !== "acceptOffer")
+      result[value as MarketCapabilityAction] = true;
   return result;
 }
 
@@ -446,7 +449,8 @@ function readProductionCapabilities(
   )
     throw new Error("Live marketplace capabilities require production.");
   if (bnbValidationTrading)
-    for (const action of marketCapabilityActions) configured.bnb[action] = true;
+    for (const action of ["read", "buy", "createListing", "cancel"] as const)
+      configured.bnb[action] = true;
   return configured;
 }
 
@@ -755,8 +759,7 @@ export function readEnvironment(input: NodeJS.ProcessEnv = process.env) {
       rpcByChain[chain as (typeof openSeaChains)[number]] === undefined ||
       !authorization ||
       authorization !== ownerTradeAuthorization?.digest ||
-      (!capabilities[chain as (typeof openSeaChains)[number]].createListing &&
-        !capabilities[chain as (typeof openSeaChains)[number]].createOffer)
+      !capabilities[chain as (typeof openSeaChains)[number]].createListing
     )
       throw new Error(
         "OpenSea publication requires an enabled, owner-authorized production chain scope."

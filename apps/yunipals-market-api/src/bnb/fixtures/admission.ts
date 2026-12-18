@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { privateKeyToAccount } from "viem/accounts";
 import { zeroAddress, type Address, type Hex, type PublicClient } from "viem";
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import {
   bnbOfferCurrency,
   marketplaceChains,
   seaportDeployment
 } from "@protopals/yunipals-market-core/registry";
 import {
-  createItemOffer,
   createNativeListing,
   seaportSigningData
 } from "@protopals/yunipals-market-core/seaport";
@@ -59,7 +59,7 @@ export async function fixture(
   const order =
     side === "listing"
       ? createNativeListing({ ...fields, seller: seller.address })
-      : createItemOffer({
+      : legacyOfferFixture({
           ...fields,
           buyer: buyer.address,
           paymentToken: bnbOfferCurrency.address

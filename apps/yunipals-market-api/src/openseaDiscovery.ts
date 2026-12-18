@@ -91,57 +91,49 @@ async function main() {
     );
     const { collectionSlug } = (await policies.resolveBrowse(config.chain))
       .policy;
-    const complete = new Set<string>();
+    let complete = false;
     let pages = 0;
-    let failed = false;
-    while (
-      !stopped &&
-      !failed &&
-      pages < config.maxPages &&
-      complete.size < 2
-    ) {
-      let claimed = false;
-      for (const side of ["listing", "offer"] as const) {
-        if (complete.has(side) || stopped || pages >= config.maxPages) continue;
-        const scan = await claimOpenSeaDiscovery(
-          pool,
-          config.chain,
-          side,
-          collectionSlug
-        );
-        if (!scan) {
-          const status = await readOpenSeaDiscoveryStatus(pool, config.chain);
-          const row = status.scans.find((row) => row.side === side);
-          if (row?.discovery_state === "available") complete.add(side);
-          else if (row?.discovery_state === "unavailable") failed = true;
-          continue;
-        }
-        claimed = true;
-        try {
-          const result = await processOpenSeaDiscoveryPage(
-            pool,
-            provider,
-            config.chain,
-            scan,
-            { scanIntervalMs: config.scanIntervalMs }
-          );
-          pages++;
-          if (result.completed) complete.add(side);
-        } catch (error) {
-          console.error(
-            JSON.stringify({
-              event: "opensea_discovery_page_failed",
-              chain: config.chain,
-              side,
-              ...failureFields(error)
-            })
-          );
-          failed = true;
+    while (!stopped && pages < config.maxPages) {
+      const scan = await claimOpenSeaDiscovery(
+        pool,
+        config.chain,
+        "listing",
+        collectionSlug
+      );
+      if (!scan) {
+        const { scans } = await readOpenSeaDiscoveryStatus(pool, config.chain);
+        const state = scans[0]?.discovery_state;
+        if (state === "available" || state === "unavailable") {
+          complete = state === "available";
           break;
         }
-      }
-      if (!claimed && !failed && complete.size < 2 && !stopped)
         await delay(1000);
+        continue;
+      }
+      try {
+        const result = await processOpenSeaDiscoveryPage(
+          pool,
+          provider,
+          config.chain,
+          scan,
+          { scanIntervalMs: config.scanIntervalMs }
+        );
+        pages++;
+        if (result.completed) {
+          complete = true;
+          break;
+        }
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            event: "opensea_discovery_page_failed",
+            chain: config.chain,
+            side: "listing",
+            ...failureFields(error)
+          })
+        );
+        break;
+      }
     }
     await pruneOpenSeaDiscoveryPages(pool);
     console.log(
@@ -149,14 +141,14 @@ async function main() {
         {
           ...(await readOpenSeaDiscoveryStatus(pool, config.chain)),
           pagesProcessed: pages,
-          boundedRunComplete: complete.size === 2,
+          boundedRunComplete: complete,
           providerWritesEnabled: false
         },
         null,
         2
       )
     );
-    if (complete.size !== 2) process.exitCode = 1;
+    if (!complete) process.exitCode = 1;
   } finally {
     await pool.end();
     await coordinator.close();

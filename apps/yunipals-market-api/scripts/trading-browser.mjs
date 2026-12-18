@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { erc20Abi, erc721Abi, parseEther } from "viem";
-import {
-  bnbOfferCurrency,
-  seaportDeployment
-} from "@protopals/yunipals-market-core/registry";
+import { encodeFunctionData, erc721Abi, parseEther } from "viem";
+import { seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import {
   seaportOrderHash,
   seaportReadAbi
@@ -31,8 +28,8 @@ export async function runBrowserTrading({
   startApi,
   stopWorker,
   startWorker,
-  beforeOfferFill,
-  afterOfferFill
+  beforeResale,
+  afterResale
 }) {
   assert.ok(
     process.env.MARKET_TEST_PLAYWRIGHT,
@@ -64,13 +61,6 @@ export async function runBrowserTrading({
       abi: erc721Abi,
       functionName: "ownerOf",
       args: [BigInt(asset.tokenId)]
-    });
-  const balance = (address) =>
-    client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [address]
     });
   const status = (hash) =>
     client.readContract({
@@ -137,7 +127,7 @@ export async function runBrowserTrading({
         const call = request.params[0];
         assert.equal(call.from.toLowerCase(), account.address.toLowerCase());
         assert.ok(
-          [protocol, asset.contractAddress, bnbOfferCurrency.address].some(
+          [protocol, asset.contractAddress].some(
             (address) => address.toLowerCase() === call.to.toLowerCase()
           )
         );
@@ -341,11 +331,9 @@ export async function runBrowserTrading({
       );
       await tokenPage();
     }
-    async function publish(side) {
-      await button(`Sign and publish ${side}`).click();
-      await message(
-        side === "listing" ? "Listing published." : "Offer published."
-      );
+    async function publish() {
+      await button("Sign and publish listing").click();
+      await message("Listing published.");
       await button("Close order review").click();
       return signatures.at(-1).orderHash;
     }
@@ -406,7 +394,13 @@ export async function runBrowserTrading({
       .getByRole("heading", { name: "My activity", exact: true })
       .waitFor();
     await tokenPage();
+    await page.locator("#yunipal-tab-market").click();
     await button("List for sale").click();
+    const notice = page.getByRole("dialog", {
+      name: "Buying and selling on Yunipals"
+    });
+    await notice.getByRole("checkbox").check();
+    await notice.getByRole("button", { name: "Accept and continue" }).click();
     await page.getByLabel("Buyer pays (BNB)", { exact: true }).fill("0.01");
     await button("Review listing").click();
     await stopWorker();
@@ -452,7 +446,7 @@ export async function runBrowserTrading({
     await nextRequirement("Sign and publish listing");
     assert.equal((await status(firstListing))[1], true);
     assert.equal(signatures.length, 1);
-    const listing = await publish("listing");
+    const listing = await publish();
     assert.notEqual(listing, firstListing);
     assert.equal(signatures.length, 2);
     pass(
@@ -460,17 +454,7 @@ export async function runBrowserTrading({
     );
 
     await switchWallet(buyer);
-    // Admit the recovery order while the public fork upstream still retains its
-    // original state. Keep it signed and unfilled through the ownership cycle;
-    // the final outage check must cancel this actual earlier admission.
-    await button("Make an offer").click();
-    await page.getByLabel("Offer amount (WBNB)", { exact: true }).fill("0.001");
-    await button("Review offer").click();
-    await dialogButton("Wrap 0.001 BNB").click();
-    await nextRequirement("Approve 0.001 WBNB");
-    await dialogButton("Approve 0.001 WBNB").click();
-    await nextRequirement("Sign and publish offer");
-    const recoverable = await publish("offer");
+    assert.equal(await button("Make an offer").count(), 0);
     await reconciled(firstListing, "cancelled");
     await available();
     await page.goto(
@@ -494,79 +478,63 @@ export async function runBrowserTrading({
     await page.reload({ waitUntil: "domcontentloaded" });
     await message("Purchase · Confirmed");
     await page
-      .getByLabel("Marketplace transactions")
+      .getByLabel("Your transactions")
       .locator("details[open] > summary")
       .click();
     pass(
       "Actual catalog discovers the repriced listing; its API quote settles exactly 0.02 BNB and reload verifies the receipt"
     );
 
+    async function listOwnedToken(price) {
+      await tokenPage();
+      await page.locator("#yunipal-tab-market").click();
+      await button("List for sale").click();
+      await page.getByLabel("Buyer pays (BNB)", { exact: true }).fill(price);
+      await button("Review listing").click();
+      await dialogButton("Approve this NFT").click();
+      await nextRequirement("Sign and publish listing");
+      return publish();
+    }
+    // A transfer does not cancel the old maker's signed listing.
+    const recoverable = await listOwnedToken("0.001");
+    await transaction(
+      buyer.address,
+      asset.contractAddress,
+      encodeFunctionData({
+        abi: erc721Abi,
+        functionName: "transferFrom",
+        args: [buyer.address, seller.address, BigInt(asset.tokenId)]
+      })
+    );
     await switchWallet(seller);
-    await button("Make an offer").click();
-    await page.getByLabel("Offer amount (WBNB)", { exact: true }).fill("0.03");
-    await button("Review offer").click();
-    await dialogButton("Wrap 0.03 BNB").click();
-    await nextRequirement("Approve 0.03 WBNB");
-    await dialogButton("Approve 0.03 WBNB").click();
-    await nextRequirement("Sign and publish offer");
-    const firstOffer = await publish("offer");
-    assert.equal(await balance(seller.address), parseEther("0.03"));
-    assert.equal(
-      await client.readContract({
-        address: bnbOfferCurrency.address,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [seller.address, protocol]
-      }),
-      parseEther("0.03")
-    );
-    pass(
-      "Browser creates an actual API WBNB offer after wrapping its deficit and approving the exact amount"
-    );
-
+    const previous = await listOwnedToken("0.03");
+    await page.goto(app.origin + "/orders?chain=bnb");
     await button("Change price").click();
-    await page.getByLabel("Offer amount (WBNB)", { exact: true }).fill("0.04");
-    await button("Review offer").click();
+    await page.getByLabel("Buyer pays (BNB)", { exact: true }).fill("0.04");
+    await button("Review listing").click();
     await button("Cancel previous order").click();
-    await nextRequirement("Wrap 0.01 BNB");
-    assert.equal((await status(firstOffer))[1], true);
-    await dialogButton("Wrap 0.01 BNB").click();
-    await nextRequirement("Approve 0.04 WBNB");
-    await dialogButton("Approve 0.04 WBNB").click();
-    await nextRequirement("Sign and publish offer");
-    const offer = await publish("offer");
-    assert.notEqual(offer, firstOffer);
-    pass(
-      "Offer repricing cancels first, wraps only the additional BNB and admits a distinct replacement"
-    );
-
-    await reconciled(firstOffer, "cancelled");
-    await beforeOfferFill?.();
+    await nextRequirement("Sign and publish listing");
+    const replacement = await publish();
+    await reconciled(previous, "cancelled");
+    await beforeResale?.();
     await switchWallet(buyer);
-    await button("Accept offer").click();
-    await dialogButton("Accept offer").click();
-    await dialogButton("Approve this NFT").click();
-    await message(
-      "NFT approval confirmed. Review and accept the offer when ready."
-    );
-    await available();
-    const wbnbBefore = await balance(buyer.address);
-    await dialogButton("Accept offer").click();
-    await message("Offer acceptance confirmed.");
-    assert.equal((await owner()).toLowerCase(), seller.address.toLowerCase());
+    await button("Buy now").click();
+    const beforeResaleBalance = await client.getBalance({
+      address: seller.address
+    });
+    await dialogButton("Confirm purchase").click();
+    await message("Purchase confirmed.");
     assert.equal(
-      (await balance(buyer.address)) - wbnbBefore,
+      (await client.getBalance({ address: seller.address })) -
+        beforeResaleBalance,
       parseEther("0.04")
     );
-    assert.ok((await status(offer))[2] > 0n);
+    assert.ok((await status(replacement))[2] > 0n);
     await button("Close trade review").click();
-    pass(
-      "Actual API preflight, NFT approval and fresh quote settle the browser offer acceptance for exactly 0.04 WBNB"
-    );
-
+    pass("The buyer purchases the repriced listing for exactly 0.04 BNB");
     assert.equal((await status(recoverable))[1], false);
     assert.equal((await status(recoverable))[2], 0n);
-    const restoredRecovery = await afterOfferFill?.({ offer, recoverable });
+    const restoredRecovery = await afterResale?.({ replacement, recoverable });
     if (restoredRecovery) {
       await page.evaluate(() =>
         localStorage.removeItem("yunipals-market-order-recovery-v1")

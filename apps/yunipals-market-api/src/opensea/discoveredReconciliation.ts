@@ -135,15 +135,9 @@ export function checkDiscoveredOpenSeaPolicy(
       !same(policy.collection, summary.asset.contractAddress) ||
       order.startTime > now ||
       order.endTime <= now ||
-      !same(
-        order.zone,
-        summary.side === "listing" ? policy.listingZone : policy.offerZone
-      ) ||
-      !(
-        summary.side === "listing"
-          ? policy.listingCurrencies
-          : [policy.offerCurrency]
-      ).some((c) => same(c, summary.currency.address))
+      summary.side !== "listing" ||
+      !same(order.zone, policy.listingZone) ||
+      !policy.listingCurrencies.some((c) => same(c, summary.currency.address))
     )
       throw new Error();
     const required = new Map<string, bigint>();
@@ -181,9 +175,7 @@ export async function claimDiscoveredOpenSeaOrder(
     throw new Error("Invalid discovered reconciliation scope.");
   const chainId = marketplaceChains[chain].chainId;
   const scope = orderHash ? hex(orderHash, 32) : null;
-  // A new provider version wakes a healthy projection before its periodic time.
-  // Keep failure backoff and order by effective due time, so fresh ingestion
-  // cannot jump ahead of older overdue work. Only the projection is row-locked.
+  // React to new provider evidence without bypassing transient retry delays.
   const sourceDueAt = `CASE WHEN s.failures=0 AND s.state IN ('eligible','authorization-required')
     AND s.provider_seen_at IS DISTINCT FROM d.last_changed_at
     THEN least(s.next_reconcile_at,d.last_changed_at) ELSE s.next_reconcile_at END`;
@@ -194,7 +186,7 @@ export async function claimDiscoveredOpenSeaOrder(
     await db.query(
       `INSERT INTO yunipals_market.opensea_discovered_state(chain_id,protocol_address,order_hash)
       SELECT d.chain_id,d.protocol_address,d.order_hash FROM yunipals_market.opensea_discovered_order d
-      WHERE d.chain_id=$1 AND ($2::text IS NULL OR d.order_hash=$2) AND NOT EXISTS (
+      WHERE d.chain_id=$1 AND d.side='listing' AND ($2::text IS NULL OR d.order_hash=$2) AND NOT EXISTS (
         SELECT 1 FROM yunipals_market.opensea_discovered_state s WHERE s.chain_id=d.chain_id AND s.protocol_address=d.protocol_address AND s.order_hash=d.order_hash)
       ORDER BY d.first_seen_at,d.order_hash LIMIT 100 ON CONFLICT DO NOTHING`,
       [chainId, scope]
@@ -205,7 +197,7 @@ export async function claimDiscoveredOpenSeaOrder(
         FROM yunipals_market.opensea_discovered_state s
         JOIN yunipals_market.opensea_discovered_order d USING(chain_id,protocol_address,order_hash)
         ${discoveredStreamWakeSql.joins}
-        WHERE s.chain_id=$1 AND ($2::text IS NULL OR s.order_hash=$2) AND (
+        WHERE s.chain_id=$1 AND d.side='listing' AND ($2::text IS NULL OR s.order_hash=$2) AND (
           (${dueAt})<=clock_timestamp() OR ${wakeVersion}>s.stream_ack_seq)
           AND s.terminal_at IS NULL
           AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())
@@ -225,7 +217,7 @@ export async function claimDiscoveredOpenSeaOrder(
       FROM yunipals_market.opensea_discovered_state s
       JOIN yunipals_market.opensea_discovered_order d USING(chain_id,protocol_address,order_hash)
       ${discoveredStreamWakeSql.joins}
-      WHERE s.chain_id=$1 AND ($2::text IS NULL OR s.order_hash=$2)
+      WHERE s.chain_id=$1 AND d.side='listing' AND ($2::text IS NULL OR s.order_hash=$2)
         AND s.terminal_at IS NULL
         AND s.bound_lifecycle IS NOT NULL AND d.token_id IS NOT NULL
         AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())
@@ -497,7 +489,7 @@ export async function reconcileDiscoveredOpenSeaOrder(
     `SELECT d.*,coalesce(m.signature,d.signature) AS signature,d.token_id::text,d.last_changed_at::text AS provider_version,s.bound_lifecycle,s.bound_mint_hash
     FROM yunipals_market.opensea_discovered_order d JOIN yunipals_market.opensea_discovered_state s USING(chain_id,protocol_address,order_hash)
     LEFT JOIN yunipals_market.opensea_maker_signature m USING(chain_id,protocol_address,order_hash)
-    WHERE d.chain_id=$1 AND d.protocol_address=$2 AND d.order_hash=$3`,
+    WHERE d.side='listing' AND d.chain_id=$1 AND d.protocol_address=$2 AND d.order_hash=$3`,
     identity
   );
   const source = selected.rows[0];
@@ -528,7 +520,7 @@ export async function reconcileDiscoveredOpenSeaOrder(
     const current = await db.query<SourceRow>(
       `SELECT d.*,coalesce(m.signature,d.signature) AS signature,d.token_id::text,d.last_changed_at::text AS provider_version
       FROM yunipals_market.opensea_discovered_order d LEFT JOIN yunipals_market.opensea_maker_signature m USING(chain_id,protocol_address,order_hash)
-      WHERE d.chain_id=$1 AND d.protocol_address=$2 AND d.order_hash=$3`,
+      WHERE d.side='listing' AND d.chain_id=$1 AND d.protocol_address=$2 AND d.order_hash=$3`,
       identity
     );
     const row = current.rows[0]!;

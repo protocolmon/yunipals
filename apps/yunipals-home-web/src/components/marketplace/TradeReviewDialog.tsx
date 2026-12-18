@@ -49,8 +49,7 @@ export function TradeReviewDialog({
   const viaOpenSea = order.source === "opensea";
   const trade = viaOpenSea ? openSeaTrade : bnbTrade;
   const prerequisite = viaOpenSea ? openSeaTrade.state.prerequisite : undefined;
-  const buying = order.side === "listing";
-  const seller = buying ? order.maker : address;
+  const seller = order.maker;
   const received = order.fees.reduce(
     (total, fee) =>
       seller && getAddress(fee.recipient) === getAddress(seller)
@@ -78,10 +77,8 @@ export function TradeReviewDialog({
     simulating: "Checking the transaction…",
     wallet: "Confirm in your wallet…",
     pending: "Waiting for confirmation…",
-    confirmed: buying ? "Purchase confirmed." : "Offer acceptance confirmed.",
-    approved: viaOpenSea
-      ? "Step confirmed. Review the trade when ready."
-      : "NFT approval confirmed. Review and accept the offer when ready."
+    confirmed: "Purchase confirmed.",
+    approved: "Step confirmed. Review the purchase when ready."
   };
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -104,7 +101,7 @@ export function TradeReviewDialog({
     >
       <div className="flex items-start justify-between gap-5">
         <h2 id={titleId} className="font-display text-2xl leading-tight">
-          {buying ? "Review purchase" : "Review offer acceptance"}
+          Review purchase
         </h2>
         <button
           type="button"
@@ -123,13 +120,13 @@ export function TradeReviewDialog({
       </p>
       <dl className="mt-6 space-y-4 rounded-2xl border border-lavender/50 bg-lavender/10 p-4 text-sm [&_dt]:text-muted">
         <div className="flex justify-between gap-4">
-          <dt>{buying ? "Seller" : "Buyer"}</dt>
+          <dt>Seller</dt>
           <dd className="font-bold" title={order.maker}>
             {shortAddress(order.maker)}
           </dd>
         </div>
         <div className="flex justify-between gap-4">
-          <dt>{buying ? "Your total" : "Offer amount"}</dt>
+          <dt>Your total</dt>
           <dd className="break-all text-right font-bold">
             {amount(order.grossAmount, order)}
           </dd>
@@ -149,7 +146,7 @@ export function TradeReviewDialog({
           </div>
         ))}
         <div className="flex justify-between gap-4">
-          <dt>{buying ? "Seller receives" : "You receive"}</dt>
+          <dt>Seller receives</dt>
           <dd className="break-all text-right font-bold">
             {amount(received.toString(), order)}
           </dd>
@@ -189,22 +186,18 @@ export function TradeReviewDialog({
         </button>
       </div>
       <p className="mt-5 text-sm leading-relaxed text-muted">
-        Network gas is additional and shown by your wallet.{" "}
-        {buying
-          ? "The NFT will be sent to your connected wallet."
-          : `The NFT will be sent to the buyer and payment will be in ${order.currency.symbol}.`}
+        Network gas is additional and shown by your wallet. The NFT will be sent
+        to your connected wallet.
       </p>
-      {approval && (
+      {approval && prerequisite && (
         <p className="mt-4 rounded-2xl bg-lavender/30 p-4 text-sm leading-relaxed">
-          {prerequisite
-            ? prerequisite.message
-            : `Approve Seaport to transfer this NFT, then return here to accept the offer. This approval covers token #${order.asset.tokenId}.`}
+          {prerequisite.message}
         </p>
       )}
       {(labels[stage] || trade.state.message || trade.state.hash) && (
         <TransactionStatus
           className="mt-5"
-          title={buying ? "Purchase status" : "Offer acceptance status"}
+          title="Purchase status"
           status={
             <>
               {labels[stage]}
@@ -251,11 +244,7 @@ export function TradeReviewDialog({
             {busy && (
               <Loader2 aria-hidden="true" size={15} className="animate-spin" />
             )}
-            {approval
-              ? (prerequisite?.label ?? "Approve this NFT")
-              : buying
-                ? "Confirm purchase"
-                : "Accept offer"}
+            {approval && prerequisite ? prerequisite.label : "Confirm purchase"}
           </button>
         )}
         <button

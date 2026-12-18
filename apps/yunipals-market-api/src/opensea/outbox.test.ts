@@ -12,7 +12,7 @@ import { seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import { decodeSeaportOrder } from "@protopals/yunipals-market-core/seaportWire";
 
 import { testUrl } from "@/bnb/fixtures/database";
-import { claimJob, LostJobLeaseError } from "@/db/jobs";
+import { claimJob, enqueueJob, LostJobLeaseError } from "@/db/jobs";
 import { migrate } from "@/db/migrate";
 import {
   OpenSeaClient,
@@ -145,7 +145,7 @@ function ack(publication: OpenSeaPublication) {
 
 test("concurrent retention commits one signed candidate, attempt and job without overwriting recovery evidence", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
-    const publication = candidate(chain, "offer");
+    const publication = candidate(chain);
     const results = await Promise.all(
       Array.from({ length: 8 }, () => retain(publication))
     );
@@ -355,8 +355,77 @@ test("a dropped response survives pool restart and repeated 404s, then exact loo
   );
 });
 
+test("a queued legacy offer is retired without provider lookup or publication", async () => {
+  const publication = candidate("base", "offer");
+  await assert.rejects(retain(publication), /Unsupported order side/);
+  assert.equal(await read(publication), null);
+
+  // Simulate records already committed by a worker from before the upgrade.
+  const { summary, order, signature } = publication;
+  const { asset, orderHash } = summary;
+  const protocolAddress = summary.protocolAddress.toLowerCase();
+  await owner.query(
+    `INSERT INTO yunipals_market.orders
+      (chain_id,protocol_address,order_hash,contract_address,token_id,lifecycle,source,side,maker,currency,
+       gross_amount,seller_proceeds,start_time,end_time,counter,components,signature,summary,policy_version,
+       publication_state,admission_block_number,admission_block_hash)
+      VALUES($1,$2,$3,$4,$5,$6,'opensea','offer',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'legacy','pending',123,$17)`,
+    [
+      asset.chainId,
+      protocolAddress,
+      orderHash,
+      asset.contractAddress.toLowerCase(),
+      asset.tokenId,
+      summary.lifecycle,
+      summary.maker.toLowerCase(),
+      summary.currency.address.toLowerCase(),
+      summary.grossAmount,
+      summary.sellerProceeds,
+      summary.startTime,
+      summary.endTime,
+      order.counter,
+      order,
+      signature,
+      summary,
+      "0x" + "ab".repeat(32)
+    ]
+  );
+  await owner.query(
+    `INSERT INTO yunipals_market.submission_attempt(id,chain_id,protocol_address,order_hash,state)
+      VALUES($1,$2,$3,$4,'queued')`,
+    [randomUUID(), asset.chainId, protocolAddress, orderHash]
+  );
+  await enqueueJob(owner, {
+    kind: openSeaSubmissionKind,
+    key: [asset.chainId, orderHash, 0].join(":"),
+    payload: {
+      chainId: asset.chainId,
+      protocolAddress,
+      orderHash,
+      generation: "0"
+    }
+  });
+  let calls = 0;
+  const provider = {
+    async lookup() {
+      calls++;
+      return null;
+    },
+    async publish() {
+      calls++;
+      throw new Error();
+    }
+  };
+  await processOpenSeaSubmission(runtime, provider, await claimed(publication));
+  assert.equal(calls, 0);
+  assert.equal(
+    (await read(publication))!.publication.signature,
+    publication.signature
+  );
+});
+
 test("a lease handoff after sending fences late acknowledgment and preserves lookup-only recovery", async () => {
-  const publication = candidate("polygon", "offer");
+  const publication = candidate("polygon");
   await retain(publication);
   let resolveSend!: (result: OpenSeaPublicationResult) => void;
   let arrived!: () => void;

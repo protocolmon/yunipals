@@ -1,22 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  decodeFunctionData,
-  encodeFunctionData,
-  maxUint256,
-  zeroAddress,
-  zeroHash
-} from "viem";
+import { maxUint256, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import { bnbOfferCurrency, marketplaceChains } from "./registry";
-import {
-  createItemOffer,
-  seaportBasicOfferParameters,
-  seaportOrderHash,
-  seaportWriteAbi,
-  type SeaportOrderComponents
-} from "./seaport";
+import { seaportOrderHash } from "./seaport";
 import { decodeSeaportOrder, encodeSeaportOrder } from "./seaportWire";
 
 const buyer = privateKeyToAccount(`0x${"2".padStart(64, "0")}`).address;
@@ -35,28 +24,12 @@ const input = {
 };
 
 test("item offer binds the NFT recipient and includes fees in the buyer total", () => {
-  const order = createItemOffer(input);
+  const order = legacyOfferFixture(input);
   assert.equal(order.offerer, buyer);
   assert.equal(order.offer[0].startAmount, input.totalPrice);
   assert.equal(order.consideration[0].recipient, buyer);
   assert.equal(order.consideration[0].identifierOrCriteria, maxUint256);
   assert.equal(order.consideration[1].token, bnbOfferCurrency.address);
-  const basic = seaportBasicOfferParameters(order, "0x1234");
-  const calldata = encodeFunctionData({
-    abi: seaportWriteAbi,
-    functionName: "fulfillBasicOrder",
-    args: [basic]
-  });
-  const decoded = decodeFunctionData({ abi: seaportWriteAbi, data: calldata });
-  assert.equal(decoded.functionName, "fulfillBasicOrder");
-  assert.equal(decoded.args[0].basicOrderType, 16);
-  assert.equal(decoded.args[0].offerAmount, input.totalPrice);
-  assert.equal(decoded.args[0].totalOriginalAdditionalRecipients, 1n);
-  assert.equal(
-    decoded.args[0].additionalRecipients[0].amount,
-    input.fees[0].amount
-  );
-  assert.equal(decoded.args[0].fulfillerConduitKey, zeroHash);
 });
 
 test("item offer rejects native payment, zero price, and fees consuming the proceeds", () => {
@@ -69,58 +42,11 @@ test("item offer rejects native payment, zero price, and fees consuming the proc
     { fees: [{ recipient: feeRecipient, amount: input.totalPrice }] },
     { fees: [{ recipient: zeroAddress, amount: 1n }] }
   ])
-    assert.throws(() => createItemOffer({ ...input, ...invalid }));
-});
-
-test("basic conversion rejects transformations that would alter the signed order", () => {
-  const order = createItemOffer(input);
-  const mutations: Array<(order: SeaportOrderComponents) => void> = [
-    (o) => {
-      o.orderType = 1;
-    },
-    (o) => {
-      o.zone = feeRecipient;
-    },
-    (o) => {
-      o.zoneHash = `0x${"1".repeat(64)}`;
-    },
-    (o) => {
-      o.conduitKey = `0x${"1".repeat(64)}`;
-    },
-    (o) => {
-      o.offer[0].endAmount += 1n;
-    },
-    (o) => {
-      o.offer[0].identifierOrCriteria = 1n;
-    },
-    (o) => {
-      o.offer = [...o.offer, o.offer[0]];
-    },
-    (o) => {
-      o.consideration[0].recipient = feeRecipient;
-    },
-    (o) => {
-      o.consideration[0].itemType = 4;
-    },
-    (o) => {
-      o.consideration[0].startAmount = 2n;
-    },
-    (o) => {
-      o.consideration[1].token = feeRecipient;
-    },
-    (o) => {
-      o.consideration[1].endAmount += 1n;
-    }
-  ];
-  for (const mutate of mutations) {
-    const changed = structuredClone(order);
-    mutate(changed);
-    assert.throws(() => seaportBasicOfferParameters(changed, "0x1234"));
-  }
+    assert.throws(() => legacyOfferFixture({ ...input, ...invalid }));
 });
 
 test("JSON round trip preserves full uint256 precision and the exact signed hash", () => {
-  const order = createItemOffer(input);
+  const order = legacyOfferFixture(input);
   const wire = JSON.parse(JSON.stringify(encodeSeaportOrder(order)));
   const decoded = decodeSeaportOrder(wire);
   assert.equal(decoded.salt, maxUint256);
@@ -129,7 +55,7 @@ test("JSON round trip preserves full uint256 precision and the exact signed hash
 });
 
 test("JSON decoding rejects ambiguous integers, extra fields, invalid bytes and unbounded arrays", () => {
-  const wire = encodeSeaportOrder(createItemOffer(input));
+  const wire = encodeSeaportOrder(legacyOfferFixture(input));
   for (const bad of [
     0,
     1.1,

@@ -251,7 +251,6 @@ type Dialog =
   | { kind: "trade"; order: MarketOrder; returnFocus: HTMLElement }
   | {
       kind: "create";
-      side: MarketOrder["side"];
       replacing?: MarketOrder;
       returnFocus: HTMLElement;
     }
@@ -291,13 +290,9 @@ function YunipalPage({
       requestTradingConsent(() =>
         setDialog({ kind: "trade", order, returnFocus })
       ),
-    accept: (order, returnFocus) =>
+    create: (returnFocus, replacing) =>
       requestTradingConsent(() =>
-        setDialog({ kind: "trade", order, returnFocus })
-      ),
-    create: (side, returnFocus, replacing) =>
-      requestTradingConsent(() =>
-        setDialog({ kind: "create", side, replacing, returnFocus })
+        setDialog({ kind: "create", replacing, returnFocus })
       ),
     cancel: (order, returnFocus) =>
       setDialog({ kind: "cancel", order, returnFocus }),
@@ -466,10 +461,9 @@ function YunipalPage({
       )}
       {dialog?.kind === "create" && market.asset && (
         <OrderCreationDialog
-          key={`${market.asset.chainId}:${market.asset.contractAddress}:${market.asset.tokenId}:${dialog.side}:${dialog.replacing?.orderHash ?? "new"}`}
+          key={`${market.asset.chainId}:${market.asset.contractAddress}:${market.asset.tokenId}:${dialog.replacing?.orderHash ?? "new"}`}
           asset={market.asset}
           lifecycle={token.lifecycle}
-          side={dialog.side}
           replacing={dialog.replacing}
           name={token.name || "Yunipal"}
           returnFocus={dialog.returnFocus}

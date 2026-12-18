@@ -587,39 +587,11 @@ try {
     );
   }
 
-  for (const method of ["fulfillBasicOrder", "fulfillAdvancedOrder"]) {
-    await transferNft(seller.address);
-    await clearWeth(seller.address);
-    await clearWeth(buyer.address);
-    await transaction(
-      seller.address,
-      collection,
-      encodeFunctionData({
-        abi: erc721Abi,
-        functionName: "approve",
-        args: [zeroAddress, tokenId]
-      })
-    );
-    await fundWeth(buyer.address, 10n ** 18n);
-    await tokenApproval(buyer.address, 10n ** 18n);
-    const { trade, reviewed } = await fixture("offer", method, "weth");
-    const steps = await ready(trade);
-    assert.deepEqual(
-      steps,
-      method === "fulfillAdvancedOrder"
-        ? ["approve-nft", "approve-currency"]
-        : ["approve-nft"]
-    );
-    assert.equal(await balance(seller.address), 0n);
-    const feeBefore = await balance(feeRecipient);
-    await recordSale(reviewed, await execute(trade.intent));
-    assert.equal(await balance(seller.address), 975n * 10n ** 15n);
-    assert.equal((await balance(feeRecipient)) - feeBefore, 25n * 10n ** 15n);
-    assert.equal(await balance(buyer.address), 0n);
-    pass(
-      `Offer acceptance via ${method} pays exact proceeds with no prior seller WETH balance`
-    );
-  }
+  await assert.rejects(
+    fixture("offer", "fulfillAdvancedOrder", "weth"),
+    /does not match the reviewed action/
+  );
+  pass("Legacy OpenSea offers never trigger wallet approvals");
 
   await transferNft(seller.address);
   await nftApproval(seller.address);
@@ -776,45 +748,6 @@ try {
   );
   pass(
     "The listing signed by the creation engine settles its exact repriced currency and proceeds"
-  );
-  await transferNft(seller.address);
-  await clearWeth(buyer.address);
-  if (chain === "polygon") await fundWeth(buyer.address, 10n ** 18n);
-  const offered = await createOrder("offer", 10n ** 18n);
-  assert.equal(
-    getAddress(offered.intent.order.zone),
-    getAddress(openseaSignedZone)
-  );
-  assert.equal(offered.intent.order.orderType, 2);
-  assert.ok(offered.steps.includes("approve-currency"));
-  if (chain !== "polygon") assert.ok(offered.steps.includes("wrap"));
-  pass(
-    "Protected item-offer creation checks funds, exact allowance, chain signature and saved cancellation data"
-  );
-  if (chain === "polygon") await fundWeth(buyer.address, 10n ** 18n);
-  const repricedOffer = await createOrder("offer", 2n * 10n ** 18n, offered);
-  assert.equal(repricedOffer.steps[0], "cancel");
-  await execute(
-    buildSeaportCancellation(
-      chain,
-      repricedOffer.intent.order,
-      repricedOffer.intent.orderHash,
-      buyer.address
-    )
-  );
-  assert.equal(
-    (
-      await client.readContract({
-        address: seaportDeployment.address,
-        abi: seaportReadAbi,
-        functionName: "getOrderStatus",
-        args: [repricedOffer.intent.orderHash]
-      })
-    )[1],
-    true
-  );
-  pass(
-    "Protected offer repricing cancels first, raises the exact allowance and retains individual cancellation"
   );
   report.status = "passed";
 } catch (error) {

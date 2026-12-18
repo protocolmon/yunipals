@@ -6,7 +6,7 @@ const bnbTokenHiddenSql = indexedTokenHiddenSql.replaceAll("t.", "bt.");
 const bnbAssetEligibleSql = `(bt.token_id IS NOT NULL AND bt.owner IS NOT NULL
   AND bt.lifecycle IS NOT NULL AND bt.lifecycle=d.bound_lifecycle
   AND bt.burned IS FALSE AND NOT (${bnbTokenHiddenSql}) AND
-  (CASE WHEN d.side='listing' THEN lower(bt.owner)=d.maker ELSE lower(bt.owner)<>d.maker END))`;
+  lower(bt.owner)=d.maker)`;
 
 // Both sources retain their original storage/provenance. A discovered order is
 // never inserted into the admission table or described as locally accepted.
@@ -41,17 +41,15 @@ const openSeaRowsSql = `SELECT o.chain_id,o.protocol_address,o.order_hash,o.cont
   FROM yunipals_market.orders o
   LEFT JOIN yunipals_market.opensea_discovered_order d ON d.chain_id=o.chain_id AND d.protocol_address=o.protocol_address AND d.order_hash=o.order_hash
   LEFT JOIN yunipals_market.opensea_discovery_scan scan ON scan.chain_id=o.chain_id AND scan.side=o.side
-  WHERE NOT (o.chain_id=56 AND EXISTS (
+  WHERE o.side='listing' AND NOT (o.chain_id=56 AND EXISTS (
     SELECT 1 FROM yunipals_market.bnb_discovery_cursor mode
     WHERE mode.singleton AND mode.mode='live'))
   UNION ALL
   SELECT d.chain_id,d.protocol_address,d.order_hash,d.contract_address,d.token_id,d.maker,
     coalesce(s.bound_lifecycle,0) AS lifecycle,'opensea'::text AS source,d.side,
-    lower(CASE WHEN d.side='listing' THEN d.components->'consideration'->0->>'token'
-      ELSE d.components->'offer'->0->>'token' END) AS currency,
-    CASE WHEN d.side='listing' THEN (SELECT sum((item->>'startAmount')::numeric)
-      FROM jsonb_array_elements(d.components->'consideration') item)
-      ELSE (d.components->'offer'->0->>'startAmount')::numeric END AS gross_amount,
+    lower(d.components->'consideration'->0->>'token') AS currency,
+    (SELECT sum((item->>'startAmount')::numeric)
+      FROM jsonb_array_elements(d.components->'consideration') item) AS gross_amount,
     (d.components->>'startTime')::numeric AS start_time,(d.components->>'endTime')::numeric AS end_time,
     s.summary,
     CASE WHEN s.state IN ('filled','cancelled','counter-changed','expired') THEN s.state
@@ -71,7 +69,7 @@ const openSeaRowsSql = `SELECT o.chain_id,o.protocol_address,o.order_hash,o.cont
   FROM yunipals_market.opensea_discovered_order d
   LEFT JOIN yunipals_market.opensea_discovered_state s USING(chain_id,protocol_address,order_hash)
   LEFT JOIN yunipals_market.opensea_discovery_scan scan ON scan.chain_id=d.chain_id AND scan.side=d.side
-  WHERE d.classification='item' AND NOT EXISTS(SELECT 1 FROM yunipals_market.orders retained
+  WHERE d.side='listing' AND d.classification='item' AND NOT EXISTS(SELECT 1 FROM yunipals_market.orders retained
     WHERE retained.chain_id=d.chain_id AND retained.protocol_address=d.protocol_address AND retained.order_hash=d.order_hash)`;
 
 // OpenSea availability checks must not plan the BNB token indexer's foreign
@@ -108,7 +106,7 @@ export const marketOrderRowsSql = `(${openSeaRowsSql}
       AND lower(bt.contract_address)=bnb_key.contract_key AND bt.token_id=bnb_key.token_key
     LIMIT 1
   ) bt ON true
-  WHERE d.bound_lifecycle IS NOT NULL AND d.summary IS NOT NULL
+  WHERE d.side='listing' AND d.bound_lifecycle IS NOT NULL AND d.summary IS NOT NULL
     AND EXISTS (SELECT 1 FROM yunipals_market.bnb_discovery_cursor mode
       WHERE mode.singleton AND mode.mode='live')
 )`;

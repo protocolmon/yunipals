@@ -17,41 +17,37 @@ import {
 } from "./marketplace.testFixtures";
 
 test("BNB approval preflight binds the reviewed order and actor and rejects stale or invented prerequisites", () => {
-  const { summary } = marketFixture("offer");
+  const { summary } = marketFixture();
   const response = {
     schemaVersion: 1,
     source: "yunipals",
     asset: summary.asset,
     lifecycle: summary.lifecycle,
-    actor: testSeller,
+    actor: testBuyer,
     protocolAddress: summary.protocolAddress,
     orderHash: summary.orderHash,
     expiresAt: "130",
-    needsNftApproval: true
+    needsNftApproval: false
   };
-  assert.deepEqual(parseBnbPreflight(response, summary, testSeller, 100n), {
-    needsNftApproval: true
+  assert.deepEqual(parseBnbPreflight(response, summary, testBuyer, 100n), {
+    needsNftApproval: false
   });
   for (const changed of [
-    { actor: testBuyer },
+    { actor: testSeller },
     { lifecycle: 9 },
     { expiresAt: "100" },
     { expiresAt: "161" },
     { needsNftApproval: "true" },
-    { protocolAddress: testBuyer },
+    { needsNftApproval: true },
+    { protocolAddress: testSeller },
     { orderHash: `0x${"00".repeat(32)}` },
     { asset: { ...summary.asset, tokenId: "124" } }
   ])
     assert.throws(() =>
-      parseBnbPreflight({ ...response, ...changed }, summary, testSeller, 100n)
+      parseBnbPreflight({ ...response, ...changed }, summary, testBuyer, 100n)
     );
   assert.throws(() =>
-    parseBnbPreflight(
-      response,
-      { ...summary, side: "listing" },
-      testSeller,
-      100n
-    )
+    parseBnbPreflight(response, { ...summary, side: "offer" }, testBuyer, 100n)
   );
 });
 
@@ -112,7 +108,31 @@ test("API parsing rejects misleading totals, unsupported collections and wrong a
     listings: [summary],
     offers: []
   };
-  assert.doesNotThrow(() => parseMarketAsset(data, summary.asset));
+  const legacy = marketFixture("offer").summary;
+  const parsed = parseMarketAsset({ ...data, offers: [legacy] }, summary.asset);
+  assert.deepEqual(parsed.listings, [parseMarketOrder(summary)]);
+  assert.deepEqual(parsed.offers, []);
+  assert.equal(parsed.offerAvailability, "unavailable");
+  assert.throws(() =>
+    parseMarketAsset({ ...data, listings: [legacy] }, summary.asset)
+  );
+  const flags = parseMarketCapabilities({
+    schemaVersion: 1,
+    chains: {
+      bnb: {
+        read: true,
+        createListing: true,
+        buy: true,
+        cancel: true,
+        createOffer: true,
+        acceptOffer: true
+      }
+    }
+  });
+  assert.equal(flags.bnb?.createOffer, false);
+  assert.equal(flags.bnb?.acceptOffer, false);
+  assert.equal(flags.bnb?.buy, true);
+  assert.equal(flags.bnb?.createListing, true);
   assert.throws(() =>
     parseMarketAsset(
       {
@@ -122,6 +142,30 @@ test("API parsing rejects misleading totals, unsupported collections and wrong a
       summary.asset
     )
   );
+});
+
+test("retired offers cannot trigger preparation, publication or fulfillment requests", async () => {
+  let requests = 0;
+  const api = createMarketClient("https://example.test", async () => {
+    requests++;
+    throw new Error();
+  });
+  const { summary, quote } = marketFixture("offer");
+  await assert.rejects(api.bnbPreflight(summary, testSeller));
+  await assert.rejects(api.fulfillment(summary, testSeller));
+  const offer = openSeaFixture({ side: "offer" });
+  await assert.rejects(api.openSeaPrepare(offer.reviewed, offer.actor));
+  await assert.rejects(api.openSeaFulfillment(offer.reviewed, offer.actor));
+  const submission = {
+    asset: summary.asset,
+    lifecycle: summary.lifecycle,
+    order: quote.order,
+    preparationId: "old",
+    signature: quote.signature
+  };
+  await assert.rejects(api.prepareOwnOrder(submission));
+  await assert.rejects(api.publishOwnOrder(submission));
+  assert.equal(requests, 0);
 });
 
 test("API requests are scoped, omit credentials, disable cache and reject oversized responses", async () => {
@@ -161,29 +205,30 @@ test("BNB creation keeps the signed-order path while an older API lacks discover
     coverage: "partial"
   });
   const paths: string[] = [];
-  const oldApi = createMarketClient(
-    "https://example.test",
-    async (url) => {
-      paths.push(String(url));
-      return String(url).endsWith("/v1/market/capabilities")
-        ? Response.json({ schemaVersion: 1, chains: {} })
-        : Response.json({ error: { code: "market_unavailable" } }, { status: 503 });
-    }
-  );
+  const oldApi = createMarketClient("https://example.test", async (url) => {
+    paths.push(String(url));
+    return String(url).endsWith("/v1/market/capabilities")
+      ? Response.json({ schemaVersion: 1, chains: {} })
+      : Response.json(
+          { error: { code: "market_unavailable" } },
+          { status: 503 }
+        );
+  });
   assert.deepEqual(await oldApi.bnbDiscoveryStatus(), {
     mode: "preview",
     coverage: "partial"
   });
-  assert.deepEqual(paths.map((path) => new URL(path).pathname), [
-    "/v1/market/bnb/discovered-orders",
-    "/v1/market/capabilities"
-  ]);
-  const unavailable = createMarketClient(
-    "https://example.test",
-    async (url) =>
-      String(url).endsWith("/v1/market/capabilities")
-        ? Response.json({ schemaVersion: 1, bnbDiscovery: true, chains: {} })
-        : Response.json({ error: { code: "market_unavailable" } }, { status: 503 })
+  assert.deepEqual(
+    paths.map((path) => new URL(path).pathname),
+    ["/v1/market/bnb/discovered-orders", "/v1/market/capabilities"]
+  );
+  const unavailable = createMarketClient("https://example.test", async (url) =>
+    String(url).endsWith("/v1/market/capabilities")
+      ? Response.json({ schemaVersion: 1, bnbDiscovery: true, chains: {} })
+      : Response.json(
+          { error: { code: "market_unavailable" } },
+          { status: 503 }
+        )
   );
   await assert.rejects(unavailable.bnbDiscoveryStatus(), /unavailable/);
 });

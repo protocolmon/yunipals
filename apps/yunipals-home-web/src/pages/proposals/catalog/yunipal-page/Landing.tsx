@@ -86,8 +86,8 @@ export function Landing() {
           journey.
         </p>
         <p className="text-sm">
-          Real tokens; prices, offers and sales are made up, and buttons do
-          nothing here.
+          Real tokens; prices and sales are made up, and buttons do nothing
+          here.
         </p>
       </section>
 

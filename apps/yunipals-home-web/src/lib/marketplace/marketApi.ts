@@ -66,12 +66,7 @@ export type MarketAsset = {
   offers: MarketOrder[];
 };
 
-export const walletOrderViews = [
-  "listings",
-  "offers-made",
-  "offers-received",
-  "history"
-] as const;
+export const walletOrderViews = ["listings", "history"] as const;
 export type WalletOrderView = (typeof walletOrderViews)[number];
 export type WalletOrdersRequest = {
   wallet: Address;
@@ -282,17 +277,7 @@ export function parseWalletOrdersPage(
       const own = order.maker === wallet;
       const open = order.status === "active" || order.status === "unavailable";
       const matches =
-        view === "listings"
-          ? own && open && order.side === "listing"
-          : view === "offers-made"
-            ? own && open && order.side === "offer"
-            : view === "offers-received"
-              ? !own &&
-                open &&
-                order.side === "offer" &&
-                currentAsset.owner === wallet &&
-                !currentAsset.burned
-              : own && !open;
+        order.side === "listing" && own && (view === "listings" ? open : !open);
       const key = marketOrderKey(order);
       if (
         !matches ||
@@ -326,8 +311,8 @@ export function parseMarketCapabilities(value: unknown): MarketCapabilities {
       read: boolean(flags.read),
       buy: boolean(flags.buy),
       createListing: boolean(flags.createListing),
-      createOffer: boolean(flags.createOffer),
-      acceptOffer: boolean(flags.acceptOffer),
+      createOffer: false,
+      acceptOffer: false,
       cancel: boolean(flags.cancel)
     };
   }
@@ -343,22 +328,14 @@ export function parseMarketAsset(
   if (marketplaceAssetKey(asset) !== marketplaceAssetKey(expected))
     throw new Error("Marketplace returned a different NFT.");
   const listings = array(data.listings, parseMarketOrder);
-  const offers = array(data.offers, parseMarketOrder);
-  for (const [side, orders] of [
-    ["listing", listings],
-    ["offer", offers]
-  ] as const) {
-    if (
-      orders.some(
-        (order) =>
-          order.side !== side ||
-          marketplaceAssetKey(order.asset) !== marketplaceAssetKey(asset)
-      )
+  if (
+    listings.some(
+      (order) =>
+        order.side !== "listing" ||
+        marketplaceAssetKey(order.asset) !== marketplaceAssetKey(asset)
     )
-      throw new Error(
-        "Marketplace returned orders for a different NFT or side."
-      );
-  }
+  )
+    throw new Error("Marketplace returned orders for a different NFT or side.");
   const updatedAt = string(data.updatedAt, 40);
   if (!Number.isFinite(Date.parse(updatedAt)))
     throw new Error("Invalid marketplace observation time.");
@@ -393,7 +370,7 @@ export function parseMarketAsset(
       "unavailable"
     ]),
     listings: parseCoverage(rawAvailability.listings),
-    offers: parseCoverage(rawAvailability.offers)
+    offers: { status: "unavailable", completedAt: null, revision: null }
   };
   if (availability.chain !== asset.chain)
     throw new Error("Marketplace availability belongs to another chain.");
@@ -415,14 +392,10 @@ export function parseMarketAsset(
       "updating",
       "unavailable"
     ]),
-    offerAvailability: enumeration(data.offerAvailability, [
-      "complete",
-      "partial",
-      "unavailable"
-    ]),
+    offerAvailability: "unavailable",
     updatedAt,
     listings,
-    offers
+    offers: []
   };
 }
 
@@ -465,7 +438,8 @@ export function parseBnbPreflight(
     hex(data.orderHash, 32).toLowerCase() !== order.orderHash.toLowerCase() ||
     expiresAt <= now ||
     expiresAt > now + 60n ||
-    (needsNftApproval && order.side !== "offer")
+    needsNftApproval ||
+    order.side !== "listing"
   )
     throw new Error(
       "The order preflight changed or expired. Refresh the order."
@@ -485,7 +459,7 @@ export function createMarketClient(
     signal?: AbortSignal
   ): Promise<OpenSeaFulfillmentQuote & { simulated: boolean }> {
     const reviewed = parseMarketOrder(order);
-    if (reviewed.source !== "opensea")
+    if (reviewed.side !== "listing" || reviewed.source !== "opensea")
       throw new Error("This order does not use OpenSea fulfillment.");
     const data = version(
       await request(
@@ -558,6 +532,8 @@ export function createMarketClient(
       actor: Address,
       signal?: AbortSignal
     ) {
+      if (order.side !== "listing")
+        throw new Error("Only listings can be purchased.");
       return parseBnbFulfillmentQuote(
         await request(
           `/v1/market/orders/${order.asset.chain}/${order.protocolAddress}/${order.orderHash}/fulfillment`,
@@ -578,7 +554,11 @@ export function createMarketClient(
       signal?: AbortSignal
     ) {
       const reviewed = parseMarketOrder(order);
-      if (reviewed.asset.chain !== "bnb" || reviewed.source !== "yunipals")
+      if (
+        reviewed.side !== "listing" ||
+        reviewed.asset.chain !== "bnb" ||
+        reviewed.source !== "yunipals"
+      )
         throw new Error("This preflight requires the BNB adapter.");
       return parseBnbPreflight(
         await request(
@@ -618,6 +598,8 @@ export function createMarketClient(
       },
       signal?: AbortSignal
     ) {
+      if (input.order.offer[0]?.itemType !== 2)
+        throw new Error("Only listings can be published.");
       return parsePreparedOrder(
         await request("/v1/market/orders/prepare", {
           method: "POST",
@@ -655,6 +637,8 @@ export function createMarketClient(
       },
       signal?: AbortSignal
     ) {
+      if (input.order.offer[0]?.itemType !== 2)
+        throw new Error("Only listings can be published.");
       return parsePublishedOrder(
         await request("/v1/market/orders", {
           method: "POST",

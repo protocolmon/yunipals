@@ -163,14 +163,8 @@ test("indexed transfers do not repeatedly wake terminal BNB orders", async () =>
   assert.equal(await scheduleBnbReconciliation(db.runtime), 0);
 });
 
-test("lost funds and RPC failures remain temporary, and recovery retains signed order evidence", async () => {
-  const item = await admitted("offer");
-  item.state.balance = 0n;
-  await reconcile(item);
-  assert.equal((await row(item)).state, "unavailable");
-  assert.equal((await row(item)).state_reason, "offer_funding_required");
-  item.state.balance = 10n ** 18n;
-  await due(item);
+test("RPC failures remain temporary and recovery retains signed listing evidence", async () => {
+  const item = await admitted();
   await reconcile(item);
   assert.equal((await row(item)).state, "active");
   item.state.rpcFailure = true;

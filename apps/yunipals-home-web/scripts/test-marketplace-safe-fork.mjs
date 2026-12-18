@@ -6,7 +6,6 @@ import {
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
-  erc20Abi,
   erc721Abi,
   getAddress,
   hashTypedData,
@@ -20,15 +19,14 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import {
   bnbOfferCurrency,
   marketplaceChains,
   seaportDeployment
 } from "../src/lib/marketplace/registry.ts";
 import {
-  createItemOffer,
   createNativeListing,
-  seaportBasicOfferParameters,
   seaportFulfillmentOrder,
   seaportOrderHash,
   seaportReadAbi,
@@ -150,7 +148,6 @@ const nftAbi = [
   ...erc721Abi,
   ...parseAbi(["function tokenByIndex(uint256 index) view returns (uint256)"])
 ];
-const wrappedAbi = [...erc20Abi, ...parseAbi(["function deposit() payable"])];
 const safeTxTypes = {
   SafeTx: [
     { name: "to", type: "address" },
@@ -380,7 +377,7 @@ async function orderFor(maker, side = "listing") {
   const order =
     side === "listing"
       ? createNativeListing({ ...common, seller: maker.address })
-      : createItemOffer({
+      : legacyOfferFixture({
           ...common,
           buyer: maker.address,
           paymentToken: bnbOfferCurrency.address
@@ -727,73 +724,14 @@ try {
   );
   if (values.chain === "bnb") {
     await scenario(
-      "1-of-1 Safe wraps and approves WBNB, signs an item offer, and 2-of-2 Safe accepts with exact payments",
-      async () => {
-        const wrapped = await execute(
-          buyer,
-          bnbOfferCurrency.address,
-          wrappedAbi,
-          "deposit",
-          [],
-          price
-        );
-        assertMarketReceipt(
-          { kind: "wrap", account: buyer.address, chainId: 56, amount: price },
-          wrapped
-        );
-        const approved = await execute(
-          buyer,
-          bnbOfferCurrency.address,
-          wrappedAbi,
-          "approve",
-          [protocol, price]
-        );
-        assertMarketReceipt(
-          {
-            kind: "approve-currency",
-            account: buyer.address,
-            chainId: 56,
-            amount: price
-          },
-          approved
-        );
-        const order = await orderFor(buyer, "offer");
-        const signature = await signOrder(buyer, order);
-        await verify(buyer, order, signature);
-        const balances = () =>
-          Promise.all(
-            [seller.address, buyer.address, feeRecipient].map((address) =>
-              read(bnbOfferCurrency.address, wrappedAbi, "balanceOf", [address])
-            )
-          );
-        const before = await balances();
-        const receipt = await execute(
-          seller,
-          protocol,
-          seaportWriteAbi,
-          "fulfillBasicOrder",
-          [seaportBasicOfferParameters(order, signature)]
-        );
-        assertMarketReceipt(
-          expectation("accept-offer", seller.address, order),
-          receipt
-        );
-        assert.equal(
-          await read(collection, nftAbi, "ownerOf", [tokenId]),
-          buyer.address
-        );
-        assert.deepEqual(
-          (await balances()).map((balance, i) => balance - before[i]),
-          [price - fee, -price, fee]
-        );
-      }
-    );
-    await scenario(
       "Safe item-offer cancellation produces the expected outer receipt and onchain status",
       async () => {
         const order = await orderFor(buyer, "offer");
         const signature = await signOrder(buyer, order);
-        await verify(buyer, order, signature);
+        await assert.rejects(
+          verify(buyer, order, signature),
+          /Unsupported order side/
+        );
         const receipt = await execute(
           buyer,
           protocol,

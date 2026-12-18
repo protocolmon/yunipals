@@ -1,6 +1,5 @@
 import {
   decodeEventLog,
-  erc20Abi,
   erc721Abi,
   getAddress,
   keccak256,
@@ -12,7 +11,6 @@ import {
 } from "viem";
 import {
   openseaConduit,
-  openseaCurrencies,
   openSeaSpender
 } from "@protopals/yunipals-market-core/openseaRegistry";
 import {
@@ -329,7 +327,8 @@ export async function inspectOpenSeaAdmission(
   )
     throw new OpenSeaOrderError("order_not_active");
   const chain = input.asset.chain;
-  const listing = input.order.offer[0]?.itemType === 2;
+  if (input.order.offer[0]?.itemType !== 2)
+    throw new OpenSeaOrderError("market_unavailable", 503);
   const spender = openSeaSpender(input.order.conduitKey);
   const [
     protocolStateAtHead,
@@ -419,11 +418,7 @@ export async function inspectOpenSeaAdmission(
     )
   )
     throw new OpenSeaOrderError("asset_still_syncing", 503);
-  if (
-    listing
-      ? getAddress(owner) !== getAddress(input.order.offerer)
-      : getAddress(owner) === getAddress(input.order.offerer)
-  )
+  if (getAddress(owner) !== getAddress(input.order.offerer))
     throw new OpenSeaOrderError("maker_ownership_mismatch");
   // Canonical receipt checks bind the current mint/last transfer actually retained
   // by Ponder. Its timestamp-only cursor remains a coverage claim by the indexer,
@@ -516,48 +511,24 @@ export async function inspectOpenSeaAdmission(
     if (!zoneCode || zoneCode === "0x")
       throw new OpenSeaOrderError("provider_zone_unavailable", 503);
   }
-  if (listing) {
-    const [operator, approved] = await Promise.all([
-      stateClient.readContract({
-        address: input.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "isApprovedForAll",
-        args: [input.order.offerer, spender],
-        blockNumber: block.number
-      }),
-      stateClient.readContract({
-        address: input.asset.contractAddress,
-        abi: erc721Abi,
-        functionName: "getApproved",
-        args: [BigInt(input.asset.tokenId)],
-        blockNumber: block.number
-      })
-    ]);
-    if (!operator && getAddress(approved) !== getAddress(spender))
-      throw new OpenSeaOrderError("nft_approval_required");
-  } else {
-    const [balance, allowance] = await Promise.all([
-      stateClient.readContract({
-        address: openseaCurrencies[chain].address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [input.order.offerer],
-        blockNumber: block.number
-      }),
-      stateClient.readContract({
-        address: openseaCurrencies[chain].address,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [input.order.offerer, spender],
-        blockNumber: block.number
-      })
-    ]);
-    if (
-      balance < input.order.offer[0]!.startAmount ||
-      allowance < input.order.offer[0]!.startAmount
-    )
-      throw new OpenSeaOrderError("offer_funding_required");
-  }
+  const [operator, approved] = await Promise.all([
+    stateClient.readContract({
+      address: input.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "isApprovedForAll",
+      args: [input.order.offerer, spender],
+      blockNumber: block.number
+    }),
+    stateClient.readContract({
+      address: input.asset.contractAddress,
+      abi: erc721Abi,
+      functionName: "getApproved",
+      args: [BigInt(input.asset.tokenId)],
+      blockNumber: block.number
+    })
+  ]);
+  if (!operator && getAddress(approved) !== getAddress(spender))
+    throw new OpenSeaOrderError("nft_approval_required");
   if (
     !protocolStateAtHead.validated &&
     input.signature &&

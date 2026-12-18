@@ -30,9 +30,9 @@ export class BnbDiscoveryReadService {
       `SELECT launch_block::text,next_block::text,target_block::text,
        mode,updated_at,last_error_code,
        EXISTS(SELECT 1 FROM yunipals_market.bnb_discovered_order d
-         WHERE d.bound_lifecycle IS NULL AND d.end_time>extract(epoch FROM clock_timestamp())) AS has_unbound,
+         WHERE d.side='listing' AND d.bound_lifecycle IS NULL AND d.end_time>extract(epoch FROM clock_timestamp())) AS has_unbound,
        EXISTS(SELECT 1 FROM yunipals_market.bnb_discovered_order d
-         WHERE d.state IN ('active','unavailable','inconsistent')
+         WHERE d.side='listing' AND d.state IN ('active','unavailable','inconsistent')
            AND d.end_time>extract(epoch FROM clock_timestamp())
            AND (d.state_observed_at IS NULL OR d.state_observed_at<
              clock_timestamp()-interval '720 seconds')) AS has_stale_active
@@ -116,7 +116,7 @@ export class BnbDiscoveryReadService {
          d.publication_block::text,d.publication_hash,d.publication_tx,
          d.publication_log_index,d.contract_address
          FROM ${table} d
-         WHERE ($1::numeric IS NULL OR d.token_id=$1::numeric)
+         WHERE d.side='listing' AND ($1::numeric IS NULL OR d.token_id=$1::numeric)
            AND ($2::text IS NULL OR d.maker=$2)
            AND d.end_time>extract(epoch FROM clock_timestamp())
            AND ($4::numeric IS NULL OR

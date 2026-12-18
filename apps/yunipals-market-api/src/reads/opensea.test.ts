@@ -98,7 +98,7 @@ async function discover(
 ) {
   const item = await db.setup(chain, side);
   tokens.push(item.input.asset.tokenId);
-  discoveredItems.push(item);
+  if (side === "listing") discoveredItems.push(item);
   const parsed = parseOpenSeaDiscoveredOrder(
     {
       chain,
@@ -163,36 +163,35 @@ async function reconcile(item: Item) {
 }
 async function healthy(item: Item) {
   const chain = item.input.asset.chain;
-  for (const side of ["listing", "offer"] as const) {
-    const scan = await claimOpenSeaDiscovery(
-      db.runtime,
-      chain,
-      side,
-      marketplaceChains[chain].collectionSlug
-    );
-    assert.ok(scan);
-    scans.push(scan.run_id);
-    const rows = (
-      await db.owner.query<{ provider_observation: unknown }>(
-        "SELECT provider_observation FROM yunipals_market.opensea_discovered_order WHERE chain_id=$1 AND side=$2",
-        [item.input.asset.chainId, side]
-      )
-    ).rows;
-    assert.ok(rows.length <= 50);
-    await processOpenSeaDiscoveryPage(
-      db.runtime,
-      {
-        async listCollectionOrders() {
-          return {
-            orders: rows.map((row) => row.provider_observation),
-            next: null
-          };
-        }
-      },
-      chain,
-      scan
-    );
-  }
+  const side = "listing";
+  const scan = await claimOpenSeaDiscovery(
+    db.runtime,
+    chain,
+    side,
+    marketplaceChains[chain].collectionSlug
+  );
+  assert.ok(scan);
+  scans.push(scan.run_id);
+  const rows = (
+    await db.owner.query<{ provider_observation: unknown }>(
+      "SELECT provider_observation FROM yunipals_market.opensea_discovered_order WHERE chain_id=$1 AND side=$2",
+      [item.input.asset.chainId, side]
+    )
+  ).rows;
+  assert.ok(rows.length <= 50);
+  await processOpenSeaDiscoveryPage(
+    db.runtime,
+    {
+      async listCollectionOrders() {
+        return {
+          orders: rows.map((row) => row.provider_observation),
+          next: null
+        };
+      }
+    },
+    chain,
+    scan
+  );
   for (const current of discoveredItems.filter(
     (value) => value.input.asset.chain === chain
   ))
@@ -249,35 +248,28 @@ async function tag(item: Item, marker: string) {
   );
 }
 
-test("all OpenSea chains merge verified discovered listings and offers into asset and wallet reads", async () => {
+test("all OpenSea chains show only verified listings, even with live legacy offers", async () => {
   for (const chain of ["ethereum", "base", "polygon"] as const) {
     const listing = await discover(chain);
     const offer = await discover(chain, "offer");
     assert.equal((await reconcile(listing)).state, "eligible");
-    assert.equal(
-      (await reconcile(offer)).reason,
-      "provider_authorization_required"
-    );
     await healthy(listing);
     assert.equal(await source(chain), "available");
     const asset = await reads.asset(listing.input.asset);
     assert.equal(asset.sourceStatus, "available");
     assert.equal(asset.listings[0]?.orderHash, listing.input.hash);
-    const made = await wallet(
-      buyer.address,
-      walletParams(chain, "offers-made")
+    assert.deepEqual(asset.offers, []);
+    const rows = await wallet(seller.address, walletParams(chain));
+    assert.deepEqual(
+      rows.items.map((row) => row.order.orderHash),
+      [listing.input.hash]
     );
-    assert.ok(
-      made.items.some((row) => row.order.orderHash === offer.input.hash)
-    );
-    const received = await wallet(
-      seller.address,
-      walletParams(chain, "offers-received")
-    );
-    assert.ok(
-      received.items.some((row) => row.order.orderHash === offer.input.hash)
-    );
-    assert.equal(JSON.stringify(received).includes(listing.signature), false);
+    assert.equal(JSON.stringify(rows).includes(listing.signature), false);
+    assert.equal(JSON.stringify(asset).includes(offer.input.hash), false);
+    for (const view of ["offers-made", "offers-received"])
+      await assert.rejects(wallet(buyer.address, walletParams(chain, view)), {
+        code: "invalid_wallet_query"
+      });
   }
 });
 
@@ -429,15 +421,15 @@ test("unchanged refresh preserves availability while actual changes and stale ob
   await reconcile(item);
   assert.equal(await source("ethereum"), "available");
   await db.owner.query(
-    "UPDATE yunipals_market.opensea_discovery_scan SET state='syncing',run_started_at=clock_timestamp() WHERE chain_id=1 AND side='offer'"
+    "UPDATE yunipals_market.opensea_discovery_scan SET state='syncing',run_started_at=clock_timestamp() WHERE chain_id=1 AND side='listing'"
   );
   assert.equal(await source("ethereum"), "available");
   await db.owner.query(
-    "UPDATE yunipals_market.opensea_discovery_scan SET completed_at=clock_timestamp()-interval '301 seconds' WHERE chain_id=1 AND side='offer'"
+    "UPDATE yunipals_market.opensea_discovery_scan SET completed_at=clock_timestamp()-interval '301 seconds' WHERE chain_id=1 AND side='listing'"
   );
   assert.equal(await source("ethereum"), "syncing");
   await db.owner.query(
-    "UPDATE yunipals_market.opensea_discovery_scan SET state='available',completed_at=clock_timestamp() WHERE chain_id=1 AND side='offer'"
+    "UPDATE yunipals_market.opensea_discovery_scan SET state='available',completed_at=clock_timestamp() WHERE chain_id=1 AND side='listing'"
   );
   await db.owner.query(
     "UPDATE yunipals_market.checkpoint SET checked_at=clock_timestamp()-interval '121 seconds' WHERE chain_id=1 AND name='opensea-order-worker'"
@@ -554,13 +546,17 @@ test("deep read health accepts bounded public RPC pacing without claiming scan c
   assert.equal(await source("ethereum"), "syncing");
 });
 
-test("v2 keeps verified listings visible when offer or listing coverage is partial", async () => {
+test("v2 ignores stale offer scans and keeps verified listings visible with partial listing coverage", async () => {
   const item = await discover();
   await reconcile(item);
   await healthy(item);
+  const runId = randomUUID();
+  scans.push(runId);
   await db.owner.query(
-    "UPDATE yunipals_market.opensea_discovery_scan SET completed_at=clock_timestamp()-interval '301 seconds' WHERE chain_id=1 AND side='offer'"
+    "INSERT INTO yunipals_market.opensea_discovery_scan(chain_id,side,collection_slug,run_id,state) VALUES(1,'offer',$1,$2,'unavailable')",
+    [marketplaceChains.ethereum.collectionSlug, runId]
   );
+  assert.equal(await source("ethereum"), "available");
   const service = catalog();
   const listed = await service.tokensV2(
     new URLSearchParams({
@@ -572,11 +568,11 @@ test("v2 keeps verified listings visible when offer or listing coverage is parti
   );
   assert.equal(listed.schemaVersion, 2);
   assert.equal(listed.listingCompleteness, "complete");
-  assert.equal(listed.availability.ethereum?.offers.status, "partial");
+  assert.equal(listed.availability.ethereum?.offers.status, "unavailable");
   assert.equal(listed.items[0]?.market.status, "listed");
   const asset = await reads.assetV2(item.input.asset);
   assert.equal(asset.listingState, "listed");
-  assert.equal(asset.offerAvailability, "partial");
+  assert.equal(asset.offerAvailability, "unavailable");
   assert.equal(asset.listings[0]?.orderHash, item.input.hash);
 
   await db.owner.query(

@@ -105,10 +105,7 @@ async function main() {
     );
     const capabilities = environment.capabilities[chain];
     const enabledAdmissionSides = {
-      [chain]: [
-        ...(capabilities.createListing ? (["listing"] as const) : []),
-        ...(capabilities.createOffer ? (["offer"] as const) : [])
-      ]
+      [chain]: [...(capabilities.createListing ? (["listing"] as const) : [])]
     };
     let admission: OpenSeaAdmissionService;
     const provider = new OpenSeaClient({
@@ -122,9 +119,8 @@ async function main() {
         const side = candidate.summary.side;
         if (
           candidate.summary.asset.chain !== chain ||
-          (side === "listing"
-            ? !capabilities.createListing
-            : !capabilities.createOffer)
+          side !== "listing" ||
+          !capabilities.createListing
         )
           throw new Error("Publication is outside the authorized chain scope.");
         await admission.validateRetainedForSend(candidate);
@@ -153,7 +149,7 @@ async function main() {
       authorize: (input: OpenSeaOrderRequest, summary: MarketOrder) => {
         if (!environment.ownerTradeAuthorization) throw new Error();
         assertOwnerTradeAuthorized(environment.ownerTradeAuthorization, {
-          action: summary.side === "listing" ? "createListing" : "createOffer",
+          action: "createListing",
           order: summary,
           actor: summary.maker,
           policyVersion: input.policyVersion

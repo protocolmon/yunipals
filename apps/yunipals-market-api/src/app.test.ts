@@ -545,9 +545,14 @@ test("browser trading capabilities require explicit isolated validation and ever
     recovery: { accepted: unused, cancellation: unused }
   });
   const response = await (await app.request("/v1/market/capabilities")).json();
-  assert.ok(
-    Object.values(response.chains.bnb).every((value) => value === true)
-  );
+  assert.deepEqual(response.chains.bnb, {
+    read: true,
+    buy: true,
+    createListing: true,
+    cancel: true,
+    createOffer: false,
+    acceptOffer: false
+  });
   for (const chain of ["ethereum", "base", "polygon"])
     assert.ok(
       Object.values(response.chains[chain]).every((value) => value === false)

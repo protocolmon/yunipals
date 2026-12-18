@@ -4,7 +4,10 @@ import { validateOwnSeaportOrder, type OwnOrderPolicy } from "./orderPolicy";
 import { seaportOrderHash, type SeaportOrderComponents } from "./seaport";
 import { seaportEventAbi } from "./seaportEvents";
 
-export type ValidatedOrderParameters = Omit<SeaportOrderComponents, "counter"> & {
+export type ValidatedOrderParameters = Omit<
+  SeaportOrderComponents,
+  "counter"
+> & {
   totalOriginalConsiderationItems: bigint;
 };
 
@@ -70,6 +73,7 @@ export function supportedValidatedPublication(
   const { parameters } = publication;
   if (
     parameters.offer.length !== 1 ||
+    parameters.offer[0]?.itemType !== 2 ||
     parameters.consideration.length < 1 ||
     parameters.consideration.length > 32 ||
     parameters.totalOriginalConsiderationItems !==
@@ -124,7 +128,6 @@ export function observeValidatedPublication(
 export function validatedCollectionAddress(
   publication: ValidatedPublication
 ): Address | null {
-  const { offer, consideration } = publication.parameters;
-  const nft = offer[0]?.itemType === 2 ? offer[0] : consideration[0];
+  const nft = publication.parameters.offer[0];
   return nft?.itemType === 2 ? getAddress(nft.token) : null;
 }

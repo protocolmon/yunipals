@@ -7,7 +7,6 @@ import pg from "pg";
 import {
   createPublicClient,
   encodeFunctionData,
-  erc20Abi,
   erc721Abi,
   http,
   parseAbi,
@@ -16,19 +15,16 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  bnbOfferCurrency,
   marketplaceChains,
   seaportDeployment
 } from "@protopals/yunipals-market-core/registry";
 import {
   createNativeListing,
-  createItemOffer,
   seaportSigningData,
   seaportOrderHash,
   seaportReadAbi,
   seaportWriteAbi,
-  seaportFulfillmentOrder,
-  seaportBasicOfferParameters
+  seaportFulfillmentOrder
 } from "@protopals/yunipals-market-core/seaport";
 import {
   decodeSeaportOrder,
@@ -110,7 +106,7 @@ let seeded = false;
 let worker;
 let activity;
 let activityBrowser;
-let beforeOfferFill;
+let beforeResale;
 const priorSync = (
   await pool.query("SELECT * FROM bnb_indexer.sync_state WHERE singleton")
 ).rows[0];
@@ -246,7 +242,7 @@ async function syncAsset() {
     ]
   );
 }
-async function publish(side, maker, salt) {
+async function publish(maker, salt) {
   const block = await client.getBlock({ blockTag: "latest" });
   const counter = await client.readContract({
     address: protocol,
@@ -263,14 +259,7 @@ async function publish(side, maker, salt) {
     counter,
     salt
   };
-  const order =
-    side === "listing"
-      ? createNativeListing({ ...fields, seller: maker.address })
-      : createItemOffer({
-          ...fields,
-          buyer: maker.address,
-          paymentToken: bnbOfferCurrency.address
-        });
+  const order = createNativeListing({ ...fields, seller: maker.address });
   const hash = seaportOrderHash(order);
   hashes.push(hash.toLowerCase());
   const draft = { asset, lifecycle: 0, order: encodeSeaportOrder(order) };
@@ -374,7 +363,7 @@ try {
     "Built API validates local fork identity and keeps public capabilities disabled"
   );
 
-  const listing = await publish("listing", seller, BigInt(Date.now()));
+  const listing = await publish(seller, BigInt(Date.now()));
   if (process.env.MARKET_TEST_WORKER === "1") {
     const { createWorkerHarness } = await import("./worker-harness.mjs");
     worker = await createWorkerHarness({ pool, rpcUrl, runtimeUrl });
@@ -436,32 +425,27 @@ try {
     "HTTP-admitted native listing persists idempotently and its simulated quote settles through Seaport"
   );
 
+  // The buyer now owns the NFT and can list it for resale.
   await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
+    buyer.address,
+    collection,
     encodeFunctionData({
-      abi: parseAbi(["function deposit() payable"]),
-      functionName: "deposit"
-    }),
-    price
-  );
-  await transaction(
-    seller.address,
-    bnbOfferCurrency.address,
-    encodeFunctionData({
-      abi: erc20Abi,
+      abi: erc721Abi,
       functionName: "approve",
-      args: [protocol, price]
+      args: [protocol, tokenId]
     })
   );
   await syncAsset();
-  const offer = await publish("offer", seller, BigInt(Date.now()));
-  const cancellation = await request(`${orderPath(offer.hash)}/cancellation`, {
-    actor: seller.address
-  });
+  const cancelled = await publish(buyer, BigInt(Date.now()));
+  const cancellation = await request(
+    `${orderPath(cancelled.hash)}/cancellation`,
+    {
+      actor: buyer.address
+    }
+  );
   assert.equal("signature" in cancellation, false);
   await transaction(
-    seller.address,
+    buyer.address,
     protocol,
     encodeFunctionData({
       abi: seaportWriteAbi,
@@ -475,70 +459,37 @@ try {
         address: protocol,
         abi: seaportReadAbi,
         functionName: "getOrderStatus",
-        args: [offer.hash]
+        args: [cancelled.hash]
       })
     )[1],
     true
   );
-  pass("HTTP cancellation parameters cancel the exact WBNB offer onchain");
+  pass("HTTP cancellation parameters cancel the exact resale listing onchain");
   if (worker) {
-    await worker.due([offer.hash]);
-    await worker.state(offer.hash, "cancelled");
+    await worker.due([cancelled.hash]);
+    await worker.state(cancelled.hash, "cancelled");
   }
 
-  const replacement = await publish("offer", seller, BigInt(Date.now()) + 1n);
-  const preflightPath = `${orderPath(replacement.hash)}/preflight`;
-  const actorRequest = { actor: buyer.address, lifecycle: 0 };
-  assert.equal(
-    (await request(preflightPath, actorRequest)).needsNftApproval,
-    true
-  );
-  assert.equal(
-    (
-      await request(
-        `${orderPath(replacement.hash)}/fulfillment`,
-        actorRequest,
-        409
-      )
-    ).error.code,
-    "nft_approval_required"
-  );
-  await transaction(
-    buyer.address,
-    collection,
-    encodeFunctionData({
-      abi: erc721Abi,
-      functionName: "approve",
-      args: [protocol, tokenId]
-    })
-  );
-  assert.equal(
-    (await request(preflightPath, actorRequest)).needsNftApproval,
-    false
-  );
-  const offerQuote = await quote(replacement, buyer.address);
-  pass(
-    "Preflight identifies missing approval and fulfillment is quoted only after actual approval and simulation"
-  );
+  const replacement = await publish(buyer, BigInt(Date.now()) + 1n);
+  const resaleQuote = await quote(replacement, seller.address);
   if (process.env.MARKET_TEST_ACTIVITY === "1")
-    beforeOfferFill = await rpc("evm_snapshot");
-  const buyerBefore = await client.readContract({
-    address: bnbOfferCurrency.address,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: [buyer.address]
-  });
-  await transaction(
-    buyer.address,
-    protocol,
-    encodeFunctionData({
-      abi: seaportWriteAbi,
-      functionName: "fulfillBasicOrder",
-      args: [
-        seaportBasicOfferParameters(offerQuote.order, offerQuote.signature)
-      ]
-    })
-  );
+    beforeResale = await rpc("evm_snapshot");
+  const sellAgain = (checked) =>
+    transaction(
+      seller.address,
+      protocol,
+      encodeFunctionData({
+        abi: seaportWriteAbi,
+        functionName: "fulfillOrder",
+        args: [
+          seaportFulfillmentOrder(checked.order, checked.signature),
+          zeroHash
+        ]
+      }),
+      price
+    );
+  const before = await client.getBalance({ address: buyer.address });
+  await sellAgain(resaleQuote);
   assert.equal(
     await client.readContract({
       address: collection,
@@ -549,25 +500,17 @@ try {
     seller.address
   );
   assert.equal(
-    (await client.readContract({
-      address: bnbOfferCurrency.address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [buyer.address]
-    })) - buyerBefore,
+    (await client.getBalance({ address: buyer.address })) - before,
     price
   );
   pass(
-    "Replacement passes actual cancelled-history check and pays WBNB on settlement"
+    "Replacement passes cancelled-history checks and pays native BNB on settlement"
   );
 
   if (worker) {
-    report.wbnbSale = await activity.confirm(
-      replacement.hash,
-      "offer-accepted"
-    );
+    report.resale = await activity.confirm(replacement.hash, "listing-filled");
     pass(
-      "Built worker confirms actual WBNB acceptance with seller and NFT recipient roles"
+      "Built worker confirms the resale with seller and NFT recipient roles"
     );
     await worker.due([replacement.hash]);
     await worker.state(replacement.hash, "filled");
@@ -578,7 +521,7 @@ try {
         seller: seller.address,
         buyer: buyer.address,
         nativeSale: report.nativeSale,
-        wbnbSale: report.wbnbSale
+        resale: report.resale
       });
       pass(
         "Chromium reads actual API sale history with seller/recipient filters, account changes and mobile layout"
@@ -586,7 +529,7 @@ try {
       const activityPath = `/v1/market/wallets/${seller.address}/activity?chain=bnb&view=all&limit=1`;
       const oldPage = await request(activityPath);
       assert.ok(oldPage.nextCursor);
-      assert.equal(await rpc("evm_revert", [beforeOfferFill]), true);
+      assert.equal(await rpc("evm_revert", [beforeResale]), true);
       await rpc("anvil_mine", ["0x19", "0x0"]);
       const until = Date.now() + 20000;
       let retracted = false;
@@ -601,7 +544,7 @@ try {
         if (retracted) break;
         await delay(100);
       }
-      assert.ok(retracted, "Actual fork reorg retracts the offer sale");
+      assert.ok(retracted, "Actual fork reorg retracts the resale");
       await request(
         `${activityPath}&snapshot=${oldPage.snapshot.id}&cursor=${oldPage.nextCursor}`,
         undefined,
@@ -611,26 +554,12 @@ try {
       pass(
         "Actual fork reorg retracts the orphan, invalidates its HTTP cursor and removes it from refreshed browser activity"
       );
-      const replayQuote = await quote(replacement, buyer.address);
-      await transaction(
-        buyer.address,
-        protocol,
-        encodeFunctionData({
-          abi: seaportWriteAbi,
-          functionName: "fulfillBasicOrder",
-          args: [
-            seaportBasicOfferParameters(
-              replayQuote.order,
-              replayQuote.signature
-            )
-          ]
-        })
-      );
+      await sellAgain(await quote(replacement, seller.address));
       report.replayedSale = await activity.confirm(
         replacement.hash,
-        "offer-accepted"
+        "listing-filled"
       );
-      assert.notEqual(report.replayedSale.eventId, report.wbnbSale.eventId);
+      assert.notEqual(report.replayedSale.eventId, report.resale.eventId);
       report.browser = await activityBrowser.afterReplay(report.replayedSale);
       await activityBrowser.close();
       activityBrowser = undefined;
@@ -647,7 +576,7 @@ try {
       assert.deepEqual(
         (
           await request(`${orderPath(replacement.hash)}/cancellation`, {
-            actor: seller.address
+            actor: buyer.address
           })
         ).order,
         encodeSeaportOrder(replacement.order)
@@ -657,7 +586,7 @@ try {
       );
       await worker.recover([
         [listing.hash, "filled"],
-        [offer.hash, "cancelled"],
+        [cancelled.hash, "cancelled"],
         [replacement.hash, "filled"]
       ]);
       pass(
@@ -684,7 +613,7 @@ try {
   assert.equal((await request(orderPath(replacement.hash))).persisted, true);
   const recovered = await request(
     `${orderPath(replacement.hash)}/cancellation`,
-    { actor: seller.address }
+    { actor: buyer.address }
   );
   assert.deepEqual(recovered.order, encodeSeaportOrder(replacement.order));
   pass(

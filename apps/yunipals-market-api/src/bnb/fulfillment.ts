@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  erc721Abi,
   getAddress,
   zeroAddress,
   zeroHash,
@@ -11,7 +10,6 @@ import {
 } from "viem";
 import { seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import {
-  seaportBasicOfferParameters,
   seaportFulfillmentOrder,
   seaportWriteAbi
 } from "@protopals/yunipals-market-core/seaport";
@@ -87,16 +85,15 @@ export class BnbFulfillmentService {
     if (input.lifecycle !== lifecycle) throw new BnbOrderError("asset_changed");
     const summary = checkBnbOrder(input, this.policy);
     if (
-      this.options.enabledFulfillmentSides &&
-      !this.options.enabledFulfillmentSides.includes(summary.side)
+      summary.side !== "listing" ||
+      (this.options.enabledFulfillmentSides &&
+        !this.options.enabledFulfillmentSides.includes(summary.side))
     )
       throw new BnbOrderError("market_unavailable", 503);
     this.options.authorize?.(input, summary, actor);
     if (getAddress(summary.maker) === actor)
       throw new BnbOrderError("self_trade_rejected", 400);
     const indexed = await readIndexedBnbAsset(this.pool, input.asset);
-    if (summary.side === "offer" && indexed.owner !== actor)
-      throw new BnbOrderError("fulfiller_ownership_mismatch");
     const observed = await inspectBnbAdmission(
       this.client,
       input,
@@ -104,28 +101,7 @@ export class BnbFulfillmentService {
       indexed,
       { ...this.options, deferCurrentCheck: true }
     );
-    let needsNftApproval = false;
-    if (summary.side === "offer") {
-      const [operator, approved] = await Promise.all([
-        this.client.readContract({
-          address: input.asset.contractAddress,
-          abi: erc721Abi,
-          functionName: "isApprovedForAll",
-          args: [actor, seaportDeployment.address],
-          blockNumber: observed.number
-        }),
-        this.client.readContract({
-          address: input.asset.contractAddress,
-          abi: erc721Abi,
-          functionName: "getApproved",
-          args: [summary.tokenId],
-          blockNumber: observed.number
-        })
-      ]);
-      needsNftApproval =
-        !operator &&
-        getAddress(approved) !== getAddress(seaportDeployment.address);
-    } else if (
+    if (
       (await this.client.getBalance({
         address: actor,
         blockNumber: observed.number
@@ -133,7 +109,7 @@ export class BnbFulfillmentService {
     ) {
       throw new BnbOrderError("buyer_funding_required");
     }
-    return { input, summary, actor, observed, needsNftApproval };
+    return { input, summary, actor, observed };
   }
 
   private expiry(endTime: bigint, seconds: number) {
@@ -159,36 +135,21 @@ export class BnbFulfillmentService {
       protocolAddress: seaportDeployment.address,
       orderHash: checked.input.hash,
       expiresAt: this.expiry(checked.input.order.endTime, 30),
-      needsNftApproval: checked.needsNftApproval
+      needsNftApproval: false
     };
   }
 
   async quote(hash: Hex, value: unknown) {
-    const { input, summary, actor, observed, needsNftApproval } =
-      await this.inspect(hash, value);
-    if (needsNftApproval) throw new BnbOrderError("nft_approval_required");
-    const simulation =
-      summary.side === "listing"
-        ? await this.client.simulateContract({
-            address: seaportDeployment.address,
-            abi: seaportWriteAbi,
-            functionName: "fulfillOrder",
-            args: [
-              seaportFulfillmentOrder(input.order, input.signature),
-              zeroHash
-            ],
-            account: actor,
-            value: summary.grossAmount,
-            blockNumber: observed.number
-          })
-        : await this.client.simulateContract({
-            address: seaportDeployment.address,
-            abi: seaportWriteAbi,
-            functionName: "fulfillBasicOrder",
-            args: [seaportBasicOfferParameters(input.order, input.signature)],
-            account: actor,
-            blockNumber: observed.number
-          });
+    const { input, summary, actor, observed } = await this.inspect(hash, value);
+    const simulation = await this.client.simulateContract({
+      address: seaportDeployment.address,
+      abi: seaportWriteAbi,
+      functionName: "fulfillOrder",
+      args: [seaportFulfillmentOrder(input.order, input.signature), zeroHash],
+      account: actor,
+      value: summary.grossAmount,
+      blockNumber: observed.number
+    });
     if (simulation.result !== true)
       throw new BnbOrderError("fulfillment_rejected");
     await this.finish(observed);

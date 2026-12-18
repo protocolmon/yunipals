@@ -1,8 +1,6 @@
 import {
   BadgeCheck,
   BookOpen,
-  Check,
-  HandCoins,
   Route,
   ShoppingBag,
   Store,
@@ -50,49 +48,31 @@ type Market = {
   currency: string;
   /** The viewer owns this Yunipal. */
   owns: boolean;
-  /** Missing when the Yunipal has offers but is not for sale. */
-  listing?: SampleOrder;
-  offers: SampleOrder[];
+  listing: SampleOrder;
   sales: SampleSale[];
 };
 
-/** The states in which this Yunipal has a listing or offers. */
-const LISTED: readonly MarketState[] = [
-  "listed",
-  "listed-only",
-  "offers-only",
-  "owner"
-];
-
-/** The active market, or null when nothing is listed or it cannot be read. */
 function marketOf(yunipal: SampleYunipal, state: MarketState): Market | null {
-  if (!LISTED.includes(state)) return null;
-  const orders = exampleOrders(yunipal);
-  const listing =
-    state === "offers-only"
-      ? undefined
-      : orders.find((order) => order.side === "listing");
+  if (state !== "listed" && state !== "owner") return null;
+  const [listing] = exampleOrders(yunipal);
+  if (!listing) return null;
   return {
     yunipal,
     currency: currencyOf(yunipal.chain),
     owns: state === "owner",
     listing,
-    offers:
-      state === "listed-only"
-        ? []
-        : orders.filter((order) => order.side === "offer"),
     sales: exampleSales(yunipal)
   };
 }
 
-/** How many active listings and offers the Market tab holds. */
+/** How many active listings the Market tab holds. */
 export function orderCount(yunipal: SampleYunipal, state: MarketState) {
   const market = marketOf(yunipal, state);
-  return market ? market.offers.length + (market.listing ? 1 : 0) : 0;
+  return market ? 1 : 0;
 }
 
 function Maker({ market, order }: { market: Market; order: SampleOrder }) {
-  if (order.side === "listing" && market.owns) return <span>You</span>;
+  if (market.owns) return <span>You</span>;
   return (
     <Address
       value={order.maker}
@@ -114,10 +94,6 @@ function Skeleton({ label }: { label: string }) {
   );
 }
 
-/**
- * The asking price and the best offer side by side, at the top of the page
- * while a Yunipal is listed, with the two things the viewer can do.
- */
 export function PriceSection({
   yunipal,
   state
@@ -128,80 +104,31 @@ export function PriceSection({
   const market = marketOf(yunipal, state);
   if (!market) return null;
   const { listing, owns } = market;
-  const best = market.offers[0];
-  if (!listing && !best) return null;
-  // Both numbers sit side by side; one number alone shares its row with the
-  // buttons.
-  const split = Boolean(listing && best);
   const stat = "font-display text-[26px] leading-tight";
   const unit = "ml-1.5 text-[0.57em]";
   const big = "h-10 flex-1 justify-center whitespace-nowrap px-3 text-sm";
-  const second = owns ? best !== undefined : true;
   return (
     <section
       aria-label="Price"
-      className={cn(
-        "mt-4 rounded-2xl border border-white bg-white/75 p-4 shadow-[0_10px_24px_-18px_rgba(79,70,229,.6)]",
-        !split && "flex flex-wrap items-center gap-x-6 gap-y-3"
-      )}
+      className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-white bg-white/75 p-4 shadow-[0_10px_24px_-18px_rgba(79,70,229,.6)]"
     >
-      <div className={cn(split && "grid grid-cols-2 divide-x divide-ink/10")}>
-        {listing && (
-          <div className={cn(split && "pr-4")}>
-            <p className={LABEL}>{owns ? "Your listing" : "Price"}</p>
-            <p className={cn(stat, "text-ink")}>
-              {listing.price}
-              <span className={unit}>{market.currency}</span>
-            </p>
-            <p className="text-[13px] text-muted">{listing.expires}</p>
-          </div>
-        )}
-        {best && (
-          <div className={cn(split && "pl-4")}>
-            <p className={LABEL}>
-              {listing ? "Best offer" : "Not listed · Best offer"}
-            </p>
-            <p className={cn(stat, listing ? "text-ink/55" : "text-ink")}>
-              {best.price}
-              <span className={unit}>{market.currency}</span>
-            </p>
-            <p className="text-[13px] text-muted">{best.expires}</p>
-          </div>
-        )}
+      <div>
+        <p className={LABEL}>{owns ? "Your listing" : "Price"}</p>
+        <p className={cn(stat, "text-ink")}>
+          {listing.price}
+          <span className={unit}>{market.currency}</span>
+        </p>
+        <p className="text-[13px] text-muted">{listing.expires}</p>
       </div>
-      <div
-        className={cn(
-          "flex gap-2",
-          split
-            ? "mt-3 flex-wrap"
-            : listing && second
-              ? "ml-auto max-w-[340px] grow basis-[260px]"
-              : "ml-auto max-w-[200px] grow basis-[160px]"
-        )}
-      >
-        {listing && (
-          <button type="button" className={cn(owns ? SECONDARY : PRIMARY, big)}>
-            {owns ? (
-              <X aria-hidden="true" size={16} />
-            ) : (
-              <ShoppingBag aria-hidden="true" size={16} />
-            )}
-            {owns ? "Cancel listing" : "Buy now"}
-          </button>
-        )}
-        {second && (
-          <button
-            type="button"
-            className={cn(owns || !listing ? PRIMARY : SECONDARY, big)}
-          >
-            {owns ? (
-              <Check aria-hidden="true" size={16} />
-            ) : (
-              <HandCoins aria-hidden="true" size={16} />
-            )}
-            {owns ? "Accept best offer" : "Make an offer"}
-          </button>
-        )}
+      <div className="ml-auto flex max-w-[200px] grow basis-[160px]">
+        <button type="button" className={cn(owns ? SECONDARY : PRIMARY, big)}>
+          {owns ? (
+            <X aria-hidden="true" size={16} />
+          ) : (
+            <ShoppingBag aria-hidden="true" size={16} />
+          )}
+          {owns ? "Cancel listing" : "Buy now"}
+        </button>
       </div>
     </section>
   );
@@ -267,15 +194,12 @@ export function PageTabs({
 }
 
 function OrdersTable({ market }: { market: Market }) {
-  const orders = market.listing
-    ? [market.listing, ...market.offers]
-    : market.offers;
+  const orders = [market.listing];
   return (
     <div className={TABLE_BOX}>
       <table className="w-full text-[13px]">
         <thead>
           <tr className={HEAD_ROW}>
-            <th className={HEAD_CELL}>Type</th>
             <th className={HEAD_CELL}>Price</th>
             <th
               className={cn(
@@ -293,30 +217,8 @@ function OrdersTable({ market }: { market: Market }) {
         </thead>
         <tbody className="divide-y divide-ink/10">
           {orders.map((order) => {
-            const listing = order.side === "listing";
             return (
               <tr key={order.id}>
-                <td className={cn(CELL, "font-semibold text-ink")}>
-                  <span className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "grid h-6 w-6 shrink-0 place-items-center rounded-full",
-                        listing
-                          ? "bg-grape/10 text-grape"
-                          : "bg-bluex/10 text-bluex"
-                      )}
-                    >
-                      {listing ? (
-                        <Tag aria-hidden="true" size={13} />
-                      ) : (
-                        <HandCoins aria-hidden="true" size={13} />
-                      )}
-                    </span>
-                    <span className="[@container_(max-width:315px)]:sr-only">
-                      {listing ? "Listing" : "Offer"}
-                    </span>
-                  </span>
-                </td>
                 <td
                   className={cn(
                     CELL,
@@ -337,7 +239,7 @@ function OrdersTable({ market }: { market: Market }) {
                   {order.expires.replace("Ends in ", "")}
                 </td>
                 <td className={cn(CELL, "text-right")}>
-                  {listing && !market.owns && (
+                  {!market.owns && (
                     <button
                       type="button"
                       className={cn(
@@ -353,7 +255,7 @@ function OrdersTable({ market }: { market: Market }) {
                       Buy
                     </button>
                   )}
-                  {listing && market.owns && (
+                  {market.owns && (
                     <button
                       type="button"
                       className={cn(
@@ -367,22 +269,6 @@ function OrdersTable({ market }: { market: Market }) {
                         className="hidden [@container_(min-width:480px)]:block"
                       />
                       Cancel
-                    </button>
-                  )}
-                  {!listing && market.owns && (
-                    <button
-                      type="button"
-                      className={cn(
-                        PRIMARY,
-                        "h-7 px-2.5 [@container_(min-width:480px)]:px-3"
-                      )}
-                    >
-                      <Check
-                        aria-hidden="true"
-                        size={13}
-                        className="hidden [@container_(min-width:480px)]:block"
-                      />
-                      Accept
                     </button>
                   )}
                 </td>
@@ -484,7 +370,7 @@ export function SalesHistory({
   yunipal: SampleYunipal;
   state: MarketState;
 }) {
-  const sales = LISTED.includes(state) ? exampleSales(yunipal) : [];
+  const sales = marketOf(yunipal, state)?.sales ?? [];
   return (
     <section aria-label="Confirmed sales">
       <h4 className={cn(HEADING, "flex items-center gap-2")}>
@@ -503,7 +389,7 @@ export function SalesHistory({
   );
 }
 
-/** Everything inside the Market tab: listings and offers, then sales. */
+/** Everything inside the Market tab: listings, then sales. */
 export function MarketTab({
   yunipal,
   state
@@ -512,29 +398,20 @@ export function MarketTab({
   state: MarketState;
 }) {
   const market = marketOf(yunipal, state);
-  const canOffer = state === "empty" || (market !== null && !market.owns);
   return (
     <>
-      <section aria-label="Listings and offers">
+      <section aria-label="Listings">
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 font-display text-xl">
             <Tag aria-hidden="true" size={18} className="text-grape" />
-            Listings and offers
+            Listings
           </h4>
-          {canOffer && (
-            <button type="button" className={SECONDARY}>
-              <HandCoins aria-hidden="true" size={14} />
-              Make an offer
-            </button>
-          )}
         </div>
         {market && <OrdersTable market={market} />}
-        {state === "loading" && (
-          <Skeleton label="Loading listings and offers" />
-        )}
+        {state === "loading" && <Skeleton label="Loading listings" />}
         {state === "unavailable" && (
           <p className={QUIET}>
-            Listings and offers are temporarily unavailable.{" "}
+            Listings are temporarily unavailable.{" "}
             <button
               type="button"
               className={cn(
@@ -551,9 +428,7 @@ export function MarketTab({
             Buying and selling are not available on {yunipal.chainLabel} yet.
           </p>
         )}
-        {state === "empty" && (
-          <p className={QUIET}>No active listings or offers.</p>
-        )}
+        {state === "empty" && <p className={QUIET}>No active listings.</p>}
       </section>
       <SalesHistory yunipal={yunipal} state={state} />
     </>

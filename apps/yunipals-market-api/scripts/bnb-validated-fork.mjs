@@ -20,9 +20,9 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { bsc } from "viem/chains";
 
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import { bnbOfferCurrency, marketplaceChains, seaportDeployment } from "@protopals/yunipals-market-core/registry";
 import {
-  createItemOffer,
   createNativeListing,
   seaportOrderHash,
   seaportReadAbi,
@@ -438,7 +438,7 @@ try {
   });
   assert.equal((await localReceipt(paymentApproval)).status, "success");
   const offerHead = await client.getBlock();
-  const offer = createItemOffer({
+  const offer = legacyOfferFixture({
     buyer: seller.address, collection, tokenId,
     paymentToken: bnbOfferCurrency.address, totalPrice: offerAmount,
     startTime: offerHead.timestamp - 30n,
@@ -460,46 +460,19 @@ try {
   assert.equal(offerValidation.status, "success");
   assert.ok(hasValidatedEvent(offerValidation, offerHash));
   const withOffer = await catchUpBoth();
-  assert.ok(withOffer[0].asset.offers.some((item) => item.orderHash.toLowerCase() === offerHash));
-  const offerFillTx = await buyerWallet.writeContract({
-    address: seaportDeployment.address, abi: seaportWriteAbi,
-    functionName: "fulfillOrder",
-    args: [{
-      parameters: {
-        ...offerWithoutCounter,
-        totalOriginalConsiderationItems: BigInt(offer.consideration.length)
-      }, signature: "0x"
-    }, zeroHash]
-  });
-  const offerFill = await localReceipt(offerFillTx);
-  assert.equal(offerFill.status, "success");
-  assert.equal(await client.readContract({
-    address: collection, abi: erc721Abi, functionName: "ownerOf", args: [tokenId]
-  }), seller.address);
-  const offerTransfer = offerFill.logs.find((log) =>
-    log.address.toLowerCase() === collection.toLowerCase() &&
-    log.topics[0] === toEventSelector("Transfer(address,address,uint256)") &&
-    log.topics[3]?.toLowerCase() === toHex(tokenId, { size: 32 }).toLowerCase()
-  );
-  assert.ok(offerTransfer);
-  for (const pool of pools) {
-    await pool.query(
-      "UPDATE yunipals_read_v4.token SET owner=$1 WHERE collection='bnb' AND token_id=$2",
-      [seller.address.toLowerCase(), tokenId.toString()]
+  for (const result of withOffer) {
+    assert.deepEqual(result.asset.offers, []);
+    assert.ok(
+      !result.feed.orders.some((item) => item.orderHash.toLowerCase() === offerHash)
     );
-    await pool.query(
-      `INSERT INTO yunipals_read_v4.transfer_event VALUES($1,'bnb',$2,1,$3,$4,$5,$6,$7)`,
-      [`${offerFill.transactionHash}:${offerTransfer.logIndex}`,
-        tokenId.toString(), buyer.address.toLowerCase(), seller.address.toLowerCase(),
-        offerFill.blockNumber.toString(), offerTransfer.transactionIndex, offerTransfer.logIndex]
+    assert.deepEqual(
+      result.asset.listings.map((item) => item.orderHash.toLowerCase()),
+      [replacementHash]
     );
   }
-  const afterOfferFill = await catchUpBoth();
-  assert.equal(afterOfferFill[0].asset.offers.length, 0);
-  assert.equal(afterOfferFill[0].asset.listings.length, 0);
   console.log(JSON.stringify({ forkBlock: metadata.forkedNetwork.forkBlockNumber,
     validationBlock: validation.blockNumber.toString(), orderHash: expectedHash,
-    result: "two independent databases and HTTP processes rebuilt listing, buy, cancellation, replacement and offer acceptance" }));
+    result: "two independent databases and HTTP processes rebuilt listing, buy, cancellation, replacement and exclusion of external buyer offers" }));
 } finally {
   for (const server of httpServers) await stopHttp(server);
   for (const pool of pools) if (pool) await pool.end();

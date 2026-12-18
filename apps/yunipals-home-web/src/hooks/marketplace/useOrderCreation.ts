@@ -84,7 +84,6 @@ type CreationStage =
 export function useOrderCreation(input: {
   asset: MarketAssetId;
   lifecycle: number;
-  side: "listing" | "offer";
   replacing?: MarketOrder;
 }) {
   const config = useConfig();
@@ -144,8 +143,7 @@ export function useOrderCreation(input: {
         marketplaceAssetKey(record.asset) ===
           marketplaceAssetKey(value.asset) &&
         getAddress(record.order.offerer) === getAddress(value.order.offerer) &&
-        (record.order.offer[0]?.itemType === 2 ? "listing" : "offer") ===
-          input.side &&
+        record.order.offer[0]?.itemType === 2 &&
         record.orderHash.toLowerCase() !== value.orderHash.toLowerCase() &&
         record.orderHash.toLowerCase() !==
           input.replacing?.orderHash.toLowerCase() &&
@@ -285,7 +283,7 @@ export function useOrderCreation(input: {
         asset: input.asset,
         lifecycle: input.lifecycle,
         maker,
-        side: input.side,
+        side: "listing" as const,
         grossAmount,
         endTime: block.timestamp + duration
       };
@@ -300,7 +298,7 @@ export function useOrderCreation(input: {
                 ...draft,
                 currency:
                   currency ??
-                  (input.side === "offer" || input.asset.chain === "polygon"
+                  (input.asset.chain === "polygon"
                     ? openseaCurrencies[initial.policy.chain].address
                     : zeroAddress)
               },
@@ -313,7 +311,7 @@ export function useOrderCreation(input: {
       if (input.replacing) {
         if (
           getAddress(input.replacing.maker) !== getAddress(maker) ||
-          input.replacing.side !== input.side ||
+          input.replacing.side !== "listing" ||
           marketplaceAssetKey(input.replacing.asset) !==
             marketplaceAssetKey(input.asset)
         )
@@ -427,7 +425,7 @@ export function useOrderCreation(input: {
                       current.value !== prerequisite.value
                     )
                       throw new Error(
-                        "The approval or wrapping amount changed. Review the step again."
+                        "The approval changed. Review the step again."
                       );
                   },
             onStage: setStage,
@@ -524,7 +522,7 @@ export function useOrderCreation(input: {
         analyticsOperations.published(
           intent.asset.chainId,
           intent.orderHash,
-          input.side,
+          "listing",
           intent.order.offerer
         );
         setStage("published");
@@ -598,7 +596,7 @@ export function useOrderCreation(input: {
       analyticsOperations.published(
         intent.asset.chainId,
         intent.orderHash,
-        input.side,
+        "listing",
         intent.order.offerer
       );
       setStage("published");

@@ -7,15 +7,18 @@ import {
   type Hex,
   type PublicClient
 } from "viem";
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import {
   decodeValidatedPublication,
   observeValidatedPublication,
   supportedValidatedPublication,
   type ValidatedPublication
 } from "@protopals/yunipals-market-core/bnbDiscovery";
-import { marketplaceChains, bnbOfferCurrency } from "@protopals/yunipals-market-core/registry";
 import {
-  createItemOffer,
+  marketplaceChains,
+  bnbOfferCurrency
+} from "@protopals/yunipals-market-core/registry";
+import {
   createNativeListing,
   seaportOrderHash
 } from "@protopals/yunipals-market-core/seaport";
@@ -107,7 +110,7 @@ test("accepts only supported immediately active BNB publications", () => {
     }),
     null
   );
-  const { counter: _counter, ...offer } = createItemOffer({
+  const { counter: _counter, ...offer } = legacyOfferFixture({
     buyer: maker,
     collection: policy.collection,
     tokenId: 27n,
@@ -129,8 +132,8 @@ test("accepts only supported immediately active BNB publications", () => {
       },
       start,
       policy
-    )?.side,
-    "offer"
+    ),
+    null
   );
 });
 

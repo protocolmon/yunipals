@@ -43,7 +43,7 @@ export async function bindDiscoveredBnbLifecycles(
       throw new Error("BNB shared ownership anchor changed.");
     const due = await pool.query<UnboundOrder>(
       `SELECT order_hash,token_id::text,publication_block::text,publication_transaction_index,publication_log_index,published_components
-       FROM yunipals_market.bnb_discovered_order WHERE bound_lifecycle IS NULL AND published_components IS NOT NULL
+       FROM yunipals_market.bnb_discovered_order WHERE side='listing' AND bound_lifecycle IS NULL AND published_components IS NOT NULL
          AND publication_transaction_index IS NOT NULL AND publication_block<=$1::numeric AND publication_block<=$2::numeric
          AND end_time>extract(epoch FROM clock_timestamp()) ORDER BY publication_block,publication_log_index LIMIT $3`,
       [finalizedBlock.toString(), checkpoint.number.toString(), limit]
@@ -132,7 +132,7 @@ export async function bindDiscoveredBnbLifecycles(
     `SELECT order_hash,token_id::text,publication_block::text,
      publication_transaction_index,publication_log_index,published_components
      FROM yunipals_market.bnb_discovered_order
-     WHERE bound_lifecycle IS NULL AND published_components IS NOT NULL
+     WHERE side='listing' AND bound_lifecycle IS NULL AND published_components IS NOT NULL
        AND publication_transaction_index IS NOT NULL
        AND publication_block<=$1::numeric
        AND publication_block<=$2::numeric

@@ -1097,5 +1097,17 @@ ALTER TABLE yunipals_market.unified_rpc_profile
 -- reserve_unified_rpc_replay. Every paid replay permit still has its own expiry,
 -- range, maximum and spent counter. No budget or usage row changes here.
 `
+  },
+  {
+    version: 31,
+    name: "opensea_discovery_page_size",
+    sql: `
+-- An existing opaque cursor belongs to a run that started with 50 orders.
+ALTER TABLE yunipals_market.opensea_discovery_scan
+  ADD COLUMN page_size integer NOT NULL DEFAULT 50 CHECK (page_size IN (50,200));
+ALTER TABLE yunipals_market.opensea_discovery_page
+  DROP CONSTRAINT opensea_discovery_page_order_count_check,
+  ADD CONSTRAINT opensea_discovery_page_order_count_check CHECK (order_count BETWEEN 0 AND 200);
+`
   }
 ] as const;

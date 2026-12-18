@@ -77,13 +77,12 @@ export async function executeMarketTransaction(
     signal?: AbortSignal;
   }
 ) {
+  if (intent.kind === "accept-offer")
+    throw new Error("Only listings can be purchased.");
   const now = options.now ?? (() => BigInt(Math.floor(Date.now() / 1000)));
   const fresh = () => {
     options.signal?.throwIfAborted();
-    if (
-      (intent.kind === "buy" || intent.kind === "accept-offer") &&
-      now() >= intent.quoteExpiresAt
-    )
+    if (intent.kind === "buy" && now() >= intent.quoteExpiresAt)
       throw new Error("The quote expired. Refresh and review it again.");
   };
   fresh();

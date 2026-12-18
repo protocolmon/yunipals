@@ -120,33 +120,33 @@ function setup(
   };
 }
 
-test("OpenSea creation signs the correct chain, conduit, fees and protected offer on all three chains", async () => {
-  for (const chain of ["ethereum", "base", "polygon"] as const)
-    for (const side of ["listing", "offer"] as const) {
-      const run = setup(chain, side);
-      const published = await publishOrder(run.intent, run.deps);
-      assert.equal(run.signatures(), 1);
-      assert.equal(run.wallet().chainId, run.intent.asset.chainId);
-      assert.equal(published.sellerProceeds, "975000000000000000");
-      assert.equal(run.intent.order.conduitKey, openseaConduit.key);
-      assert.equal(
-        getAddress(run.intent.order.zone),
-        side === "listing" ? zeroAddress : getAddress(openseaSignedZone)
-      );
-      assert.equal(run.intent.order.orderType, side === "listing" ? 0 : 2);
-      assert.equal(readRecoverableOrders(run.storage)[0].state, "accepted");
-      const data = orderSigningData(run.intent);
-      assert.equal(
-        await verifyTypedData({
-          ...data,
-          domain: { ...data.domain, chainId: 56 },
-          address: signer.address,
-          signature: run.submitted[0].signature
-        }),
-        false
-      );
-      if (chain === "polygon") assert.equal(published.currency.symbol, "WETH");
-    }
+test("OpenSea creation signs the correct listing chain, conduit and fees on all three chains", async () => {
+  for (const chain of ["ethereum", "base", "polygon"] as const) {
+    assert.throws(
+      () => setup(chain, "offer"),
+      /Unsupported OpenSea signing identity/
+    );
+    const run = setup(chain);
+    const published = await publishOrder(run.intent, run.deps);
+    assert.equal(run.signatures(), 1);
+    assert.equal(run.wallet().chainId, run.intent.asset.chainId);
+    assert.equal(published.sellerProceeds, "975000000000000000");
+    assert.equal(run.intent.order.conduitKey, openseaConduit.key);
+    assert.equal(getAddress(run.intent.order.zone), zeroAddress);
+    assert.equal(run.intent.order.orderType, 0);
+    assert.equal(readRecoverableOrders(run.storage)[0].state, "accepted");
+    const data = orderSigningData(run.intent);
+    assert.equal(
+      await verifyTypedData({
+        ...data,
+        domain: { ...data.domain, chainId: 56 },
+        address: signer.address,
+        signature: run.submitted[0].signature
+      }),
+      false
+    );
+    if (chain === "polygon") assert.equal(published.currency.symbol, "WETH");
+  }
 });
 
 test("OpenSea policy rejects foreign collections, currencies, zones, fees and stale requirements", () => {
@@ -208,7 +208,7 @@ test("Changed preparation policy, components or wallet prevent an OpenSea signat
 });
 
 test("OpenSea publication requires both persistence and provider acceptance, then retries the same signature", async () => {
-  const run = setup("base", "offer");
+  const run = setup("base");
   for (const flags of [
     { persisted: false, providerAccepted: true },
     { persisted: true, providerAccepted: false },
@@ -332,12 +332,12 @@ test("OpenSea publication API keeps policy and durable lookup scoped to the sele
   assert.ok(calls[2].includes("/orders/polygon/"));
 });
 
-test("OpenSea creation rechecks source, policy, owner, conduit, funds and cancellation before a replacement", async () => {
-  const { intent, policy } = openSeaPublicationFixture({ side: "offer" });
+test("OpenSea creation rechecks source, policy, owner, conduit, NFT approval and cancellation before a replacement", async () => {
+  const { intent, policy } = openSeaPublicationFixture({ side: "listing" });
   const asset: MarketAsset = {
     asset: intent.asset,
     lifecycle: intent.lifecycle,
-    owner: testBuyer,
+    owner: intent.order.offerer,
     hidden: false,
     burned: false,
     sourceStatus: "available",
@@ -368,10 +368,9 @@ test("OpenSea creation rechecks source, policy, owner, conduit, funds and cancel
     }
   };
   const state = {
-    balance: 0n,
-    allowance: 0n,
+    approved: false,
     counter: 0n,
-    owner: testBuyer,
+    owner: intent.order.offerer,
     open: true,
     cancelled: new Set<string>()
   };
@@ -403,10 +402,10 @@ test("OpenSea creation rechecks source, policy, owner, conduit, funds and cancel
           return [openseaConduit.address, true];
         case "getChannelStatus":
           return state.open;
-        case "balanceOf":
-          return state.balance;
-        case "allowance":
-          return state.allowance;
+        case "isApprovedForAll":
+          return state.approved;
+        case "getApproved":
+          return zeroAddress;
         default:
           throw new Error(`Unexpected call: ${functionName}`);
       }
@@ -414,20 +413,15 @@ test("OpenSea creation rechecks source, policy, owner, conduit, funds and cancel
   } as unknown as PublicClient;
   assert.equal(
     (await inspectOrderCreation(client, intent, source)).prerequisite?.kind,
-    "wrap"
+    "approve-nft"
   );
-  state.balance = 10n ** 18n;
-  assert.equal(
-    (await inspectOrderCreation(client, intent, source)).prerequisite?.kind,
-    "approve-currency"
-  );
-  state.allowance = state.balance;
+  state.approved = true;
   assert.equal(
     (await inspectOrderCreation(client, intent, source)).prerequisite,
     null
   );
   for (const patch of [
-    { owner: signer.address },
+    { owner: testBuyer },
     { counter: 1n },
     { open: false }
   ]) {

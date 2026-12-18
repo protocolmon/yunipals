@@ -27,7 +27,6 @@ import {
 } from "@/lib/marketplace/registry";
 import {
   assertSeaportSigningIntent,
-  createItemOffer,
   createNativeListing,
   seaportOrderHash,
   seaportSigningData,
@@ -68,8 +67,7 @@ export function createBnbPublicationIntent(
     throw new Error("Unsupported BNB order configuration.");
   if (!Number.isSafeInteger(draft.lifecycle) || draft.lifecycle < 0)
     throw new Error("Invalid NFT lifecycle.");
-  if (draft.side !== "listing" && draft.side !== "offer")
-    throw new Error("Unsupported order side.");
+  if (draft.side !== "listing") throw new Error("Unsupported order side.");
   const input = {
     collection: asset.contractAddress,
     tokenId: BigInt(asset.tokenId),
@@ -80,14 +78,7 @@ export function createBnbPublicationIntent(
     salt,
     fees: calculateOrderFees(draft.grossAmount, policy.fees)
   };
-  const order =
-    draft.side === "listing"
-      ? createNativeListing({ ...input, seller: draft.maker })
-      : createItemOffer({
-          ...input,
-          buyer: draft.maker,
-          paymentToken: bnbOfferCurrency.address
-        });
+  const order = createNativeListing({ ...input, seller: draft.maker });
   const checked = validateOwnSeaportOrder(order, policy);
   assertOrderActiveAt(order, chainState.timestamp);
   const orderHash = seaportOrderHash(order);
@@ -106,7 +97,7 @@ export function createBnbPublicationIntent(
       maker: checked.maker,
       currency: {
         address: checked.currency,
-        symbol: checked.side === "listing" ? "BNB" : "WBNB",
+        symbol: "BNB",
         decimals: 18
       },
       grossAmount: checked.grossAmount.toString(),

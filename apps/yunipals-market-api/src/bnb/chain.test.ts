@@ -27,9 +27,13 @@ const rejectsCode = (code: string) => (error: unknown) => {
   return true;
 };
 
-test("BNB native listing and WBNB offer validate real EOA signatures against pinned state", async () => {
+test("BNB validates native listing signatures and rejects buyer offers", async () => {
   for (const side of ["listing", "offer"] as const) {
     const item = await fixture(side);
+    if (side === "offer") {
+      await assert.rejects(item.inspect(), rejectsCode("market_unavailable"));
+      continue;
+    }
     assert.deepEqual(await item.inspect(), {
       number: 121n,
       hash: headHash,
@@ -123,7 +127,7 @@ test("latest indexed ownership still requires the trading confirmation and fresh
   await assert.rejects(inspect(), rejectsCode("order_invalidated"));
 });
 
-test("cancellation, counter changes, revoked approval and offer shortfalls reject admission", async () => {
+test("cancellation, counter changes, revoked approval reject admission", async () => {
   const item = await fixture();
   item.state.cancelled = true;
   await assert.rejects(item.inspect(), rejectsCode("order_invalidated"));
@@ -133,12 +137,6 @@ test("cancellation, counter changes, revoked approval and offer shortfalls rejec
   item.state.counter = 0n;
   item.state.approved = zeroAddress;
   await assert.rejects(item.inspect(), rejectsCode("nft_approval_required"));
-  const offer = await fixture("offer");
-  offer.state.balance = 0n;
-  await assert.rejects(offer.inspect(), rejectsCode("offer_funding_required"));
-  offer.state.balance = 10n ** 18n;
-  offer.state.allowance = 0n;
-  await assert.rejects(offer.inspect(), rejectsCode("offer_funding_required"));
 });
 
 test("a signature for Ethereum cannot authorize the same order on BNB", async () => {

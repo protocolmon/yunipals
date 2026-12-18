@@ -270,6 +270,12 @@ test("public settlement can fill an existing order beyond the authorization wind
       actor,
       policyVersion: "current"
     };
+    if (action === "acceptOffer") {
+      assert.throws(() =>
+        assertOwnerTradeAuthorized(authorization, candidate, now)
+      );
+      continue;
+    }
     assertOwnerTradeAuthorized(authorization, candidate, now);
     assert.throws(() =>
       assertOwnerTradeAuthorized(
@@ -305,19 +311,20 @@ test("public settlement can fill an existing order beyond the authorization wind
         Date.parse(publicSchedule.validUntil)
       )
     );
-    assert.throws(() =>
-      assertOwnerTradeAuthorized(
-        authorization,
-        {
-          ...candidate,
-          order: {
-            ...candidate.order,
-            sellerProceeds: "949",
-            fees: [{ ...order.fees[0]!, amount: "51" }]
-          }
-        },
-        now
-      ),
+    assert.throws(
+      () =>
+        assertOwnerTradeAuthorized(
+          authorization,
+          {
+            ...candidate,
+            order: {
+              ...candidate.order,
+              sellerProceeds: "949",
+              fees: [{ ...order.fees[0]!, amount: "51" }]
+            }
+          },
+          now
+        ),
       /Trade is outside the owner-authorized scope/
     );
   }

@@ -165,7 +165,7 @@ export function parseCatalogPage(
         "unavailable"
       ]),
       listings: coverage(item.listings),
-      offers: coverage(item.offers)
+      offers: { status: "unavailable", completedAt: null, revision: null }
     };
     if (value.chain !== chain)
       throw new Error("The catalog returned availability for another chain.");

@@ -127,6 +127,8 @@ export class BnbAdmissionService {
 
   async prepare(value: unknown) {
     const input = parseBnbOrderRequest(value);
+    if (input.order.offer[0]?.itemType !== 2)
+      throw new BnbOrderError("market_unavailable", 503);
     const summary = checkBnbOrder(input, this.policy);
     if (
       this.options.enabledAdmissionSides &&
@@ -205,6 +207,8 @@ export class BnbAdmissionService {
 
   async submit(value: unknown) {
     const input = parseBnbOrderRequest(value, true);
+    if (input.order.offer[0]?.itemType !== 2)
+      throw new BnbOrderError("market_unavailable", 503);
     // Acceptance survives expiry, fee changes, hidden/burned assets and RPC failure.
     const existing = await this.findAccepted(
       this.pool,

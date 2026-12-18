@@ -10,13 +10,13 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+import { legacyOfferFixture } from "@protopals/yunipals-market-core/seaport.testFixtures";
 import {
   bnbOfferCurrency,
   marketplaceChains,
   seaportDeployment
 } from "@/lib/marketplace/registry";
 import {
-  createItemOffer,
   createNativeListing,
   seaportOrderHash
 } from "@/lib/marketplace/seaport";
@@ -64,7 +64,7 @@ export function marketFixture(
     fees: [{ recipient: testFeeRecipient, amount: grossAmount / 40n }]
   };
   const order =
-    side === "listing" ? createNativeListing(input) : createItemOffer(input);
+    side === "listing" ? createNativeListing(input) : legacyOfferFixture(input);
   const summary: MarketOrder = {
     asset: {
       chain: "bnb",

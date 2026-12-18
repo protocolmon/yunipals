@@ -157,16 +157,6 @@ after(async () => {
   }
 });
 
-async function admitted(side: "listing" | "offer" = "listing") {
-  const item = await db.setup(side);
-  const prepared = await item.service.prepare(item.draft);
-  const accepted = await item.service.submit({
-    ...item.request,
-    preparationId: prepared.id
-  });
-  return { item, order: accepted.order };
-}
-
 async function fixture(
   side: "listing" | "offer" = "listing",
   receiptStartBlock?: string
@@ -175,7 +165,7 @@ async function fixture(
     ...sourceDefinition,
     ...(receiptStartBlock === undefined ? {} : { receiptStartBlock })
   };
-  const known = await admitted(side);
+  const known = await db.admittedForReplay(side);
   let saleBlock = 123,
     forkFrom = 123;
   let boundary = 125,
@@ -634,7 +624,7 @@ test("new admission during shared receipt work fences the old batch and schedule
   const f = await fixture();
   assert.equal(await f.replay.tick(), "rewound");
   f.sideEffect(async () => {
-    await admitted("offer");
+    await db.admittedForReplay();
   });
   assert.equal(await f.replay.tick(), "superseded");
   assert.equal((await sales()).length, 0);

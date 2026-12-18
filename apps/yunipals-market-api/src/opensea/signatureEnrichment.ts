@@ -9,7 +9,6 @@ import { hex, integer } from "@protopals/yunipals-market-core/validation";
 import { claimJob, completeJob, LostJobLeaseError, retryJob } from "@/db/jobs";
 import type { OpenSeaFulfillmentService } from "@/opensea/fulfillment";
 import { loadOpenSeaFulfillmentCandidate } from "@/opensea/fulfillmentCandidate";
-import { readIndexedOpenSeaAsset } from "@/opensea/indexer";
 import { OpenSeaOrderError } from "@/opensea/orders";
 import { isRpcComputeBudgetError } from "@/opensea/rpcComputeBudget";
 
@@ -33,7 +32,7 @@ export async function enqueueMissingOpenSeaSignatures(
         s.lease_until
       FROM yunipals_market.opensea_discovered_order d
       JOIN yunipals_market.opensea_discovered_state s USING(chain_id,protocol_address,order_hash)
-      WHERE d.chain_id=$2 AND d.present AND d.provider_status='ACTIVE' AND d.classification='item'
+      WHERE d.chain_id=$2 AND d.side='listing' AND d.present AND d.provider_status='ACTIVE' AND d.classification='item'
         AND ($4::text IS NULL OR d.order_hash=$4)
         AND d.signature IS NULL AND (d.components->>'endTime')::numeric>extract(epoch FROM $3::timestamptz)
         AND d.last_seen_at BETWEEN $3::timestamptz-interval '300 seconds' AND $3::timestamptz+interval '30 seconds'
@@ -103,6 +102,7 @@ export async function enrichNextOpenSeaSignature(input: {
     );
     if (
       candidate.origin !== "discovered" ||
+      candidate.summary.side !== "listing" ||
       candidate.summary.lifecycle !== lifecycle ||
       candidate.mintHash !== mintHash
     ) {
@@ -126,15 +126,7 @@ export async function enrichNextOpenSeaSignature(input: {
       await completeJob(input.pool, job, async () => undefined);
       return { status: "already-retained" as const };
     }
-    const actor =
-      candidate.summary.side === "offer"
-        ? (
-            await readIndexedOpenSeaAsset(input.pool, {
-              ...candidate.summary.asset,
-              chain: input.chain
-            })
-          ).owner
-        : getAddress(input.listingActor);
+    const actor = getAddress(input.listingActor);
     // Only preflight: no approval, wallet send, settlement or publication. The
     // service independently verifies provider structure, policy, lifecycle,
     // canonical chain state and the maker's Seaport signature before retaining it.

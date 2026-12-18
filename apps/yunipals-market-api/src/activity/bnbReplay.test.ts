@@ -104,13 +104,7 @@ after(async () => {
 });
 
 async function fixture(side: "listing" | "offer" = "listing") {
-  const item = await db.setup(side);
-  const prepared = await item.service.prepare(item.draft);
-  const accepted = await item.service.submit({
-    ...item.request,
-    preparationId: prepared.id
-  });
-  const order = accepted.order;
+  const { item, order } = await db.admittedForReplay(side);
   const state = {
     head: 145n,
     branch: 0,
@@ -508,7 +502,7 @@ test("admission during receipt verification fences the old scan and forces compl
   const f = await fixture();
   f.state.afterReceipt = async () => {
     f.state.afterReceipt = async () => {};
-    const concurrent = await db.setup("offer");
+    const concurrent = await db.setup();
     const preparation = await concurrent.service.prepare(concurrent.draft);
     await concurrent.service.submit({
       ...concurrent.request,
@@ -519,7 +513,7 @@ test("admission during receipt verification fences the old scan and forces compl
   assert.equal((await checkpoint()).block_number, null);
   assert.equal((await sales()).length, 0);
   assert.equal(await f.replay().tick(), "advanced");
-  const later = await db.setup("offer");
+  const later = await db.setup();
   const preparation = await later.service.prepare(later.draft);
   await later.service.submit({
     ...later.request,

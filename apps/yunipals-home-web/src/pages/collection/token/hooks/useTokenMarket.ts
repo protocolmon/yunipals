@@ -23,7 +23,6 @@ export type TokenMarketStatus =
 /** What the viewer can do with one order. */
 export type OrderAction =
   | "buy"
-  | "accept"
   | "connect"
   /** The viewer's own order: cancel it, and change its price when allowed. */
   | "own"
@@ -50,22 +49,24 @@ export function useTokenMarket(token: YunipalToken) {
   const data = market.data;
   const owns = Boolean(
     address &&
-    isAddress(token.owner) &&
-    getAddress(address) === getAddress(token.owner)
+      isAddress(token.owner) &&
+      getAddress(address) === getAddress(token.owner)
   );
   const valid = Boolean(
     data &&
-    !data.hidden &&
-    !data.burned &&
-    !token.hidden &&
-    !token.burned &&
-    data.lifecycle === token.lifecycle &&
-    data.availability.evidence === "current"
+      !data.hidden &&
+      !data.burned &&
+      !token.hidden &&
+      !token.burned &&
+      data.lifecycle === token.lifecycle &&
+      data.availability.evidence === "current"
   );
   const orders: MarketOrder[] = data
-    ? [...data.listings, ...data.offers].filter(
+    ? data.listings.filter(
         (order) =>
-          order.status === "active" && order.lifecycle === token.lifecycle
+          order.side === "listing" &&
+          order.status === "active" &&
+          order.lifecycle === token.lifecycle
       )
     : [];
 
@@ -86,43 +87,25 @@ export function useTokenMarket(token: YunipalToken) {
     Boolean(address && getAddress(address) === getAddress(order.maker));
 
   const actionFor = (order: MarketOrder): OrderAction => {
+    if (order.side !== "listing") return null;
     if (isOwnOrder(order)) return "own";
-    if (!ready || !flags) return null;
-    if (!address)
-      return order.side === "listing" && flags.buy ? "connect" : null;
-    if (order.side === "listing") return flags.buy && !owns ? "buy" : null;
-    return flags.acceptOffer && owns ? "accept" : null;
+    if (!ready || !flags?.buy || owns) return null;
+    return address ? "buy" : "connect";
   };
 
-  /** Whether the viewer's own order may be replaced at a new price. */
+  const canList = Boolean(
+    asset && address && ready && owns && flags?.createListing
+  );
   const canChangePrice = (order: MarketOrder) =>
-    ready &&
-    Boolean(
-      order.side === "listing"
-        ? flags?.createListing && owns
-        : flags?.createOffer && !owns
-    );
-
-  /** The order the viewer can create: owners list, everyone else offers. */
-  const createSide: MarketOrder["side"] = owns ? "listing" : "offer";
-  const canCreate =
-    Boolean(asset && address && ready) &&
-    Boolean(owns ? flags?.createListing : flags?.createOffer) &&
-    !orders.some((order) => isOwnOrder(order) && order.side === createSide);
-  /** Without a wallet, "Make an offer" asks the viewer to connect first. */
-  const canOfferAfterConnect = !address && ready && Boolean(flags?.createOffer);
-
-  const listing = orders.find((order) => order.side === "listing");
-  const offer = orders.find((order) => order.side === "offer");
-
-  /** Why there is nothing to show when the market is readable but empty. */
+    canList && order.side === "listing" && isOwnOrder(order);
+  const canCreate = canList && !orders.some(isOwnOrder);
+  const listing = orders[0];
   const emptyNote =
-    data?.listingState === "updating" || data?.offerAvailability === "partial"
-      ? "Listings or offers are updating."
-      : data?.listingState === "unavailable" ||
-          data?.offerAvailability === "unavailable"
+    data?.listingState === "updating"
+      ? "Listings are updating."
+      : data?.listingState === "unavailable"
         ? "Prices are temporarily unavailable."
-        : "No active listings or offers.";
+        : "No active listings.";
 
   return {
     asset,
@@ -131,12 +114,7 @@ export function useTokenMarket(token: YunipalToken) {
     owns,
     orders,
     listing,
-    offer,
-    listingState: data?.listingState,
-    offersComplete: data?.offerAvailability === "complete",
-    createSide,
     canCreate,
-    canOfferAfterConnect,
     emptyNote,
     actionFor,
     canChangePrice,

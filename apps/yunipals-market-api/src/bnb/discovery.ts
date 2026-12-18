@@ -11,6 +11,7 @@ import {
   decodeValidatedPublication,
   observeValidatedPublication,
   supportedValidatedPublication,
+  validatedCollectionAddress,
   validatedComponentsAtCounter,
   type ValidatedOrderParameters,
   type ValidatedPublication
@@ -240,7 +241,7 @@ export async function observeDiscoveredBnbOrders(
   );
   const due = await pool.query<PublicationRow>(
     `SELECT order_hash,parameters,maker,end_time::text FROM yunipals_market.bnb_discovered_order
-       WHERE state IN ('active','unavailable','inconsistent') AND end_time>$1::numeric
+       WHERE side='listing' AND state IN ('active','unavailable','inconsistent') AND end_time>$1::numeric
        ORDER BY state_observed_at NULLS FIRST,publication_block,order_hash LIMIT 100`,
     [finalized.timestamp.toString()]
   );
@@ -330,7 +331,7 @@ export async function observeDiscoveredBnbOrders(
            AND (state_observed_at IS NULL OR state_observed_at<clock_timestamp()-interval '720 seconds'))::text AS stale_active,
          min(state_observed_at) FILTER (WHERE state IN ('active','unavailable','inconsistent')) AS oldest_state_observed_at
        FROM yunipals_market.bnb_discovered_order
-       WHERE end_time>extract(epoch FROM clock_timestamp())`
+       WHERE side='listing' AND end_time>extract(epoch FROM clock_timestamp())`
   );
   return {
     observed: observations.length,
@@ -554,13 +555,8 @@ export async function runBnbDiscoveryPass(
         )
           throw new Error("Malformed BNB publication log.");
         const publication = decodeValidatedPublication(log);
-        const collectionItem =
-          publication.parameters.offer[0]?.itemType === 2
-            ? publication.parameters.offer[0]
-            : publication.parameters.consideration[0];
         if (
-          collectionItem?.itemType !== 2 ||
-          getAddress(collectionItem.token).toLowerCase() !== collection
+          validatedCollectionAddress(publication)?.toLowerCase() !== collection
         )
           continue;
         let timestamp = timestamps.get(log.blockNumber);

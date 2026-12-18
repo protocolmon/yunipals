@@ -141,6 +141,8 @@ export class OpenSeaAdmissionService {
   }
 
   private async inspect(input: OpenSeaOrderRequest) {
+    if (input.order.offer[0]?.itemType !== 2)
+      throw new OpenSeaOrderError("market_unavailable", 503);
     const client = this.client(input.asset.chain);
     // Resolve policy before starting the short chain observation window.
     const { policy } = await this.policies.resolve(input.asset.chain, true);
@@ -207,6 +209,8 @@ export class OpenSeaAdmissionService {
 
   async prepare(value: unknown) {
     const input = parseOpenSeaOrderRequest(value);
+    if (input.order.offer[0]?.itemType !== 2)
+      throw new OpenSeaOrderError("market_unavailable", 503);
     const { client, indexed, observed, summary, policy } =
       await this.inspect(input);
     return transaction(this.pool, async (db) => {
@@ -264,6 +268,8 @@ export class OpenSeaAdmissionService {
 
   async submit(value: unknown) {
     const input = parseOpenSeaOrderRequest(value, true);
+    if (input.order.offer[0]?.itemType !== 2)
+      throw new OpenSeaOrderError("market_unavailable", 503);
     // Recovery of an already retained signature survives provider/RPC outages.
     const retained = await this.retained(this.pool, input);
     if (retained) return retained;

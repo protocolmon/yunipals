@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, erc721Abi } from "viem";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc721Abi
+} from "viem";
 import { seaportEventAbi } from "@protopals/yunipals-market-core/seaportEvents";
 
 import {
@@ -12,7 +17,6 @@ import {
 } from "./marketplace.testFixtures";
 import {
   assertMarketReceipt,
-  buildBnbCurrencyAction,
   buildBnbFulfillment,
   buildBnbNftApproval,
   buildBnbValidation,
@@ -64,43 +68,48 @@ test("fulfillment rejects changed identity, actor, lifecycle, price, currency an
 });
 
 test("wallet requests contain only local calldata and exact native value", () => {
-  for (const side of ["listing", "offer"] as const) {
-    const { summary, quote } = marketFixture(side);
-    const intent = buildBnbFulfillment(
-      quote,
-      summary,
-      quote.actor,
-      testPolicy,
-      100n
-    );
-    const call = transactionCall(intent);
-    assert.deepEqual(Object.keys(call).sort(), [
-      "account",
-      "chainId",
-      "data",
-      "to",
-      "value"
-    ]);
-    assert.equal(call.to, seaportDeployment.address);
-    assert.equal(call.value, side === "listing" ? 10n ** 18n : 0n);
-    assert.equal(
-      decodeFunctionData({ abi: seaportWriteAbi, data: call.data })
-        .functionName,
-      side === "listing" ? "fulfillOrder" : "fulfillBasicOrder"
-    );
-  }
-  const { summary } = marketFixture();
+  const { summary, quote } = marketFixture();
+  const intent = buildBnbFulfillment(
+    quote,
+    summary,
+    quote.actor,
+    testPolicy,
+    100n
+  );
+  const call = transactionCall(intent);
+  assert.deepEqual(Object.keys(call).sort(), [
+    "account",
+    "chainId",
+    "data",
+    "to",
+    "value"
+  ]);
+  assert.equal(call.to, seaportDeployment.address);
+  assert.equal(call.value, 10n ** 18n);
+  assert.equal(
+    decodeFunctionData({ abi: seaportWriteAbi, data: call.data }).functionName,
+    "fulfillOrder"
+  );
   const approval = buildBnbNftApproval(summary.asset, testBuyer);
   assert.deepEqual(
     decodeFunctionData({ abi: erc721Abi, data: approval.data }).args,
     [seaportDeployment.address, 123n]
   );
-  const allowance = buildBnbCurrencyAction("approve-currency", testBuyer, 15n);
-  assert.deepEqual(
-    decodeFunctionData({ abi: erc20Abi, data: allowance.data }).args,
-    [seaportDeployment.address, 15n]
+});
+
+test("a legacy BNB offer can be cancelled but cannot be validated or filled", () => {
+  const { order, summary, quote } = marketFixture("offer");
+  assert.throws(() =>
+    buildBnbValidation(order, summary.asset, summary.orderHash, order.offerer)
   );
-  assert.equal(buildBnbCurrencyAction("wrap", testBuyer, 15n).value, 15n);
+  assert.throws(() =>
+    buildBnbFulfillment(quote, summary, quote.actor, testPolicy, 100n)
+  );
+  assert.equal(
+    buildSeaportCancellation("bnb", order, summary.orderHash, order.offerer)
+      .kind,
+    "cancel"
+  );
 });
 
 test("a successful receipt must confirm the intended order, wallet and NFT at the real contracts", () => {
@@ -160,7 +169,10 @@ test("BNB publication validates the reviewed order and recovers from its chain e
     summary.orderHash,
     order.offerer
   );
-  const decoded = decodeFunctionData({ abi: seaportWriteAbi, data: intent.data });
+  const decoded = decodeFunctionData({
+    abi: seaportWriteAbi,
+    data: intent.data
+  });
   assert.equal(decoded.functionName, "validate");
   if (decoded.functionName === "validate") {
     assert.equal(decoded.args[0].length, 1);
@@ -177,22 +189,34 @@ test("BNB publication validates the reviewed order and recovers from its chain e
   const receipt = receiptFixture();
   const published = {
     ...receipt,
-    logs: [{
-      ...receipt.logs[0],
-      address: seaportDeployment.address,
-      topics: [encodeEventTopics({ abi: seaportEventAbi, eventName: "OrderValidated" })[0]!] as [`0x${string}`],
-      data: encodeAbiParameters(event.inputs, [
-        summary.orderHash,
-        { ...parameters, totalOriginalConsiderationItems: BigInt(order.consideration.length) }
-      ])
-    }]
+    logs: [
+      {
+        ...receipt.logs[0],
+        address: seaportDeployment.address,
+        topics: [
+          encodeEventTopics({
+            abi: seaportEventAbi,
+            eventName: "OrderValidated"
+          })[0]!
+        ] as [`0x${string}`],
+        data: encodeAbiParameters(event.inputs, [
+          summary.orderHash,
+          {
+            ...parameters,
+            totalOriginalConsiderationItems: BigInt(order.consideration.length)
+          }
+        ])
+      }
+    ]
   };
   assert.doesNotThrow(() => assertMarketReceipt(intent, published));
-  const stored = decodePendingTransactions(JSON.stringify([
-    pendingTransaction(receipt.transactionHash, intent)
-  ]));
+  const stored = decodePendingTransactions(
+    JSON.stringify([pendingTransaction(receipt.transactionHash, intent)])
+  );
   assert.equal(stored[0]?.expectation.kind, "validate");
-  assert.doesNotThrow(() => assertMarketReceipt(stored[0]!.expectation, published));
+  assert.doesNotThrow(() =>
+    assertMarketReceipt(stored[0]!.expectation, published)
+  );
 });
 
 test("refresh recovery stores receipt expectations without order signatures or transaction calldata", () => {

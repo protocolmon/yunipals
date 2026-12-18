@@ -7,10 +7,14 @@ import {
 import { marketplaceChains } from "@protopals/yunipals-market-core/registry";
 
 import { transaction } from "@/db/pool";
-import { OpenSeaError, type OpenSeaClient } from "@/opensea/client";
+import {
+  OpenSeaError,
+  openSeaMaxCollectionPageSize,
+  type OpenSeaClient
+} from "@/opensea/client";
 import { parseOpenSeaDiscoveredOrder } from "@/opensea/discoveryOrder";
 
-type Side = "listing" | "offer";
+type Side = "listing";
 type Scan = {
   chain_id: number;
   side: Side;
@@ -18,6 +22,7 @@ type Scan = {
   run_id: string;
   generation: string;
   page_count: number;
+  page_size: number;
   provider_cursor: string | null;
   state: "available" | "syncing" | "unavailable";
   lease_token: string;
@@ -40,19 +45,20 @@ export class OpenSeaDiscoveryError extends Error {
 }
 export class DiscoveryLeaseLostError extends Error {}
 
-// Timer wakeups do not spend provider quota when both sides are waiting for
-// their next scan/backoff or another process holds the lease.
+// Only a completed scan can be brought forward by the stream. An outstanding
+// wakeup must not bypass a retry deadline or the delay between pages.
+const scanDue = `(s.next_scan_at<=clock_timestamp() OR (
+  s.state='available' AND coalesce(w.version,0)>s.stream_ack_seq AND
+  (s.completed_at IS NULL OR s.completed_at<=clock_timestamp()-interval '15 seconds')
+)) AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())`;
+
 export async function isOpenSeaDiscoveryDue(pool: Pool, chain: OpenSeaChain) {
   if (!isOpenSeaChain(chain)) throw new Error("Invalid discovery chain.");
   const result = await pool.query<{ due: boolean }>(
-    `SELECT count(*)<>2 OR coalesce(bool_or(
-    (s.next_scan_at<=clock_timestamp() OR (
-      coalesce(w.version,0)>s.stream_ack_seq AND
-      (s.completed_at IS NULL OR s.completed_at<=clock_timestamp()-interval '15 seconds')
-    )) AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())),false) AS due
+    `SELECT count(*)=0 OR coalesce(bool_or(${scanDue}),false) AS due
     FROM yunipals_market.opensea_discovery_scan s
     LEFT JOIN yunipals_market.opensea_stream_wakeup w ON w.chain_id=s.chain_id AND w.target='scan'
-    WHERE s.chain_id=$1`,
+    WHERE s.chain_id=$1 AND s.side='listing'`,
     [marketplaceChains[chain].chainId]
   );
   return result.rows[0]!.due;
@@ -68,7 +74,7 @@ export async function claimOpenSeaDiscovery(
 ): Promise<Scan | null> {
   if (
     !isOpenSeaChain(chain) ||
-    !["listing", "offer"].includes(side) ||
+    side !== "listing" ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(slug) ||
     !Number.isSafeInteger(leaseMs) ||
     leaseMs < 1000 ||
@@ -78,19 +84,15 @@ export async function claimOpenSeaDiscovery(
   const chainId = marketplaceChains[chain].chainId;
   return transaction(pool, async (db) => {
     await db.query(
-      `INSERT INTO yunipals_market.opensea_discovery_scan(chain_id,side,collection_slug,run_id)
-      VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-      [chainId, side, slug, randomUUID()]
+      `INSERT INTO yunipals_market.opensea_discovery_scan(chain_id,side,collection_slug,run_id,page_size)
+      VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+      [chainId, side, slug, randomUUID(), openSeaMaxCollectionPageSize]
     );
     const found = await db.query<Scan>(
       `SELECT s.*,s.generation::text,coalesce(w.version,0)::text AS wake_sequence
       FROM yunipals_market.opensea_discovery_scan s
       LEFT JOIN yunipals_market.opensea_stream_wakeup w ON w.chain_id=s.chain_id AND w.target='scan'
-      WHERE s.chain_id=$1 AND s.side=$2 AND (
-        s.next_scan_at<=clock_timestamp() OR (
-          coalesce(w.version,0)>s.stream_ack_seq AND
-          (s.completed_at IS NULL OR s.completed_at<=clock_timestamp()-interval '15 seconds')
-        )) AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())
+      WHERE s.chain_id=$1 AND s.side=$2 AND ${scanDue}
       FOR UPDATE OF s SKIP LOCKED`,
       [chainId, side]
     );
@@ -103,6 +105,7 @@ export async function claimOpenSeaDiscovery(
       `UPDATE yunipals_market.opensea_discovery_scan SET
       generation=generation+1,lease_token=$3,lease_until=clock_timestamp()+$4*interval '1 millisecond',
       collection_slug=$5,run_id=CASE WHEN $6 THEN $7::uuid ELSE run_id END,
+      page_size=CASE WHEN $6 THEN $10::integer ELSE page_size END,
       provider_cursor=CASE WHEN $6 THEN NULL ELSE provider_cursor END,page_count=CASE WHEN $6 THEN 0 ELSE page_count END,
       run_started_at=CASE WHEN $6 THEN clock_timestamp() ELSE run_started_at END,
       completed_at=CASE WHEN collection_slug<>$5 THEN NULL ELSE completed_at END,state='syncing',
@@ -117,7 +120,8 @@ export async function claimOpenSeaDiscovery(
         restart,
         randomUUID(),
         captureWake,
-        (row as Scan & { wake_sequence: string }).wake_sequence
+        (row as Scan & { wake_sequence: string }).wake_sequence,
+        openSeaMaxCollectionPageSize
       ]
     );
     return result.rows[0]!;
@@ -136,6 +140,7 @@ export async function processOpenSeaDiscoveryPage(
   if (
     !isOpenSeaChain(chain) ||
     marketplaceChains[chain].chainId !== scan.chain_id ||
+    scan.side !== "listing" ||
     !Number.isSafeInteger(pageDelayMs) ||
     pageDelayMs < 1000 ||
     pageDelayMs > 3600000 ||
@@ -151,7 +156,7 @@ export async function processOpenSeaDiscoveryPage(
       slug: scan.collection_slug,
       side: scan.side,
       cursor: scan.provider_cursor,
-      limit: 50
+      limit: scan.page_size
     });
     let orders;
     try {
@@ -241,7 +246,7 @@ export async function processOpenSeaDiscoveryPage(
       if (page.next === null)
         await db.query(
           `UPDATE yunipals_market.opensea_discovered_order SET present=false,missing_since=coalesce(missing_since,clock_timestamp())
-          WHERE chain_id=$1 AND side=$2 AND last_seen_run_id<>$3`,
+          WHERE chain_id=$1 AND side=$2 AND present AND last_seen_run_id<>$3`,
           [scan.chain_id, scan.side, scan.run_id]
         );
       const finished = await db.query(
@@ -274,7 +279,14 @@ export async function processOpenSeaDiscoveryPage(
       error instanceof OpenSeaError || error instanceof OpenSeaDiscoveryError
         ? error.code
         : "discovery_processing_failed";
-    const reset = error instanceof OpenSeaDiscoveryError && error.restart;
+    // Keep the response byte cap. Never reuse a cursor across page sizes or
+    // mark missing orders based on the partial, oversized run.
+    const smallerPages =
+      scan.page_size > 50 &&
+      error instanceof OpenSeaError &&
+      error.code === "provider_response_too_large";
+    const reset =
+      smallerPages || (error instanceof OpenSeaDiscoveryError && error.restart);
     const failures = Math.min(scan.failures + 1, 16);
     const retryMs = Math.max(
       Math.min(300000, 10000 * 2 ** Math.min(failures, 5)),
@@ -284,6 +296,7 @@ export async function processOpenSeaDiscoveryPage(
       `UPDATE yunipals_market.opensea_discovery_scan SET state='unavailable',last_error_code=$5,
       checked_at=clock_timestamp(),failures=$6,next_scan_at=clock_timestamp()+$7*interval '1 millisecond',
       lease_token=NULL,lease_until=NULL,run_id=CASE WHEN $8 THEN $9::uuid ELSE run_id END,
+      page_size=CASE WHEN $10 THEN 50 ELSE page_size END,
       provider_cursor=CASE WHEN $8 THEN NULL ELSE provider_cursor END,page_count=CASE WHEN $8 THEN 0 ELSE page_count END,
       run_started_at=CASE WHEN $8 THEN clock_timestamp() ELSE run_started_at END
       WHERE chain_id=$1 AND side=$2 AND generation=$3 AND lease_token=$4 AND lease_until>clock_timestamp()`,
@@ -296,7 +309,8 @@ export async function processOpenSeaDiscoveryPage(
         failures,
         retryMs,
         reset,
-        randomUUID()
+        randomUUID(),
+        smallerPages
       ]
     );
     throw new OpenSeaDiscoveryError(
@@ -336,7 +350,7 @@ export async function readOpenSeaDiscoveryStatus(
     (SELECT count(*)::int FROM yunipals_market.opensea_discovered_order o WHERE o.chain_id=s.chain_id AND o.side=s.side AND o.present) AS present_orders,
     (SELECT count(*)::int FROM yunipals_market.opensea_discovered_order o WHERE o.chain_id=s.chain_id AND o.side=s.side AND o.present AND o.classification<>'item') AS unsupported_orders,
     (SELECT count(*)::int FROM yunipals_market.opensea_discovered_order o WHERE o.chain_id=s.chain_id AND o.side=s.side AND o.present AND o.signature IS NULL) AS unsigned_observations
-    FROM yunipals_market.opensea_discovery_scan s WHERE s.chain_id=$1 ORDER BY s.side`,
+    FROM yunipals_market.opensea_discovery_scan s WHERE s.chain_id=$1 AND s.side='listing'`,
     [marketplaceChains[chain].chainId]
   );
   return {
