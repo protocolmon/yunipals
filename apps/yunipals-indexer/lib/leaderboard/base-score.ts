@@ -42,25 +42,32 @@ type Fusion = {
   family: { supply: number };
 };
 
+type Variant = {
+  rarity: number;
+  section?: string;
+  fusion?: Fusion;
+};
+
 class Wallet {
   tokens = 0;
   readonly types = new Set<string>();
-  readonly best = new Map<string, number>();
+  readonly best = new Map<string, Variant>();
   readonly challenges = new BaseChallenges();
-  readonly fusions = new Set<Fusion>();
   specials = 0;
   glitters = 0;
 
-  add(traits: Record<string, string>, rarity: number) {
+  add(traits: Record<string, string>, rarity: number, fusion?: Fusion) {
     const key = JSON.stringify(variantTraits.map((name) => traits[name]));
     const previous = this.best.get(key);
     if (previous === undefined) {
       this.types.add(traits.Type);
-      this.challenges.add(traits);
+      const section = this.challenges.add(traits);
+      this.best.set(key, { rarity, section, fusion });
       if (traits.Special === "Yes") this.specials++;
       if (traits.Glitter && traits.Glitter !== "None") this.glitters++;
+    } else if (rarity > previous.rarity) {
+      previous.rarity = rarity;
     }
-    if (previous === undefined || rarity > previous) this.best.set(key, rarity);
   }
 }
 
@@ -71,7 +78,7 @@ class Supply {
   private readonly variants = new Map<string, Fusion>();
   total = 0;
 
-  add(traits: Record<string, string>, wallet: Wallet, copies: number) {
+  add(traits: Record<string, string>, copies: number) {
     const { Type: species, Color: color } = traits;
     const isFusion = rainbowTypes.has(species);
     if (isFusion !== rainbowColors.includes(color))
@@ -91,28 +98,86 @@ class Supply {
     this.total += copies;
     variant.copies += copies;
     variant.family.supply += copies;
-    wallet.fusions.add(variant);
+    return variant;
   }
 }
 
-function strongestFusion(fusions: Set<Fusion>) {
-  // The ten-copy threshold limits the advantage of ultra-small families.
-  // Break equal supply ties consistently for the explanation only.
-  const cost = (f: Fusion) => Math.max(10, f.family.supply) * f.copies;
-  const [best] = [...fusions].sort(
-    (a, b) =>
-      cost(a) - cost(b) ||
-      a.species.localeCompare(b.species) ||
-      a.horn.localeCompare(b.horn) ||
-      a.color.localeCompare(b.color) ||
-      a.glitter.localeCompare(b.glitter)
-  );
-  if (!best) return null;
-  const { family, ...variant } = best;
+const rarityPoints = (rarity: number) => 25 * Math.sqrt(rarity);
+const round = (score: number) => Math.round(score * 1e4) / 1e4;
+
+export function rankScores<T extends { owner: string; score: number }>(
+  rows: T[]
+) {
+  rows.sort((a, b) => b.score - a.score || a.owner.localeCompare(b.owner));
+  let rank = 0;
+  return rows.map((row, i) => {
+    if (rows[i - 1]?.score !== row.score) rank++;
+    return { rank, ...row };
+  });
+}
+
+// Read supply only after every wallet has contributed all circulating copies.
+function scoreWallet(owner: string, wallet: Wallet, fusionCap: number) {
+  const { slots, sets } = wallet.challenges.completed();
+  const sections = new Map(sets.map((name) => [name, 0]));
+  const fusions = [];
+  let rarity = 0;
+  let fusionExtra = 0;
+  for (const variant of wallet.best.values()) {
+    const { section, fusion } = variant;
+    rarity += variant.rarity;
+    if (section && sections.has(section))
+      sections.set(section, sections.get(section)! + variant.rarity);
+    if (!fusion) continue;
+    const { family, copies, ...traits } = fusion;
+    const fraction = Math.sqrt(10 / (Math.max(10, family.supply) * copies));
+    const multiplier = 2 * (1 + fraction);
+    // Original RP is already in rarity. Only add the premium.
+    fusionExtra += variant.rarity * (multiplier - 1);
+    fusions.push({
+      ...traits,
+      copies,
+      familySupply: family.supply,
+      fraction,
+      rarity: variant.rarity,
+      multiplier
+    });
+  }
+
+  const base =
+    rarityPoints(rarity) +
+    50 * Math.sqrt(wallet.best.size) +
+    500 * wallet.types.size +
+    750 * Math.sqrt(wallet.specials) +
+    250 * Math.sqrt(wallet.glitters);
+  const setBonus = 25 * slots;
+  // The set boost uses original variant RP, including any qualifying Fusion,
+  // without compounding its multiplier. Cap the combined score gain once.
+  const sectionRarity = [...sections.values()].reduce((sum, r) => sum + r, 0);
+  const adjusted = rarity + 0.05 * sectionRarity;
+  const sectionBonus = rarityPoints(adjusted) - rarityPoints(rarity);
+  const potential =
+    rarityPoints(adjusted + fusionExtra) - rarityPoints(adjusted);
+  const fusionBonus = Math.min(fusionCap, potential);
+  const subtotal = base + setBonus + sectionBonus;
   return {
-    ...variant,
-    familySupply: family.supply,
-    fraction: Math.sqrt(10 / cost(best))
+    owner,
+    tokens: wallet.tokens,
+    score: round(subtotal + fusionBonus),
+    base,
+    variants: wallet.best.size,
+    rarity,
+    slots,
+    sets,
+    setBonus,
+    sections: Object.fromEntries(sections),
+    sectionRarity,
+    sectionBonus,
+    fusions,
+    fusionExtra,
+    potential,
+    fusionBonus,
+    uncappedScore: round(subtotal + potential)
   };
 }
 
@@ -145,46 +210,18 @@ export class BaseScoreSnapshot {
       wallet = new Wallet();
       this.wallets.set(owner, wallet);
     }
-    this.supply.add(traits, wallet, copies);
+    const fusion = this.supply.add(traits, copies);
     wallet.tokens += copies;
-    wallet.add(traits, rarity);
+    wallet.add(traits, rarity, fusion);
   }
 
-  scores({ setPoints = 25, fusionCap = 2500 } = {}) {
-    const rows = [...this.wallets]
-      .map(([owner, wallet]) => {
-        const { slots, sets } = wallet.challenges.completed();
-        const fusion = strongestFusion(wallet.fusions);
-        const fusionBonus = fusionCap * (fusion?.fraction ?? 0);
-        const setBonus = setPoints * slots;
-        let rarity = 0;
-        for (const value of wallet.best.values()) rarity += value;
-        const base =
-          25 * Math.sqrt(rarity) +
-          50 * Math.sqrt(wallet.best.size) +
-          500 * wallet.types.size +
-          750 * Math.sqrt(wallet.specials) +
-          250 * Math.sqrt(wallet.glitters);
-        const score = Math.round((base + setBonus + fusionBonus) * 1e4) / 1e4;
-        return {
-          owner,
-          tokens: wallet.tokens,
-          score,
-          base,
-          variants: wallet.best.size,
-          rarity,
-          slots,
-          sets,
-          setBonus,
-          fusion,
-          fusionBonus
-        };
-      })
-      .sort((a, b) => b.score - a.score || a.owner.localeCompare(b.owner));
-    let rank = 0;
-    return rows.map((row, i) => {
-      if (rows[i - 1]?.score !== row.score) rank++;
-      return { rank, ...row };
-    });
+  scores(fusionCap = 10_000) {
+    if (!Number.isSafeInteger(fusionCap) || fusionCap < 0)
+      throw new Error("Expected a nonnegative integer Fusion cap");
+    return rankScores(
+      [...this.wallets].map(([owner, wallet]) =>
+        scoreWallet(owner, wallet, fusionCap)
+      )
+    );
   }
 }

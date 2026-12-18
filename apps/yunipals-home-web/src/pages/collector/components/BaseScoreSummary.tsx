@@ -25,9 +25,11 @@ export function BaseScoreSummary({ owner }: { owner: string }) {
           <div>
             <h2 className="text-sm font-extrabold text-ink">Base Score</h2>
             <p className="mt-1 text-xs text-muted">
-              {profile?.scoreVersion === "base-score-v3"
-                ? "Each distinct Base OG variant counts once. Completed sets and your rarest Rainbow Fusion add bonuses."
-                : "Active OG monsters on Base only. TCG cards and islands are excluded."}
+              {profile?.scoreVersion === "base-score-v3.1"
+                ? "Each distinct Base OG variant counts once. Completed sets boost rarity by 5% within the set. Rainbow Fusions add up to 10,000 bonus points per wallet."
+                : profile?.scoreVersion === "base-score-v3"
+                  ? "Each distinct Base OG variant counts once. Completed sets and your rarest Rainbow Fusion add bonuses."
+                  : "Active OG monsters on Base only. TCG cards and islands are excluded."}
             </p>
           </div>
         </div>

@@ -54,7 +54,7 @@ const metrics = [
 ];
 const baseProfile = {
   ...profile,
-  scoreVersion: "base-score-v3",
+  scoreVersion: "base-score-v3.1",
   collectorScore: "987.4321",
   collectorScoreRank: 37,
   monsterCount: 7,
@@ -100,7 +100,7 @@ await page.route("**/*", async (route) => {
             collectorScore: {
               version: baseProfile.scoreVersion,
               formula:
-                "25*sqrt(variantRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + bestFusionBonus"
+                "25*sqrt(variantRarity + 0.05*completedSetRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + min(10000, fusionBonus)"
             },
             items: metrics.map(([slug, label]) => ({ slug, label }))
           }
@@ -327,12 +327,17 @@ try {
     .getByText("7 Base monsters · 4 Base types", { exact: true })
     .waitFor();
   await page.getByText("321", { exact: true }).waitFor();
-  await page.getByText("base-score-v3", { exact: true }).waitFor();
+  await page.getByText("base-score-v3.1", { exact: true }).waitFor();
   await page.getByText(/Each distinct trait combination counts once/).waitFor();
   await page.getByText("Set bonuses, Fusion bonus and formula").click();
   await page.getByText(/25 points per required slot/).waitFor();
-  await page.getByText(/up to 2,500 points/).waitFor();
-  await page.getByText(/25\*sqrt\(variantRarity\)/).waitFor();
+  await page.getByText(/5% of the original rarity/).waitFor();
+  await page.getByText(/2× to 4× weight/).waitFor();
+  await page.getByText(/capped at 10,000 points per wallet/).waitFor();
+  assert.equal(await page.getByText(/up to 2,500 points/).count(), 0);
+  await page
+    .getByText(/25\*sqrt\(variantRarity \+ 0\.05\*completedSetRarity\)/)
+    .waitFor();
   await page.getByText(/Each new type adds 500 points/).waitFor();
   const freshness = page
     .getByText("Published rankings", { exact: true })
@@ -391,6 +396,7 @@ try {
   const summary = page.getByRole("region", { name: "Base Score summary" });
   await summary.getByText("Base Rank #37", { exact: true }).waitFor();
   await summary.getByText("987", { exact: true }).waitFor();
+  await summary.getByText(/10,000 bonus points per wallet/).waitFor();
   await summary
     .getByText(/Each distinct Base OG variant counts once/)
     .waitFor();

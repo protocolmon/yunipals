@@ -1,4 +1,4 @@
-// Requirements for Base Score v3. Each holding can
+// Requirements for Base Score. Each holding can
 // satisfy at most one requirement, even when it has several special traits.
 const classic = [
   "Uniair",
@@ -94,6 +94,7 @@ export class BaseChallenges {
     if (!requirements.get(set)?.includes(value)) return;
     if (!this.filled.has(set)) this.filled.set(set, new Set());
     this.filled.get(set)!.add(value);
+    return set;
   }
 
   completed() {
