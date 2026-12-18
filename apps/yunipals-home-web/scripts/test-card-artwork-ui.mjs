@@ -306,6 +306,8 @@ try {
   );
   const availability = await browser.newPage();
   let originalRequests = 0;
+  let stallStatus = false;
+  let published = false;
   let allowGrade = false;
   let releaseAvailability;
   const availabilityGate = new Promise((resolve) => {
@@ -321,7 +323,8 @@ try {
         json: metadata("Original", origin + "original.svg")
       });
     }
-    if (url.pathname === "/status")
+    if (url.pathname === "/status") {
+      if (stallStatus) await availabilityGate;
       return route.fulfill({
         json: {
           enabled: true,
@@ -332,7 +335,16 @@ try {
           }
         }
       });
+    }
     if (url.pathname.startsWith("/v1/portals/cards/")) {
+      if (published && url.searchParams.get("view") === "artwork")
+        return route.fulfill({
+          json: {
+            name: "Prismane Cursebreaker #1",
+            image: origin + "graded.svg",
+            yunipals: { version: "1", historyCount: "1" }
+          }
+        });
       if (!allowGrade) await availabilityGate;
       return route.fulfill({
         json: metadata("Ungraded", origin + "original.svg", "0")
@@ -354,7 +366,7 @@ try {
       .count(),
     0
   );
-  await availableSection.getByRole("alert").waitFor({ timeout: 25000 });
+  await availableSection.getByRole("alert").waitFor({ timeout: 12500 });
   assert.equal(
     await availableSection
       .getByRole("link", { name: /Explore adventures/ })
@@ -374,10 +386,34 @@ try {
   await availableSection
     .getByText("Checking grading options…")
     .waitFor({ state: "detached" });
+  console.log(
+    "PASS immediate adventures, bounded grading timeout, retry recovery and independent original metadata"
+  );
+  stallStatus = true;
+  allowGrade = false;
+  published = true;
+  await availability.reload();
+  await availableSection.getByText("Checking grading options…").waitFor();
+  await availableSection.getByRole("alert").waitFor({ timeout: 7500 });
+  stallStatus = false;
+  await availableSection.getByRole("button", { name: "Try again" }).click();
+  await availableSection
+    .getByRole("link", { name: /View card history/ })
+    .waitFor({ timeout: 3000 });
+  assert.equal(
+    await availableSection.getByText("Checking grading options…").count(),
+    0
+  );
+  assert.equal(
+    await availableSection
+      .getByRole("link", { name: /Explore grading/ })
+      .count(),
+    0
+  );
   releaseAvailability();
   await availability.close();
   console.log(
-    "PASS immediate adventures, bounded grading timeout, retry recovery and independent original metadata"
+    "PASS stalled portal status recovers to published history while original and thumbnail metadata are blocked"
   );
   let releaseActions;
   const actionGate = new Promise((resolve) => {

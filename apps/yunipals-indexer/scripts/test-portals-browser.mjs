@@ -216,6 +216,9 @@ export async function verifyPortalBrowser(context) {
       }
     });
   });
+  const ungraded = await app.request("/v1/portals/cards/1.json?view=artwork");
+  assert.equal(ungraded.status, 200);
+  assert.equal((await ungraded.json()).yunipals.historyCount, "0");
   await page.goto(`${origin}/grading`);
   await page
     .getByRole("heading", { name: "The spell challenge", exact: true })
@@ -537,6 +540,12 @@ export async function verifyPortalBrowser(context) {
   const publishedHistory = await publishedHistoryResponse.json();
   assert.equal(publishedHistory.history.length, 1);
   assert.equal(publishedHistory.publicationPending, false);
+  const artwork = await archive.request(
+    "/v1/portals/cards/1.json?view=artwork"
+  );
+  assert.equal(artwork.status, 200);
+  const preview = await artwork.json();
+  assert.equal(preview.yunipals.historyCount, "1");
   assert.equal(
     publishedHistory.originalArtwork.uri,
     (await chain.request(1n)).input.uri
@@ -552,6 +561,8 @@ export async function verifyPortalBrowser(context) {
   );
   await ledger.tick();
   const metadata = await (await app.request("/v1/portals/cards/1.json")).json();
+  assert.equal(preview.image, metadata.image);
+  assert.equal(preview.yunipals.version, metadata.yunipals.version);
   assert.notEqual(metadata.image, metadata.yunipals.rawArtworkURI);
   assert.equal(
     metadata.yunipals.slab.rawArtworkHash,
