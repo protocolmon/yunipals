@@ -261,9 +261,12 @@ export function LeaderboardPage() {
   const snapshotChanged = snapshotTimestamps.size > 1;
   const updatedAt =
     boardQuery.data?.pages[0]?.updatedAt ?? definitionsQuery.data?.updatedAt;
-  const isBaseV3 =
-    category === "base" &&
-    definitionsQuery.data?.collectorScore.version === "base-score-v3";
+  const baseVersion =
+    category === "base"
+      ? definitionsQuery.data?.collectorScore.version
+      : undefined;
+  const isBaseV31 = baseVersion === "base-score-v3.1";
+  const distinctVariants = isBaseV31 || baseVersion === "base-score-v3";
   const definitions = (
     definitionsQuery.data?.items ??
     leaderboardMetrics.map((slug) => ({ slug, label: FALLBACK_LABELS[slug] }))
@@ -308,8 +311,8 @@ export function LeaderboardPage() {
               </h1>
               <p className="mt-4 max-w-2xl text-base font-medium leading-relaxed text-ink/65">
                 {category === "base" && metric === "collector-score"
-                  ? isBaseV3
-                    ? "Collect distinct variants, complete sets and earn a bonus for your rarest Rainbow Fusion. Each new type adds 500 points."
+                  ? distinctVariants
+                    ? "Collect distinct variants, complete sets and earn bonuses for scarce Rainbow Fusions. Each new type adds 500 points."
                     : "Base Score rewards rarity and variety. Each new type adds 500 points."
                   : METRIC_BLURBS[metric]}{" "}
                 Equal values share the same rank.
@@ -452,7 +455,7 @@ export function LeaderboardPage() {
                       ? "How Base Score works"
                       : "How collector score works"}
                   </p>
-                  {isBaseV3 ? (
+                  {distinctVariants ? (
                     <>
                       <p className="mt-1 text-sm leading-relaxed text-ink/75">
                         Each distinct trait combination counts once. If you have
@@ -471,13 +474,46 @@ export function LeaderboardPage() {
                             all six standard colors earns 150 points. Each
                             monster fills at most one slot.
                           </p>
-                          <p>
-                            Only your highest Rainbow Fusion bonus counts, up to
-                            2,500 points. We count every active Base copy with
-                            the same color and glitter finish (F), then count
-                            those that also share its species and horn (V). The
-                            bonus is 2,500 × √(10 / (max(10, F) × V)).
-                          </p>
+                          {isBaseV31 ? (
+                            <>
+                              <p>
+                                A completed set also adds 5% of the original
+                                rarity of its distinct variants to your rarity
+                                total. This boost applies only to that set.
+                              </p>
+                              <p>
+                                Every distinct Rainbow Fusion gets 2× to 4×
+                                weight on its original rarity. Scarcer
+                                combinations earn more. The extra score from all
+                                your Fusions is capped at 10,000 points per
+                                wallet. Your NFTs keep their original rarity
+                                points.
+                              </p>
+                              <p>
+                                We count every active Base copy with the same
+                                color and glitter finish (F), then those that
+                                also share its species and horn (V). The weight
+                                is 2 × (1 + √(10 / (max(10, F) × V))). A unique
+                                combination in a group of nine gets 4×.
+                              </p>
+                              <p>
+                                Let R be your rarity total after set boosts. For
+                                each Fusion, multiply its original rarity by its
+                                weight minus one. Add these amounts to get X.
+                                The Fusion bonus is 25 × (√(R + X) − √R) before
+                                the cap.
+                              </p>
+                            </>
+                          ) : (
+                            <p>
+                              Only your highest Rainbow Fusion bonus counts, up
+                              to 2,500 points. We count every active Base copy
+                              with the same color and glitter finish (F), then
+                              count those that also share its species and horn
+                              (V). The bonus is 2,500 × √(10 / (max(10, F) ×
+                              V)).
+                            </p>
+                          )}
                           <p className="break-words font-mono text-xs">
                             {definitionsQuery.data.collectorScore.formula}
                           </p>

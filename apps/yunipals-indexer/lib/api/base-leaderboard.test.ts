@@ -55,11 +55,11 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(() => db.close());
 
-describe("Base Score v3", () => {
-  it("publishes v3 only for Base and keeps mixed scopes and OG on v1", async () => {
+describe("Base Score v3.1", () => {
+  it("publishes v3.1 only for Base and keeps mixed scopes and OG on v1", async () => {
     const result = await db.query(
       `SELECT scope, score_version FROM leaderboard.wallet_stats
-       WHERE score_version <> CASE WHEN scope='base' THEN 'base-score-v3' ELSE 'collector-score-v1' END
+       WHERE score_version <> CASE WHEN scope='base' THEN 'base-score-v3.1' ELSE 'collector-score-v1' END
           OR (scope<>'base' AND collector_score <> round(1000*ln(1+total_rarity) +
             50*monster_count + 500*unique_types + 750*special_count + 250*glitter_count, 4))`
     );
@@ -68,9 +68,9 @@ describe("Base Score v3", () => {
       await app.request("/v1/leaderboards?chain=base")
     ).json();
     expect(definitions.collectorScore).toEqual({
-      version: "base-score-v3",
+      version: "base-score-v3.1",
       formula:
-        "25*sqrt(variantRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + bestFusionBonus"
+        "25*sqrt(variantRarity + 0.05*completedSetRarity) + 50*sqrt(variants) + 500*uniqueTypes + 750*sqrt(specialVariants) + 250*sqrt(glitterVariants) + 25*completedSlots + min(10000, fusionBonus)"
     });
     const og = await (
       await app.request("/v1/leaderboards/collector-score?category=og")
@@ -81,7 +81,7 @@ describe("Base Score v3", () => {
 
   it("uses capped rarity, keeps unscored holdings and pages through a tie", async () => {
     const page = await (await app.request(board + "&limit=1")).json();
-    expect(page.scoreVersion).toBe("base-score-v3");
+    expect(page.scoreVersion).toBe("base-score-v3.1");
     expect(page.items).toMatchObject([
       {
         owner: rare,
@@ -133,10 +133,10 @@ describe("Base Score v3", () => {
       const result = await db.query(
         "SELECT monster_count,total_rarity::text,collector_score::text FROM next_wallet_stats WHERE scope='base' ORDER BY owner"
       );
-      // 250 rarity + 50 size + 500 type + 250 glitter + 2500 / sqrt(3).
+      // 50 size + 500 type + 250 glitter + 25 * sqrt(100 * 2 * (1 + 1 / sqrt(3))).
       expect(result.rows).toEqual([
-        { monster_count: 2, total_rarity: "101", collector_score: "2493.3757" },
-        { monster_count: 1, total_rarity: "100", collector_score: "2493.3757" }
+        { monster_count: 2, total_rarity: "101", collector_score: "1244.0369" },
+        { monster_count: 1, total_rarity: "100", collector_score: "1244.0369" }
       ]);
     } finally {
       await db.exec("ROLLBACK");
@@ -155,7 +155,7 @@ describe("Base Score v3", () => {
     expect(refreshed[1]).toMatchObject({
       collectorScore: "4570.7107",
       collectorScoreRank: 1,
-      scoreVersion: "base-score-v3"
+      scoreVersion: "base-score-v3.1"
     });
     expect(refreshed[2].items[0]).toMatchObject({
       owner: bulk,
@@ -163,8 +163,24 @@ describe("Base Score v3", () => {
       collectorScore: "575.0000"
     });
     let oldCursor: string;
+    let v3Cursor: string;
     await db.exec("BEGIN");
     try {
+      await db.exec(`UPDATE leaderboard.wallet_stats SET score_version='base-score-v3',
+        collector_score=CASE WHEN owner='${bulk}' THEN 3000.0000 ELSE collector_score END WHERE scope='base'`);
+      const v3 = await read();
+      expect(v3[0].scoreVersion).toBe("base-score-v3");
+      expect(v3[1].scoreVersion).toBe("base-score-v3");
+      expect(v3[2].items[0].collectorScore).toBe("3000.0000");
+      const v3Info = await (
+        await app.request("/v1/leaderboards?chain=base")
+      ).json();
+      expect(v3Info.collectorScore.formula).toContain("bestFusionBonus");
+      v3Cursor = (await (await app.request(board + "&limit=1")).json())
+        .nextCursor;
+      expect((await app.request(board + "&cursor=" + v3Cursor)).status).toBe(
+        200
+      );
       await db.exec(`UPDATE leaderboard.wallet_stats SET score_version='base-score-v2',
         collector_score=CASE WHEN owner='${bulk}' THEN 2000.0000 ELSE collector_score END WHERE scope='base'`);
       const previous = await read();
@@ -183,6 +199,7 @@ describe("Base Score v3", () => {
     } finally {
       await db.exec("ROLLBACK");
     }
+    expect((await app.request(board + "&cursor=" + v3Cursor)).status).toBe(400);
     expect((await app.request(board + "&cursor=" + oldCursor)).status).toBe(
       400
     );

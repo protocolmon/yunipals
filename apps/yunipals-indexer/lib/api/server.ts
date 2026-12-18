@@ -51,8 +51,9 @@ import {
 } from "../offchain/sql.js";
 import { docsHtml, openApiDocument } from "./openapi.js";
 import {
-  previousBaseScoreSql,
-  previousBaseScoreVersion,
+  baseScoreV3Version,
+  baseScoreV2Sql,
+  baseScoreV2Version,
   baseScoreVersion,
   scoreDefinition
 } from "../leaderboard/score.js";
@@ -1635,16 +1636,17 @@ registerOgLeaderboardRoutes(app, {
   }
 });
 
-// V3 requires a complete token snapshot. Serve the published score until the
+// Scoring requires a complete token snapshot. Serve the published score until the
 // worker atomically replaces it. Only pre-v2 snapshots need the v2 fallback.
 function walletStatsForScope(scope: string) {
   if (scope !== "base") return leaderboardReadRelation;
+  const supported = `score_version IN ('${baseScoreVersion}', '${baseScoreV3Version}', '${baseScoreV2Version}')`;
   return `(SELECT scope, owner, monster_count, total_rarity, unique_types,
       special_count, glitter_count, updated_at,
-      CASE WHEN score_version IN ('${baseScoreVersion}', '${previousBaseScoreVersion}') THEN collector_score
-        ELSE ${previousBaseScoreSql} END AS collector_score,
-      CASE WHEN score_version='${baseScoreVersion}' THEN score_version
-        ELSE '${previousBaseScoreVersion}' END AS score_version
+      CASE WHEN ${supported} THEN collector_score
+        ELSE ${baseScoreV2Sql} END AS collector_score,
+      CASE WHEN ${supported} THEN score_version
+        ELSE '${baseScoreV2Version}' END AS score_version
     FROM ${leaderboardReadRelation} published WHERE scope='base') base_stats`;
 }
 
