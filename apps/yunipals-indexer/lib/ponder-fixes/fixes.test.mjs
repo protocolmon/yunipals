@@ -424,3 +424,140 @@ test("cached recovery covers every block without millions of tiny batches", asyn
     assert.equal(result.current.number, "0xf4240");
   }
 });
+
+// Advance real Ponder subscription callbacks without waiting ten minutes or
+// contacting providers. A failed request here has exhausted the queue retries.
+const headPollSetup = `
+  ${historicalSetup}
+  import { createRpc } from ${internal("rpc/index.js")};
+  import { createRealtimeSync } from ${internal("sync-realtime/index.js")};
+  import { HttpRequestError, TimeoutError } from ${JSON.stringify(resolve(root, "../viem/_esm/index.js"))};
+  const url = "http://offline.invalid";
+  const unavailable = (status) => new HttpRequestError({ url, status, details: "free_rpc_unavailable" });
+  let warnings = 0;
+  logger.warn = row => { if (row.msg.includes("next head poll")) warnings++; };
+  function subscribe(id, request, onBlock, onError, logs = () => []) {
+    const network = { ...chain, id, name: String(id), pollingInterval: 30000,
+      rpc: () => ({ request }) };
+    const rpc = createRpc({ common, chain: network });
+    rpc.request = async (call) => call.method === "eth_getLogs" ? logs(call) : request(call);
+    const sync = createRealtimeSync({ common, chain: network, rpc, eventCallbacks: [],
+      childAddresses: new Map(), syncProgress: { finalized: block(first, true) } });
+    const blocks = [];
+    let tick;
+    const realInterval = globalThis.setInterval;
+    try {
+      globalThis.setInterval = fn => { tick = fn; };
+      rpc.subscribe({
+        onError: onError ?? sync.onError,
+        onBlock: onBlock ?? (async head => {
+          for await (const event of sync.sync(head)) {
+            if (event.type === "block") blocks.push(Number(event.block.number));
+          }
+        })
+      });
+    } finally { globalThis.setInterval = realInterval; }
+    return { tick, blocks, rpc };
+  }
+`;
+
+const headPollProgram = `
+  ${headPollSetup}
+  let down = true, current = first, crashed = false;
+  const network = subscribe(137, async ({params: [tag]}) => {
+    if (down) throw unavailable(502);
+    return block(tag === "latest" ? first + 4 : Number(tag), true);
+  });
+  const healthy = subscribe(56, async () => block(++current, true));
+  for (let i = 0; i < 25; i++) {
+    await healthy.tick();
+    try { await network.tick(); }
+    catch (error) {
+      if (error.status !== 502) throw error;
+      crashed = true;
+      break;
+    }
+  }
+  const during = network.blocks.slice();
+  down = false;
+  await network.tick();
+  console.log(JSON.stringify({ crashed, warnings, during, recovered: network.blocks, healthy: healthy.blocks }));
+`;
+
+test("a prolonged failed head poll stays on one chain and recovery fills every gap", async () => {
+  const [control, fixed] = (await Promise.all([
+    run([], headPollProgram),
+    run([composed], headPollProgram)
+  ])).map((rows) => rows.find((row) => row.crashed !== undefined));
+  assert.equal(control.crashed, true);
+  assert.equal(fixed.crashed, false);
+  assert.equal(fixed.warnings, 25);
+  assert.deepEqual(fixed.during, []);
+  assert.deepEqual(fixed.recovered, [101, 102, 103, 104]);
+  assert.deepEqual(fixed.healthy, Array.from({ length: 25 }, (_, i) => 101 + i));
+});
+
+test("head retries are single-flight and only handle transient fetch errors", async () => {
+  const rows = await run([composed], `
+    ${headPollSetup}
+    const pending = Promise.withResolvers();
+    const errors = [];
+    let requests = 0, delivered = 0;
+    const cases = [unavailable(429), unavailable(503), unavailable(504),
+      new TimeoutError({ url }), unavailable(403), new Error("unexpected")];
+    const gate = subscribe(137, async () => {
+      requests++;
+      if (requests === 1) return pending.promise;
+      if (cases.length) throw cases.shift();
+      return block(first + 1, true);
+    }, async () => { delivered++; throw unavailable(502); },
+    error => errors.push(error.status ?? error.message));
+    const firstPoll = gate.tick();
+    await gate.tick();
+    const inFlight = requests;
+    pending.reject(unavailable(502));
+    await firstPoll;
+    for (let i = 0; i < 7; i++) await gate.tick();
+    const delayed = Promise.withResolvers();
+    const closing = subscribe(56, async () => delayed.promise,
+      async () => { delivered++; }, error => errors.push(error.message));
+    const lastPoll = closing.tick();
+    await closing.rpc.unsubscribe();
+    delayed.resolve(block(first + 1, true));
+    await lastPoll;
+    console.log(JSON.stringify({ warnings, errors, delivered, inFlight }));
+  `);
+  const result = rows.find((row) => row.inFlight !== undefined);
+  assert.equal(result.inFlight, 1);
+  assert.equal(result.delivered, 1);
+  assert.equal(result.warnings, 5);
+  assert.deepEqual(result.errors, [403, "unexpected", 502]);
+});
+
+test("failed live logs and missing block reads cannot advance a partial range", async () => {
+  const rows = await run([composed], `
+    ${headPollSetup}
+    let logsDown = true, gapDown = true;
+    const network = subscribe(137, async ({params: [tag]}) => {
+      if (tag !== "latest" && Number(tag) === first + 2 && gapDown) throw unavailable(503);
+      return block(tag === "latest" ? first + 4 : Number(tag), true);
+    }, undefined, undefined, () => {
+      if (logsDown) throw unavailable(502);
+      return [];
+    });
+    for (let i = 0; i < 25; i++) await network.tick();
+    const noLogs = network.blocks.slice();
+    logsDown = false;
+    for (let i = 0; i < 25; i++) await network.tick();
+    const gap = network.blocks.slice();
+    gapDown = false;
+    await network.tick();
+    await network.tick();
+    console.log(JSON.stringify({ warnings, noLogs, gap, recovered: network.blocks }));
+  `);
+  const result = rows.find((row) => row.gap !== undefined);
+  assert.equal(result.warnings, 50);
+  assert.deepEqual(result.noLogs, []);
+  assert.deepEqual(result.gap, []);
+  assert.deepEqual(result.recovered, [101, 102, 103, 104]);
+});

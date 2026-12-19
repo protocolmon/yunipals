@@ -1,6 +1,6 @@
 # Ponder runtime fixes
 
-An optional Node 24 preload that corrects three Ponder 0.17.5 bugs in memory, using
+An optional Node 24 preload that corrects Ponder 0.17.5 bugs in memory, using
 Node's synchronous loader hooks. Installed dependency files, the build ID, the
 schema, RPC budgets and finality policy are all unchanged.
 
@@ -32,6 +32,21 @@ work is needed. A long empty or cached prefix can monopolize the event loop for
 millions of iterations. The preload grows those batches by 1.5, capped at Ponder’s
 existing 100,000-block bound. Every range still receives the normal missing-data
 checks; checkpoints and cache contents are not changed.
+
+## Live RPC outages
+
+When one chain repeatedly fails to fetch a head, Ponder eventually throws
+from an asynchronous polling callback. This can stop every chain in the
+process. The preload keeps one head request in flight per chain. After
+Ponder exhausts its retries, a timeout or HTTP 429, 502, 503 or 504 on a
+live head, event data or missing block request leaves that read pending
+for the next poll. The affected chain stays behind and lag monitoring
+continues. Ponder fetches missing blocks before advancing on recovery.
+
+Deploy the whole preload directory including `live-rpc.mjs`. Startup
+checks and historical backfill still require all configured chains.
+Invalid data, reorgs, database errors and handler failures retain their
+usual error handling.
 
 ## Configuration
 
@@ -73,3 +88,7 @@ the profiler running alongside the fixes.
 The cached-recovery regression checks complete block coverage, identical final
 progress, no RPC or database writes, and bounded batch counts over a million-block
 empty prefix, using the real local sync generator with and without the preload.
+
+The live tests reproduce the failure with two offline subscriptions, keep
+the healthy chain advancing, and verify exact gap recovery after failed
+head, log and block reads. They also cover cancellation and error propagation.
