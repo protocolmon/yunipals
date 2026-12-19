@@ -10,7 +10,9 @@ export const expectedFiles = {
   "rpc/index.js":
     "eac7d55d2ef1bdae20b671b91ff4dcb544972d7cdc41fe972e0ecf0196f45976",
   "sync-historical/index.js":
-    "f9e84b78ba4e965ef856c4ff8f555bc871f3ca1c5528ad30d2398ce4b673372f"
+    "f9e84b78ba4e965ef856c4ff8f555bc871f3ca1c5528ad30d2398ce4b673372f",
+  "sync-realtime/index.js":
+    "f17cf9876faf3a644e2245349caaacc9553d22fad7c20ac8b279b707d72afa7d"
 };
 
 const replacements = {
@@ -44,6 +46,51 @@ const replacements = {
     [
       "if (count < bucket.rpsLimit * RPS_INCREASE_QUALIFIER) {",
       "if (count < Math.floor(bucket.rpsLimit) * RPS_INCREASE_QUALIFIER) {"
+    ],
+    // Ponder's live onError eventually throws out of the interval callback,
+    // killing every chain. An exhausted head request has no block to roll
+    // back. Keep polling that chain and let reconciliation fill the gap.
+    [
+      `                        interval = setInterval(async () => {
+                            try {
+                                const block = await eth_getBlockByNumber(rpc, ["latest", true]);`,
+      `                        let pollingHead = false;
+                        interval = setInterval(async () => {
+                            if (pollingHead || isUnsubscribed || common.shutdown.isKilled) return;
+                            try {
+                                let block;
+                                pollingHead = true;
+                                try {
+                                    block = await eth_getBlockByNumber(rpc, ["latest", true])
+                                        .catch(error => unavailableLiveRead(error, common, chain));
+                                } finally {
+                                    pollingHead = false;
+                                }
+                                if (!block || isUnsubscribed || common.shutdown.isKilled) return;`
+    ]
+  ],
+  // Reject failed reads before modifying the local chain. The next valid
+  // head will ask for the missing blocks again. Keep reorgs and block
+  // validation on the original error path.
+  "sync-realtime/index.js": [
+    [
+      "const blockWithEventData = await fetchBlockEventData(block);",
+      `const blockWithEventData = await fetchBlockEventData(block)
+                    .catch(error => unavailableLiveRead(error, args.common, args.chain));
+                if (!blockWithEventData) {
+                    if (latestFetchedBlock === block) latestFetchedBlock = undefined;
+                    blockCallback?.(false);
+                    return;
+                }`
+    ],
+    [
+      "}).then((block) => fetchBlockEventData(block))));",
+      `}).then((block) => fetchBlockEventData(block))))
+                .catch(error => unavailableLiveRead(error, args.common, args.chain));
+            if (!pendingBlocks) {
+                blockCallback?.(false);
+                return;
+            }`
     ]
   ]
 };
@@ -57,6 +104,12 @@ export function applyFixes(relative, source) {
         "Ponder fixes do not match the pinned Ponder runtime source."
       );
     source = source.replace(before, after);
+  }
+  if (relative === "rpc/index.js" || relative === "sync-realtime/index.js") {
+    const helper = new URL("./live-rpc.mjs", import.meta.url).href;
+    source =
+      `import { unavailableLiveRead } from ${JSON.stringify(helper)};\n` +
+      source;
   }
   return source;
 }
