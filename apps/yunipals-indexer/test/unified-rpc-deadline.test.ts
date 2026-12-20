@@ -169,6 +169,78 @@ it("generic source and evidence keep their existing batches and policy headers",
   }
 });
 
+it("allows dense single-block BNB source logs without raising other response limits", async () => {
+  const blockHash = `0x${"ab".repeat(32)}` as const;
+  const logs = { method: "eth_getLogs", params: [{ blockHash }] } as const;
+  const size = 11 * 1024 * 1024;
+  const fetchFn: Fetch = async (_url, init) => {
+    const [call] = requests(init);
+    const data = JSON.stringify({ jsonrpc: "2.0", id: call!.id, result: [] });
+    return new Response(data.padEnd(size), {
+      headers: { "content-type": "application/json" }
+    });
+  };
+  const bnb = unifiedRpcHttpTransport(
+    "http://fixture.invalid/unified",
+    56,
+    "unified_source",
+    env,
+    { fetchFn, retryCount: 0 }
+  )({ retryCount: 0 });
+  await expect(bnb.request(logs)).resolves.toEqual([]);
+  await expect(
+    bnb.request({
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x1", toBlock: "0x1" }]
+    })
+  ).resolves.toEqual([]);
+  await expect(
+    bnb.request({
+      method: "eth_getLogs",
+      params: [{ fromBlock: "0x1", toBlock: "0x3" }]
+    })
+  ).rejects.toMatchObject({ code: -32005 });
+  await expect(
+    bnb.request({ method: "eth_getBlockByNumber", params: ["0x1", true] })
+  ).rejects.toBeInstanceOf(ResponseBodyTooLargeError);
+  await expect(
+    client(fetchFn, "unified_source", 1000).request(logs)
+  ).rejects.toBeInstanceOf(ResponseBodyTooLargeError);
+  const evidence = unifiedRpcHttpTransport(
+    "http://fixture.invalid/unified",
+    56,
+    "unified_evidence",
+    env,
+    { fetchFn, retryCount: 0 }
+  )({ retryCount: 0 });
+  await expect(evidence.request(logs)).rejects.toBeInstanceOf(
+    ResponseBodyTooLargeError
+  );
+});
+
+it("rejects single-block BNB logs above 32 MiB", async () => {
+  const limit = 32 * 1024 * 1024;
+  const bnb = unifiedRpcHttpTransport(
+    "http://fixture.invalid/unified",
+    56,
+    "unified_source",
+    env,
+    {
+      retryCount: 0,
+      fetchFn: async () =>
+        new Response("", {
+          headers: { "content-length": String(limit + 1) }
+        })
+    }
+  )({ retryCount: 0 });
+  await expect(
+    bnb.request({
+      method: "eth_getLogs",
+      params: [{ blockHash: `0x${"ab".repeat(32)}` }]
+    })
+  ).rejects.toMatchObject({ maxSize: limit });
+});
+
 it("generic viem streaming size refusal cannot await a stalled cancellation", async () => {
   let cancellations = 0;
   const configured = client(
