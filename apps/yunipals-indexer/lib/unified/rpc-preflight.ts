@@ -179,14 +179,50 @@ export function unifiedRpcHttpTransport(
   if (!config) return http(url, options);
   const boundedHttp =
     (selected: HttpTransportConfig): HttpTransport =>
-    (parameters) =>
-      http(url, {
+    (parameters) => {
+      const settings = {
         ...selected,
         fetchFn: boundedRpcFetch(
           selected.fetchFn ?? globalThis.fetch,
           parameters.timeout ?? selected.timeout ?? 10_000
         )
+      };
+      const standard = http(url, settings)(parameters);
+      if (
+        chainId !== 56 ||
+        workload !== "unified_source" ||
+        selected.batch !== false
+      )
+        return standard;
+
+      // A dense BNB block can exceed viem's 10 MiB default even when fetched
+      // alone. Keep ranges splittable and the full-block fallback at its cap.
+      const singleBlockLogs = http(url, {
+        ...settings,
+        maxResponseBodySize: 32 * 1024 * 1024
       })(parameters);
+      return {
+        ...standard,
+        request(args, options) {
+          const filter: unknown =
+            args.method === "eth_getLogs" && Array.isArray(args.params)
+              ? args.params[0]
+              : undefined;
+          const singleBlock =
+            filter &&
+            typeof filter === "object" &&
+            (("blockHash" in filter && typeof filter.blockHash === "string") ||
+              ("fromBlock" in filter &&
+                "toBlock" in filter &&
+                typeof filter.fromBlock === "string" &&
+                filter.fromBlock === filter.toBlock));
+          return (singleBlock ? singleBlockLogs : standard).request(
+            args,
+            options
+          );
+        }
+      };
+    };
   const transport = boundedHttp({
     ...options,
     batch: {
