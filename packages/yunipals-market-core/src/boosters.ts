@@ -60,6 +60,8 @@ export type BoosterMonster = {
   burned: boolean;
   mintBlock: string;
   metadataUri: string;
+  /** Present on indexed browse and detail responses. Null when grading is unavailable. */
+  grading?: MonsterGrading | null;
 };
 
 /** Display only. The grading quote verifies current eligibility on chain. */

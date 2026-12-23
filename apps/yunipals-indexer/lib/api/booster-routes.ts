@@ -329,6 +329,64 @@ export function registerBoosterRoutes(
     });
   });
 
+  // Keep the cards and their artwork state on the same completed block.
+  // Query-only adapters can still serve the original variant artwork.
+  async function monsterSnapshot<T>(
+    read: (
+      state: Awaited<ReturnType<typeof snapshot>>,
+      client?: PoolClient
+    ) => Promise<T>
+  ) {
+    if (!pool.connect) return read(await snapshot());
+    let ready = false;
+    try {
+      return await indexerTransaction(
+        { connect: pool.connect.bind(pool) },
+        async (client) => {
+          const state = await snapshot(client);
+          ready = true;
+          return read(state, client);
+        },
+        true
+      );
+    } catch (error) {
+      // The legacy API can serve the booster checkpoint without Ponder
+      // readiness. Never bypass an explicit readiness gate or retry a list.
+      if (ready || dependencies.readSnapshot) throw error;
+      return read(await snapshot());
+    }
+  }
+
+  async function attachGrading(
+    client: PoolClient | undefined,
+    deployment: BoosterDeployment,
+    indexedBlock: string | null,
+    monsters: BoosterMonster[]
+  ) {
+    if (!monsters.length) return;
+    for (const monster of monsters) monster.grading = null;
+    if (!client || !indexedBlock) return;
+
+    // Grading is optional on booster-only deployments. Recover from a missing
+    // projection or timeout without rerunning the opening journal or count.
+    await client.query("SAVEPOINT artwork");
+    try {
+      await client.query("SET LOCAL statement_timeout='1000ms'");
+      const grades = await readMonsterGrading(
+        client,
+        dependencies.schemaName,
+        deployment,
+        indexedBlock,
+        monsters
+      );
+      for (const monster of monsters)
+        monster.grading = grades.get(monster.tokenId) ?? null;
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT artwork");
+    }
+    await client.query("RELEASE SAVEPOINT artwork");
+  }
+
   router.get("/boosters/recent-openings", async (c) => {
     c.header("Cache-Control", "no-store");
     const requestedLimit = c.req.query("limit") ?? "12";
@@ -336,28 +394,35 @@ export function registerBoosterRoutes(
       return c.json({ error: "invalid_limit" }, 400);
     const deployment = boosterDeployment();
     if (!deployment) return c.json({ error: "boosters_not_configured" }, 503);
-    const state = await snapshot();
-    if (
-      !state.enabled ||
-      state.indexedBlock == null ||
-      !validId(state.indexedBlock) ||
-      state.indexedTimestamp == null ||
-      !validId(state.indexedTimestamp) ||
-      BigInt(state.indexedTimestamp) === 0n
-    )
-      return c.json({ error: "booster_index_unavailable" }, 503);
-    const items = await recentBoosterOpenings(
-      pool,
-      schema,
-      deployment,
-      {
-        indexedBlock: state.indexedBlock,
-        indexedTimestamp: state.indexedTimestamp
-      },
-      monsterColumns,
-      Number(requestedLimit)
-    );
-    return c.json({ ...state, items });
+    return monsterSnapshot(async (state, client) => {
+      if (
+        !state.enabled ||
+        state.indexedBlock == null ||
+        !validId(state.indexedBlock) ||
+        state.indexedTimestamp == null ||
+        !validId(state.indexedTimestamp) ||
+        BigInt(state.indexedTimestamp) === 0n
+      )
+        return c.json({ error: "booster_index_unavailable" }, 503);
+      const items = await recentBoosterOpenings(
+        client ?? pool,
+        schema,
+        deployment,
+        {
+          indexedBlock: state.indexedBlock,
+          indexedTimestamp: state.indexedTimestamp
+        },
+        monsterColumns,
+        Number(requestedLimit)
+      );
+      await attachGrading(
+        client,
+        deployment,
+        state.indexedBlock,
+        items.map(({ monster }) => monster)
+      );
+      return c.json({ ...state, items });
+    });
   });
 
   const listMonsters = async (c: Context, owner?: string) => {
@@ -387,16 +452,17 @@ export function registerBoosterRoutes(
     const limit = Number(requestedLimit);
     const deployment = boosterDeployment();
     if (!deployment) return c.json({ error: "boosters_not_configured" }, 503);
-    const state = await snapshot();
-    if (
-      !state.enabled ||
-      state.indexedBlock === null ||
-      !validId(state.indexedBlock)
-    )
-      return c.json({ error: "booster_index_unavailable" }, 503);
-    // Keep the collection total independent of pagination and browsing filters.
-    // Both queries share the same deployment, visibility, and owner scope.
-    const scope = `FROM ${schema}.booster_monster m
+    return monsterSnapshot(async (state, client) => {
+      const db = client ?? pool;
+      if (
+        !state.enabled ||
+        state.indexedBlock === null ||
+        !validId(state.indexedBlock)
+      )
+        return c.json({ error: "booster_index_unavailable" }, 503);
+      // Keep the collection total independent of pagination and browsing filters.
+      // Both queries share the same deployment, visibility, and owner scope.
+      const scope = `FROM ${schema}.booster_monster m
        LEFT JOIN ${schema}.booster_card_facts f ON f.id=m.id
        JOIN ${schema}.booster_type p ON p.id=m.type_key AND p.registry=$1 AND p.engine=$2
        JOIN ${schema}.booster_original o ON o.id=m.original_key AND o.collection=$3
@@ -407,15 +473,14 @@ export function registerBoosterRoutes(
        WHERE m.collection=$3 AND NOT m.burned AND m.mint_block>0
          AND ((m.is_original AND m.id=o.id) OR (NOT m.is_original AND m.id<>o.id))
          AND m.mint_block<=$4::bigint AND ($5::text IS NULL OR m.owner=$5)`;
-    const scopeParams = [
-      deployment.registry,
-      deployment.engine,
-      deployment.monsters,
-      state.indexedBlock,
-      owner?.toLowerCase() ?? null
-    ];
-    const [result, count] = await Promise.all([
-      pool.query<BoosterMonster>(
+      const scopeParams = [
+        deployment.registry,
+        deployment.engine,
+        deployment.monsters,
+        state.indexedBlock,
+        owner?.toLowerCase() ?? null
+      ];
+      const result = await db.query<BoosterMonster>(
         `SELECT ${monsterColumns}, f.sequence ${scope}
          AND m.token_id::numeric>$6::numeric
          AND (NOT $8::boolean OR m.is_original)
@@ -430,29 +495,30 @@ export function registerBoosterRoutes(
           originalOnly === "true" ? null : (sequenceMin ?? null),
           originalOnly === "true" ? null : (sequenceMax ?? null)
         ]
-      ),
-      pool.query<{ total: string }>(
+      );
+      const count = await db.query<{ total: string }>(
         `SELECT count(*)::text AS total ${scope}`,
         scopeParams
+      );
+      const rows = result.rows;
+      if (
+        new Set(rows.map((item) => item.tokenId)).size !== rows.length ||
+        rows.some(
+          (item) =>
+            !validId(item.tokenId) ||
+            item.collection !== deployment.monsters ||
+            item.id !== boosterIdentity(deployment.monsters, item.tokenId)
+        )
       )
-    ]);
-    const rows = result.rows;
-    if (
-      new Set(rows.map((item) => item.tokenId)).size !== rows.length ||
-      rows.some(
-        (item) =>
-          !validId(item.tokenId) ||
-          item.collection !== deployment.monsters ||
-          item.id !== boosterIdentity(deployment.monsters, item.tokenId)
-      )
-    )
-      return c.json({ error: "booster_index_unavailable" }, 503);
-    const items = rows.slice(0, limit);
-    return c.json({
-      ...state,
-      items,
-      total: count.rows[0].total,
-      nextCursor: rows.length > limit ? items.at(-1)!.tokenId : null
+        return c.json({ error: "booster_index_unavailable" }, 503);
+      const items = rows.slice(0, limit);
+      await attachGrading(client, deployment, state.indexedBlock, items);
+      return c.json({
+        ...state,
+        items,
+        total: count.rows[0].total,
+        nextCursor: rows.length > limit ? items.at(-1)!.tokenId : null
+      });
     });
   };
   router.get("/boosters/monsters", (c) => listMonsters(c));
@@ -473,17 +539,20 @@ export function registerBoosterRoutes(
       );
       const item = result.rows[0];
       if (!item) return c.json({ error: "monster_not_found" }, 404);
-      const grading =
+      const grades =
         client && state.indexedBlock
           ? await readMonsterGrading(
               client,
               dependencies.schemaName,
               deployment,
               state.indexedBlock,
-              item
+              [item]
             )
           : null;
-      return c.json({ ...state, item: { ...item, grading } });
+      return c.json({
+        ...state,
+        item: { ...item, grading: grades?.get(item.tokenId) ?? null }
+      });
     };
     if (!pool.connect) return read();
     // A booster-only deployment or an unavailable portal projection must
