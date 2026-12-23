@@ -18,14 +18,13 @@ import { Radio } from "@/components/ui/radio";
 import {
   fetchAdventureCard,
   fetchDailyCrewDrawQuote,
-  type AdventureCard
+  type AdventurePickerCard
 } from "@/lib/evolution";
 import {
   crewCardUnavailable,
   dailyCrewLabels,
   dailyCrewImages,
-  fetchCrewAvailability,
-  fetchDailyCrew
+  fetchCrewAvailability
 } from "@/lib/dailyCrew";
 import { cn } from "@/lib/utils";
 import {
@@ -33,11 +32,14 @@ import {
   AdventureWallet,
   adventureButton
 } from "./AdventureCards";
+import type { useAdventureOverview } from "./useAdventureOverview";
 
 export function DailyCrewBuilder({
+  daily,
   onReview,
   busy
 }: {
+  daily: ReturnType<typeof useAdventureOverview>;
   onReview: (survivor: string, crew: CrewSelection) => void;
   busy: boolean;
 }) {
@@ -58,7 +60,7 @@ export function DailyCrewBuilder({
   latestWallet.current = { address, chainId, wallet: wallet.data };
   const [slot, setSlot] = useState(0);
   const slotButtons = useRef<(HTMLButtonElement | null)[]>([]);
-  const [selected, setSelected] = useState<(AdventureCard | null)[]>([
+  const [selected, setSelected] = useState<(AdventurePickerCard | null)[]>([
     null,
     null,
     null
@@ -68,12 +70,7 @@ export function DailyCrewBuilder({
   const [survivor, setSurvivor] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
-  const daily = useQuery({
-    queryKey: ["evolution", "daily-crew"],
-    queryFn: ({ signal }) => fetchDailyCrew(signal),
-    refetchInterval: 15000
-  });
-  const rules = daily.data;
+  const rules = daily.data?.crew;
   const availability = useQuery({
     queryKey: [
       "evolution",
@@ -180,7 +177,9 @@ export function DailyCrewBuilder({
   const labels = rules
     ? dailyCrewLabels(rules)
     : ["Today's color", "Diamond horn", "Today's species"];
-  const cards = crew.filter((card): card is AdventureCard => card !== null);
+  const cards = crew.filter(
+    (card): card is AdventurePickerCard => card !== null
+  );
   const requiresNewborn = Boolean(
     rules &&
       crew.every(
@@ -247,7 +246,7 @@ export function DailyCrewBuilder({
       setPreparing(false);
     }
   }
-  function choose(card: AdventureCard) {
+  function choose(card: AdventurePickerCard) {
     if (!rules) return;
     setError(null);
     const unavailable = crewCardUnavailable(card, rules.timestamp);

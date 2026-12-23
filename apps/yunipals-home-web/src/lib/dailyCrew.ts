@@ -6,7 +6,7 @@ import { tcgColors, tcgSpecies } from "@/lib/boosterCollectionGrid";
 import {
   evolutionRequest,
   fetchAdventureCards,
-  type AdventureView
+  type AdventurePickerCard
 } from "@/lib/evolution";
 
 export const dailyCrewSchema = z.object({
@@ -18,10 +18,6 @@ export const dailyCrewSchema = z.object({
   color: z.number().int().min(0).max(6),
   monsterType: z.number().int().min(0).max(11)
 });
-
-export async function fetchDailyCrew(signal?: AbortSignal) {
-  return dailyCrewSchema.parse(await evolutionRequest("/crew", signal));
-}
 
 const crewAvailabilitySchema = z.object({
   day: z.number().int().positive(),
@@ -96,7 +92,10 @@ export function dailyCrewImages(rules: DailyCrewRequirements) {
   ];
 }
 
-export function crewCardUnavailable(card: AdventureView, timestamp: number) {
+export function crewCardUnavailable(
+  card: AdventurePickerCard,
+  timestamp: number
+) {
   if (card.graded) return "Graded monsters cannot join an adventure.";
   if (
     card.reservedBy ||

@@ -1,7 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi
+} from "vitest";
 import { Hono } from "hono";
-import { zeroAddress, type Address } from "viem";
-import { EvolutionChain } from "../lib/evolution/chain.js";
+import type { EvolutionAssetRuntime } from "../lib/evolution/assets.js";
+import type { EvolutionReader } from "../../../packages/yunipals-indexer-server/src/evolution.js";
 import { crewAvailability } from "../lib/evolution/crewAvailability.js";
 import { registerEvolutionRoutes } from "../lib/evolution/routes.js";
 import type { EvolutionRuntime } from "../lib/evolution/runtime.js";
@@ -97,217 +107,290 @@ describe("crew availability", () => {
   });
 });
 
-describe("crew availability API", () => {
-  function fixture(birthCoverage = false) {
-    const cards = [card(1, 1), card(2, 2), card(3, 4, true)];
-    const candidate = vi.fn(
-      async (id: bigint): Promise<FusionCandidate | null> =>
-        cards[Number(id) - 1] ?? null
-    );
-    const fullCard = vi.fn(() => {
-      throw Error("Full card hydration must not run");
-    });
-    const db = {
-      query: vi.fn(async (_sql: string, _params: unknown[]) => ({
-        rows: cards.map((c) => ({ token: c.tokenId }))
-      }))
-    };
-    const runtime = {
-      store: { deployment: "fixture" },
-      reader: {
-        snapshot: async (fn: (db: unknown, ctx: unknown) => unknown) =>
-          fn(db, {
-            release: {
-              manifest: {
-                sources: birthCoverage
-                  ? [
-                      {
-                        enabled: true,
-                        address: owner,
-                        events: ["CardFactsRecorded"]
-                      }
-                    ]
-                  : []
-              }
-            },
-            deployment: "fixture",
-            schema: '"fixture"',
-            cards: owner,
-            ownershipSourceId: "boosters:boostermonsters",
-            adventures: owner,
-            block: 100n,
-            hash,
-            timestamp: day * 86400 + 100
-          })
-      },
-      chain: {
-        crewCandidate: candidate,
-        card: fullCard,
-        client: {
-          getBlock: async () => ({
-            number: 100n,
-            hash,
-            timestamp: BigInt(day * 86400 + 100)
-          }),
-          readContract: async ({ functionName }: { functionName: string }) =>
-            functionName === "crewMode" ? true : [1n, 1, 3, true]
-        }
+describe("indexed adventure picker and crew availability", () => {
+  const db = new PGlite();
+  const app = new Hono();
+  const cards = "0x" + "3".repeat(40);
+  const grading = "0x" + "4".repeat(40);
+  const source = "boosters:boostermonsters";
+  const deployment = "8453:" + owner;
+  const ctx = {
+    release: {
+      id: "fixture",
+      schema: "fixture",
+      manifest: {
+        sources: [
+          {
+            id: source,
+            address: cards,
+            enabled: true,
+            events: ["CardFactsRecorded"]
+          },
+          { id: "portals:8453:grading", address: grading, enabled: true }
+        ]
       }
-    } as unknown as EvolutionRuntime;
-    const app = new Hono();
-    registerEvolutionRoutes(app, {
-      enabled: () => true,
-      runtime: async () => runtime
-    });
-    return { app, cards, candidate, fullCard, db };
-  }
-  it("returns missing requirements without loading artwork/history or full wallet pages", async () => {
-    const f = fixture();
-    f.cards.pop();
-    const res = await f.app.request(
-      `/v1/evolution/crew/availability?owner=${owner}&day=${day}`
+    },
+    deployment,
+    schema: "fixture",
+    cards,
+    ownershipSourceId: source,
+    adventures: owner,
+    evolution: owner,
+    block: 100n,
+    hash,
+    timestamp: day * 86400 + 100
+  };
+  const query = vi.fn((sql: string, params: unknown[]) =>
+    db.query(sql, params)
+  );
+  const reader = {
+    snapshot: async (fn: (db: unknown, ctx: unknown) => unknown) =>
+      fn({ query }, ctx)
+  } as unknown as EvolutionReader;
+  const supportsSingularity = vi.fn(async () => false);
+  const runtime = vi.fn(
+    async () =>
+      ({
+        store: { deployment },
+        chain: {
+          supportsSingularity,
+          client: { getBlock: async () => ({ hash }) }
+        }
+      }) as unknown as EvolutionRuntime
+  );
+  registerEvolutionRoutes(app, {
+    enabled: () => true,
+    runtime,
+    assetRuntime: () => ({ reader }) as EvolutionAssetRuntime
+  });
+  const picker = (params = "") =>
+    app.request(`/v1/evolution/owners/${owner}?view=picker${params}`);
+  const availability = (date = day, account = owner) =>
+    app.request(`/v1/evolution/crew/availability?owner=${account}&day=${date}`);
+  async function event(name: string, args: object, block = 90) {
+    const [id, address] = name.startsWith("Grading")
+      ? ["portals:8453:grading", grading]
+      : name.includes("Crew")
+        ? ["evolution:8453:adventures", owner]
+        : [source, cards];
+    await db.query(
+      "INSERT INTO fixture.canonical_event VALUES ($1,8453,$2,$3,$4,$5,0,0)",
+      [id, address, name, JSON.stringify(args), block]
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      canFormCrew: false,
-      missingSlots: [2],
-      needsNewborn: true,
+  }
+  async function state(token: string, value: object, block = 90) {
+    await db.query(
+      "INSERT INTO fixture.evolution_projection_version VALUES ($1,'card',$2,$3,$4,0,0)",
+      [deployment, deployment + ":card:" + token, JSON.stringify(value), block]
+    );
+  }
+  beforeAll(async () => {
+    await db.exec(`CREATE SCHEMA fixture;
+      CREATE TABLE fixture.chain_block(chain_id integer,block_number bigint,block_hash text);
+      INSERT INTO fixture.chain_block VALUES (8453,100,'${hash}');
+      CREATE TABLE fixture.canonical_event(source_id text, chain_id integer, address text,
+        name text, args text, block_number bigint, transaction_index integer, log_index integer);
+      CREATE TABLE fixture.evolution_projection_version(deployment text,domain text,entity text,value jsonb,block_number bigint,transaction_index integer,log_index integer);
+      CREATE TABLE fixture.booster_type(id text,pack_type_id text,metadata_base_uri text);
+      CREATE TABLE fixture.booster_monster(id text,token_id text,original_key text,variant_id integer,monster_type integer,color integer,horn integer,glitter integer,is_original boolean,mint_block bigint,type_key text);
+      INSERT INTO fixture.booster_type VALUES ('pack','1','https://example.test/');`);
+    await event("CrewAdventuresEnabled", {});
+    await event("DailyCrewRequested", { day, requestId: "5" });
+    await event("DailyCrewReady", { ...rules, requestId: "5" });
+    for (let i = 1; i <= 15; i++) {
+      const tokenId = String(i);
+      await event("Transfer", { tokenId, to: owner });
+      await event("CardFactsRecorded", {
+        tokenId,
+        sequence: i,
+        mintedAt: day * 86400 + (i === 3 ? 1 : -1)
+      });
+      await db.query(
+        "INSERT INTO fixture.booster_monster VALUES ($1,$2,$3,42,$4,$5,$6,0,false,1,'pack')",
+        [
+          `8453:${cards}:${tokenId}`,
+          tokenId,
+          `8453:${cards}:1`,
+          i === 3 ? 3 : 1,
+          i === 1 ? 1 : 2,
+          i === 2 ? 2 : 1
+        ]
+      );
+    }
+  }, 15000);
+  beforeEach(async () => {
+    await db.exec("BEGIN");
+    ctx.block = 100n;
+    ctx.hash = hash;
+    vi.clearAllMocks();
+  });
+  afterEach(async () => {
+    await db.exec("ROLLBACK");
+  });
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it("uses four SQL queries for twelve cards and pins later pages to the same branch", async () => {
+    await event("Transfer", { tokenId: "13", to: grading }, 101);
+    await state("14", { reservedBy: owner }, 101);
+    await event("GradingCompleted", { tokenId: "15", requestId: "7" }, 101);
+    const first = await (await picker()).json();
+    expect(first.cards).toHaveLength(12);
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(first.cards[0]).not.toHaveProperty("history");
+    ctx.block = 101n;
+    ctx.hash = "0x" + "7".repeat(64);
+    const after = "&after=" + first.nextAfter;
+    expect(await (await picker(after)).json()).toMatchObject({
+      block: "100",
+      hash,
+      nextAfter: null,
+      cards: [
+        { tokenId: "13", owner },
+        { tokenId: "14", reservedBy: null },
+        { tokenId: "15", graded: false }
+      ]
+    });
+    expect((await picker(after + "&compatibleWith=1")).status).toBe(409);
+    await db.exec("UPDATE fixture.chain_block SET block_hash='changed'");
+    expect((await picker(after)).status).toBe(409);
+    expect(runtime).not.toHaveBeenCalled();
+  });
+  it("matches adjacent cards across pages and excludes graded and reserved partners", async () => {
+    const match = "&compatibleWith=13";
+    const first = await (await picker(match)).json();
+    expect(first.cards.map((c: { tokenId: string }) => c.tokenId)).toEqual([
+      "12"
+    ]);
+    const next = await (
+      await picker(match + "&after=" + first.nextAfter)
+    ).json();
+    expect(next.cards.map((c: { tokenId: string }) => c.tokenId)).toEqual([
+      "14"
+    ]);
+    await state("12", { reservedBy: owner });
+    await event("GradingCompleted", { tokenId: "14", requestId: "7" });
+    expect((await (await picker(match)).json()).cards).toEqual([]);
+    expect(
+      (await (await picker(match + "&after=" + first.nextAfter)).json()).cards
+    ).toEqual([]);
+    expect(runtime).not.toHaveBeenCalled();
+  });
+  it("matches second fusions by ordered ancestry and uses the latest indexed metadata", async () => {
+    await db.exec(
+      `UPDATE fixture.booster_monster SET original_key='8453:${cards}:9' WHERE token_id='9'`
+    );
+    for (const [token, sources] of [
+      ["1", ["2", "3"]],
+      ["4", ["5", "6"]],
+      ["7", ["9", "8"]]
+    ] as const) {
+      await state(token, {
+        level: 1,
+        sources,
+        sourceCount: 2,
+        metadataURI: "https://example.test/fused.json"
+      });
+    }
+    const result = await (await picker("&compatibleWith=1")).json();
+    expect(result.cards).toMatchObject([
+      {
+        tokenId: "7",
+        level: 1,
+        metadataURI: "https://example.test/fused.json",
+        sources: [{ tokenId: "9" }, { tokenId: "8" }]
+      }
+    ]);
+    expect(runtime).not.toHaveBeenCalled();
+  });
+  it("distinguishes unsupported cards from missing index coverage", async () => {
+    await db.exec(
+      `DELETE FROM fixture.canonical_event WHERE name='CardFactsRecorded' AND args::jsonb->>'tokenId'='1'`
+    );
+    const page = await (await picker()).json();
+    expect(page.cards).toHaveLength(11);
+    await db.exec("DELETE FROM fixture.booster_monster WHERE token_id='2'");
+    expect((await picker()).status).toBe(503);
+    expect((await availability()).status).toBe(503);
+    expect(runtime).not.toHaveBeenCalled();
+  });
+  it("stops at the first successful crew batch and fails closed on missing source coverage", async () => {
+    await db.exec(`INSERT INTO fixture.canonical_event
+      SELECT '${source}',8453,'${cards}','Transfer',
+        json_build_object('tokenId',n::text,'to','${owner}')::text,90,0,n
+      FROM generate_series(16, 200) AS n`);
+    expect(await (await availability()).json()).toMatchObject({
+      canFormCrew: true
+    });
+    expect(query).toHaveBeenCalledTimes(6);
+    const events = ctx.release.manifest.sources[0].events!;
+    try {
+      events.pop();
+      expect((await availability()).status).toBe(503);
+      expect((await picker()).status).toBe(503);
+    } finally {
+      events.push("CardFactsRecorded");
+    }
+    expect(runtime).not.toHaveBeenCalled();
+  });
+  it("only checks the collection policy for possible Singularity pairs", async () => {
+    await db.exec(`UPDATE fixture.booster_monster SET original_key='8453:${cards}:9', color=1 WHERE token_id='9';
+      UPDATE fixture.canonical_event SET args=jsonb_set(args::jsonb,'{sequence}','1')::text
+      WHERE name='CardFactsRecorded' AND args::jsonb->>'tokenId'='9'`);
+    const match = "&compatibleWith=1";
+    expect((await (await picker(match)).json()).cards).toHaveLength(1);
+    expect(supportsSingularity).toHaveBeenCalledExactlyOnceWith(100n);
+    supportsSingularity.mockResolvedValueOnce(true);
+    expect((await (await picker(match)).json()).cards).toMatchObject([
+      { tokenId: "2" },
+      { tokenId: "9" }
+    ]);
+    supportsSingularity.mockRejectedValueOnce(new Error("RPC unavailable"));
+    expect((await picker(match)).status).toBe(503);
+  });
+  it("uses the indexed daily draw, skips missing birth days and rejects stale or invalid requests", async () => {
+    expect((await availability(day + 1)).status).toBe(409);
+    expect((await availability(day, "bad")).status).toBe(400);
+    expect(await (await availability()).json()).toMatchObject({
+      canFormCrew: true,
       day
     });
-    expect(f.fullCard).not.toHaveBeenCalled();
-    expect(f.candidate).toHaveBeenCalledWith(1n, 100n, day * 86400 + 100);
-    expect(f.db.query.mock.calls[0][1]).toEqual([
-      owner,
-      "100",
-      owner,
-      "boosters:boostermonsters"
-    ]);
-  });
-  it("reports a missing newborn from indexed facts without reading any cards", async () => {
-    const f = fixture(true);
-    f.db.query.mockImplementation(async (sql: string) => ({
-      rows: sql.includes("CardFactsRecorded")
-        ? []
-        : f.cards.map((c) => ({ token: c.tokenId }))
-    }));
-    const response = await f.app.request(
-      `/v1/evolution/crew/availability?owner=${owner}&day=${day}`
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      canFormCrew: false,
+    await event("Transfer", { tokenId: "3", to: grading }, 95);
+    query.mockClear();
+    expect(await (await availability()).json()).toMatchObject({
       needsNewborn: true,
-      missingSlots: []
+      canFormCrew: false
     });
-    expect(f.candidate).not.toHaveBeenCalled();
-    expect(f.fullCard).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(runtime).not.toHaveBeenCalled();
   });
-  it("excludes unavailable cards and fails honestly on RPC errors or stale days", async () => {
-    const f = fixture();
-    f.candidate.mockResolvedValue(null);
-    expect(
-      await (
-        await f.app.request(
-          `/v1/evolution/crew/availability?owner=${owner}&day=${day}`
-        )
-      ).json()
-    ).toMatchObject({ missingSlots: [0, 1, 2], canFormCrew: false });
-    f.candidate.mockRejectedValue(new Error("RPC unavailable"));
-    expect(
-      (
-        await f.app.request(
-          `/v1/evolution/crew/availability?owner=${owner}&day=${day}`
-        )
-      ).status
-    ).toBe(503);
-    expect(
-      (
-        await f.app.request(
-          `/v1/evolution/crew/availability?owner=${owner}&day=${day + 1}`
-        )
-      ).status
-    ).toBe(409);
-    expect(
-      (
-        await f.app.request(
-          `/v1/evolution/crew/availability?owner=bad&day=${day}`
-        )
-      ).status
-    ).toBe(400);
-  });
-  it("stops checking further cards as soon as a complete crew is proven", async () => {
-    const f = fixture();
-    for (let i = 4; i <= 30; i++) f.cards.push(card(i, 7));
-    const res = await f.app.request(
-      `/v1/evolution/crew/availability?owner=${owner}&day=${day}`
-    );
-    expect(await res.json()).toMatchObject({ canFormCrew: true });
-    expect(f.candidate).toHaveBeenCalledTimes(12);
-  });
-});
-
-describe("lightweight crew candidate reads", () => {
-  it("excludes grades, reservations, locks, cooldowns and every pending action before loading traits", async () => {
-    let blocked = "";
-    const readContract = vi.fn(
-      async ({
-        functionName,
-        address
-      }: {
-        functionName: string;
-        address: string;
-      }) => {
-        if (
-          functionName === "hasCompletedGrade" ||
-          functionName === "transferLocked"
-        )
-          return blocked === functionName;
-        if (functionName === "cardReservation")
-          return blocked === functionName ? owner : zeroAddress;
-        if (functionName === "nextAdventureAt")
-          return blocked === functionName ? 101n : 100n;
-        if (functionName === "pendingRequest")
-          return blocked === address ? 1n : 0n;
-        throw Error("Unexpected full-card read: " + functionName);
-      }
-    );
-    const addresses = [1, 2, 3, 4].map(
-      (n) => `0x${String(n).repeat(40)}` as Address
-    );
-    const chain = new EvolutionChain(
-      { readContract } as unknown as ConstructorParameters<
-        typeof EvolutionChain
-      >[0],
-      addresses[0],
-      addresses[1],
-      addresses[2],
-      addresses[3]
-    );
-    const sources = vi
-      .spyOn(chain, "sources")
-      .mockResolvedValue(card(1, 7, true).sources);
-    for (const reason of [
-      "hasCompletedGrade",
-      "transferLocked",
-      "cardReservation",
-      "nextAdventureAt",
-      ...addresses.slice(1)
+  it("rejects locks, cooldowns, reservations and pending or completed actions", async () => {
+    let block = 91;
+    for (const value of [
+      { reservedBy: owner },
+      { pendingEvolution: "1" },
+      { pendingAdventure: "1" },
+      { transferLocked: true },
+      { nextAdventureAt: String(ctx.timestamp + 1) }
     ]) {
-      blocked = reason;
-      expect(await chain.crewCandidate(1n, 100n, 100)).toBeNull();
+      await state("3", value, block++);
+      expect(await (await availability()).json()).toMatchObject({
+        canFormCrew: false,
+        missingSlots: [2]
+      });
     }
-    expect(sources).not.toHaveBeenCalled();
-    blocked = "";
-    expect(await chain.crewCandidate(1n, 100n, 100)).toMatchObject({
-      tokenId: "1",
-      level: 0
+    await state("3", { nextAdventureAt: String(ctx.timestamp) }, block++);
+    expect(await (await availability()).json()).toMatchObject({
+      canFormCrew: true
     });
-    expect(sources).toHaveBeenCalledWith(1n, 100n);
-    expect(
-      readContract.mock.calls.every(
-        ([call]) =>
-          (call as typeof call & { blockNumber: bigint }).blockNumber === 100n
-      )
-    ).toBe(true);
+    for (const name of ["GradingRequested", "GradingCompleted"]) {
+      await event(name, { tokenId: "3", requestId: "7" }, block++);
+      expect(await (await availability()).json()).toMatchObject({
+        canFormCrew: false,
+        missingSlots: [2]
+      });
+    }
+    expect(runtime).not.toHaveBeenCalled();
   });
 });
