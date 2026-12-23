@@ -26,13 +26,13 @@ let ready = true,
   indexedBlock: string | null = "500",
   indexedTimestamp: string | null = "1800000500";
 const app = new Hono();
-registerBoosterRoutes(app, {
+const options = {
   schemaName: "recent_source",
   pool: { query } as never,
   readSnapshot: async () =>
     ready
       ? {
-          ready: true,
+          ready: true as const,
           indexedBlock: indexedBlock!,
           indexedTimestamp: indexedTimestamp!,
           indexedBlockHash: null,
@@ -40,8 +40,9 @@ registerBoosterRoutes(app, {
           buildId: "recent-fixture",
           lastBoosterEvent: null
         }
-      : { ready: false, reason: "booster_index_catching_up" }
-});
+      : ({ ready: false, reason: "booster_index_catching_up" } as const)
+} as const;
+registerBoosterRoutes(app, options);
 const url = "/v1/boosters/recent-openings",
   key = (id: string) => boosterIdentity(engine, id),
   tokenKey = (id: string) => boosterIdentity(collection, id),
@@ -481,4 +482,143 @@ describe("recent completed packs use real SQL and exact journal provenance", () 
     expect(await items()).toEqual([]);
     expect(query).toHaveBeenCalledTimes(1);
   });
+});
+
+it("batches artwork for visible collection cards, owned cards and opening covers only", async () => {
+  const grading = foreign,
+    portals = bob,
+    evolution = "0x8888888888888888888888888888888888888888";
+  const hash = blockHash(100);
+  await request("1", ["1"], { block: 450 });
+  await request("2", ["3", "2"], { opening: false, original: "1", block: 460 });
+  await db.exec(`
+    CREATE TABLE recent_source.booster_card_facts(id text PRIMARY KEY,sequence int);
+    CREATE TABLE recent_source.portal_eligibility_config(id text PRIMARY KEY,collection text,cards text);
+    CREATE TABLE recent_source.portal_eligibility_pending(id text PRIMARY KEY);
+    CREATE TABLE recent_source.portal_projection(id text PRIMARY KEY,value json);
+    CREATE TABLE recent_source.evolution_projection(id text PRIMARY KEY,value json);
+    CREATE TABLE recent_source.indexer_source(id text PRIMARY KEY,definition text);
+    CREATE TABLE recent_source.canonical_event(source_id text,block_number bigint,transaction_index int,log_index int);
+  `);
+  for (const [id, address, events] of [
+    ["boosters:boostermonsters", collection, ["CardFactsRecorded"]],
+    ["boosters:boosterregistry", registry, ["TypeActivated"]],
+    ["boosters:boosterengine", engine, ["RequestCompleted"]],
+    ["portals:8453:collection", portals, ["PortalMinted"]],
+    [
+      "portals:8453:grading",
+      grading,
+      ["Initialized", "GradingRequested", "GradingCompleted"]
+    ],
+    ["evolution:8453:cards", collection, ["FusionMinted"]],
+    ["evolution:8453:adventures", wrapper, ["AdventureRequested"]],
+    ["evolution:8453:evolution", evolution, ["EvolutionRequested"]]
+  ])
+    await db.query("INSERT INTO recent_source.indexer_source VALUES($1,$2)", [
+      id,
+      JSON.stringify({ enabled: true, address, events })
+    ]);
+  await db.query(
+    "INSERT INTO recent_source.portal_eligibility_config VALUES($1,$2,$3)",
+    [grading, portals, collection]
+  );
+  await db.query("INSERT INTO recent_source.portal_projection VALUES($1,$2)", [
+    `8453:${portals}:${grading}:request:1`,
+    JSON.stringify({ token_id: "3", completed_version: "1" })
+  ]);
+  await db.query(
+    "INSERT INTO recent_source.evolution_projection VALUES($1,$2)",
+    [`8453:${evolution}:card:1`, JSON.stringify({ metadataHash: hash })]
+  );
+
+  const batches: unknown[] = [];
+  const client = {
+    query: (sql: string, params?: unknown[]) => {
+      if (sql.includes("WITH completed AS")) batches.push(params?.[3]);
+      return db.query(
+        sql.startsWith("BEGIN ISOLATION") ? "BEGIN" : sql,
+        params
+      );
+    },
+    release: () => {}
+  };
+  const indexed = new Hono();
+  registerBoosterRoutes(indexed, {
+    ...options,
+    pool: { connect: async () => client, query } as never
+  });
+  async function get(path: string) {
+    const res = await indexed.request(path);
+    expect(res.status).toBe(200);
+    return (await res.json()).items;
+  }
+  const evolved = {
+    tokenId: "1",
+    grading: { completed: false, evolutionMetadataHash: hash }
+  };
+  const original = {
+    tokenId: "2",
+    grading: { completed: false, evolutionMetadataHash: null }
+  };
+  const graded = {
+    tokenId: "3",
+    grading: { completed: true, evolutionMetadataHash: null }
+  };
+  expect(await get("/v1/boosters/monsters?limit=2")).toMatchObject([
+    evolved,
+    original
+  ]);
+  expect(await get(`/v1/owners/${alice}/booster-monsters`)).toMatchObject([
+    evolved,
+    original,
+    graded
+  ]);
+  expect(await get(url)).toMatchObject([
+    { monster: graded },
+    { monster: evolved }
+  ]);
+  expect(batches).toEqual([
+    ["1", "2"],
+    ["1", "2", "3"],
+    ["3", "1"]
+  ]);
+
+  await db.exec(
+    "INSERT INTO recent_source.canonical_event VALUES('portals:8453:grading',501,0,0)"
+  );
+  expect(await get(url + "?limit=1")).toMatchObject([
+    { monster: { tokenId: "3", grading: null } }
+  ]);
+  await db.exec(
+    "TRUNCATE recent_source.canonical_event; DROP TABLE recent_source.portal_projection"
+  );
+  expect(await get(url + "?limit=1")).toMatchObject([
+    { monster: { tokenId: "3", grading: null } }
+  ]);
+  expect(batches.slice(3)).toEqual([["3"]]);
+
+  ready = false;
+  expect((await indexed.request(url)).status).toBe(503);
+});
+
+it("retains the legacy booster checkpoint when Ponder metadata is absent", async () => {
+  await request("1", ["1"]);
+  await db.exec(`
+    CREATE TABLE recent_source.booster_checkpoint(id text,block_number bigint,block_hash text,timestamp bigint);
+    INSERT INTO recent_source.booster_checkpoint VALUES('8453',500,null,1800000500);
+    CREATE TABLE recent_source.booster_engine_state(id text,paused boolean);
+  `);
+  const legacy = new Hono();
+  registerBoosterRoutes(legacy, {
+    schemaName: options.schemaName,
+    pool: {
+      query,
+      connect: async () => ({ query, release: () => {} })
+    } as never
+  });
+  const result = await legacy.request(url);
+  expect(result.status).toBe(200);
+  expect((await result.json()).items).toMatchObject([
+    { monster: { tokenId: "1", grading: null } }
+  ]);
 });

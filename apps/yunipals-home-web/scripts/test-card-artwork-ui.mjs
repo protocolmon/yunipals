@@ -50,11 +50,23 @@ function IndexedDetail(){
 }
 function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
 function ArtworkExamples(){const[image,setImage]=React.useState('/loading-card.svg');window.__image=setImage;return <main className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6"><article id="full-card"><BoosterCardViewer artwork={{image,name:'Full card'}}/></article><article id="static-card"><ExpandableCardArtwork image={image} label="Static card"/></article></main>;}
+function thumbnailCard(tokenId) {
+ const collection='0x2222222222222222222222222222222222222222';
+ const card={collection,tokenId};
+ const grading={chainId:8453,cards:collection,grading:environment.portalGrading,completed:true,canGrade:false,evolution:null,evolutionMetadataHash:null};
+ if(location.search!=='?collection' || Number(tokenId)<=4) return {...card,grading};
+ if(tokenId==='5')return {...card,grading:{...grading,completed:false,evolutionMetadataHash:'0x'+'b'.repeat(64)}};
+ if(tokenId==='6')return card;
+ if(tokenId==='7')return {...card,grading:{...grading,chainId:1}};
+ if(tokenId==='8')return {...card,grading:null};
+ if(tokenId==='9')return {...card,grading:{...grading,cards:environment.portalGrading}};
+ return {...card,grading:{...grading,completed:false,canGrade:true}};
+}
 const ids=Array.from({length:location.search==='?collection'?24:2},(_,i)=>String(i+1));
 if(location.search==='?viewers')createRoot(document.getElementById('root')).render(<ArtworkExamples/>);
 else if(location.search==='?indexed')createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}><IndexedDetail/></QueryClientProvider></MemoryRouter>);
 else createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
-<div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{ids.map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
+<div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{ids.map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={thumbnailCard(tokenId)} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
 {location.search!=='?collection'&&<ActionPreview/>}</QueryClientProvider></MemoryRouter>);
 `
 };
@@ -123,7 +135,7 @@ try {
   });
   let originalFail = false,
     statusFail = true,
-    gradedFail = false,
+    gradedFail = true,
     gradedVersion = "2",
     historyCount;
   let releaseStatus;
@@ -250,6 +262,7 @@ try {
     "PASS original artwork remains available during grading outage; loader covers image download"
   );
   statusFail = false;
+  gradedFail = false;
   await page.evaluate(() => window.refresh());
   await page.waitForFunction(() =>
     [...document.querySelectorAll('img[alt^="Yunipal #"]')].every((img) =>
@@ -668,28 +681,53 @@ try {
   const cardsGate = new Promise((resolve) => {
     releaseCards = resolve;
   });
-  const requested = new Set();
-  await page.route("**/v1/portals/cards/*.json", async (route) => {
-    requested.add(route.request().url());
-    await cardsGate;
-    return route.fulfill({
-      json: metadata("Graded", origin + "graded.svg", "1")
-    });
+  const requested = [];
+  const evolved = "/v1/evolution/assets/" + "b".repeat(64) + ".json";
+  const publishedPath = (id) => `/v1/portals/cards/${id}.json?view=published`;
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname + url.search;
+    if (path === "/status" || path.startsWith("/v1/")) {
+      requested.push(path);
+      await cardsGate;
+      const image =
+        path === evolved
+          ? "serum"
+          : path === publishedPath(4)
+            ? "promo"
+            : "graded";
+      return route.fulfill({
+        json: metadata(image, origin + image + ".svg", "1")
+      });
+    }
+    if (["/serum.svg", "/promo.svg"].includes(path))
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"/>'
+      });
+    return route.fallback();
   });
-  const thirdCard = page.waitForRequest("**/v1/portals/cards/3.json");
+  const thirdCard = page.waitForRequest(origin + publishedPath(3).slice(1));
   await page.goto(origin + "?collection");
   await page.waitForFunction(
     () => document.querySelectorAll('img[src$="/original.svg"]').length === 24
   );
   await thirdCard;
-  assert.equal(requested.size, 3);
+  assert.equal(requested.length, 3);
   releaseCards();
   await page.waitForFunction(
-    () => document.querySelectorAll('img[src$="/graded.svg"]').length === 24
+    () =>
+      document.querySelectorAll('img[src$="/graded.svg"]').length === 3 &&
+      document.querySelector('img[alt="Yunipal #4"][src$="/promo.svg"]') &&
+      document.querySelector('img[alt="Yunipal #5"][src$="/serum.svg"]')
   );
-  assert.equal(requested.size, 24);
+  assert.equal(await page.locator('img[src$="/original.svg"]').count(), 19);
+  assert.deepEqual(
+    requested.sort(),
+    [...[1, 2, 3, 4].map(publishedPath), evolved].sort()
+  );
   console.log(
-    "PASS a full collection loads original artwork while grading requests run three at a time"
+    "PASS 24 thumbnails use only four published grades and one immutable evolution file with no status or live metadata requests"
   );
   assert.deepEqual(errors, []);
 } finally {

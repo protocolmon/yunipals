@@ -68,7 +68,9 @@ export function useBoosterArtwork(
 ) {
   const thumbnail = display === "thumbnail";
   const inspect = Boolean(environment.portalsEnabled && card && uri);
-  const indexed = !thumbnail && card?.grading !== undefined;
+  // Older list responses can omit grading. Never turn a missing snapshot
+  // into a queue of live metadata requests for every card on the page.
+  const indexed = thumbnail || card?.grading !== undefined;
   const inspectPortal = inspect && !indexed;
   const status = useQuery({
     queryKey: ["portals", "active"],
@@ -82,7 +84,7 @@ export function useBoosterArtwork(
     networkMode: "always"
   });
   const deployment = indexed
-    ? (card.grading ?? null)
+    ? (card?.grading ?? null)
     : status.data?.enabled
       ? status.data.deployment
       : null;
@@ -98,10 +100,12 @@ export function useBoosterArtwork(
   const grading =
     indexed &&
     portalCard &&
+    typeof card?.grading?.completed === "boolean" &&
     (!environment.evolutionEnabled ||
       !environment.evolutionAddress ||
-      card.grading?.evolution?.toLowerCase() ===
-        environment.evolutionAddress.toLowerCase())
+      (typeof card.grading.evolution === "string" &&
+        card.grading.evolution.toLowerCase() ===
+          environment.evolutionAddress.toLowerCase()))
       ? card.grading
       : null;
   const hash = grading?.evolutionMetadataHash;
@@ -126,18 +130,13 @@ export function useBoosterArtwork(
     ? grading?.completed
       ? `${metadata}?view=published`
       : evolutionUri
-    : thumbnail
-      ? metadata
-      : `${metadata}?view=artwork`;
-  // Overlap one detail lookup with deployment discovery. Keep collection
-  // requests gated so a disabled portal never starts a queue of thumbnails.
+    : `${metadata}?view=artwork`;
+  // Legacy detail requests can overlap deployment discovery.
   const checkingDeployment = inspectPortal && status.isPending;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
     queryFn: ({ signal }) => fetchGradedArtwork(source!, signal, thumbnail),
-    enabled: Boolean(
-      source && (portalCard || (!thumbnail && checkingDeployment))
-    ),
+    enabled: Boolean(source && (portalCard || checkingDeployment)),
     staleTime: thumbnail ? 30000 : 5000,
     retry: false,
     networkMode: "always",
@@ -151,9 +150,10 @@ export function useBoosterArtwork(
   // Keep successful artwork visible while a background refresh is unavailable.
   const graded = portalCard && source ? query.data : undefined;
   const data = selectMonsterArtwork(original.data, graded);
-  const error = data?.image
-    ? null
-    : original.error || (portalCard ? query.error : null);
+  const error =
+    data?.image || original.isPending
+      ? null
+      : original.error || (portalCard ? query.error : null);
   return {
     data,
     error,
@@ -163,7 +163,7 @@ export function useBoosterArtwork(
         (!indexed || source || !grading) &&
         data?.image &&
         !graded?.image &&
-        (!status.data || status.error || portalCard)
+        (indexed || !status.data || status.error || portalCard)
     ),
     portalCard,
     isActionsPending: Boolean(

@@ -27,13 +27,16 @@ const ownerParameters = [
     schema: { type: "integer", minimum: 1, maximum: 100, default: 50 }
   }
 ];
+const artworkDescription =
+  "Each monster includes indexed grading and evolution artwork information in grading. A null value means the snapshot is unavailable. Use the original artwork in that case.";
 export const boosterOpenApiPaths = {
   "/v1/boosters/recent-openings": {
     get: {
       tags: ["Boosters"],
       summary: "Read recent completed purchase and daily-claim packs",
       description:
-        "One item per completed request, ordered by its RequestCompleted journal block/log descending, within the ready indexed prefix. All minted NFTs and their MonsterMinted witnesses must match the configured deployment, frozen type/rule, original, quantity and completion transaction. The cover is the request's first mint in log order. Partial, pending, forfeited, foreign or future requests are omitted. Burned or transferred historical covers remain eligible; mintedTo remains the actual recipient. No owner filter, RPC, artwork generation or transaction is triggered. Responses use no-store.",
+        "One item per completed request, ordered by its RequestCompleted journal block/log descending, within the ready indexed prefix. All minted NFTs and their MonsterMinted witnesses must match the configured deployment, frozen type/rule, original, quantity and completion transaction. The cover is the request's first mint in log order. Partial, pending, forfeited, foreign or future requests are omitted. Burned or transferred historical covers remain eligible; mintedTo remains the actual recipient. No owner filter, RPC, artwork generation or transaction is triggered. Responses use no-store. " +
+        artworkDescription,
       parameters: [
         {
           name: "limit",
@@ -144,7 +147,8 @@ export const boosterOpenApiPaths = {
       tags: ["Boosters"],
       summary: "Browse revealed booster monsters across all wallets",
       description:
-        "Returns unburned, minted NFTs only from the configured collection, registry and engine. Original/request membership and completed status are verified within the ready indexed prefix. Results use ascending numeric token IDs, with limit+1 pagination; nextCursor is the final returned token ID only when another page exists. Ownership does not restrict this public browse. No-store responses; existing owner-scoped routes are unchanged.",
+        "Returns unburned, minted NFTs only from the configured collection, registry and engine. Original/request membership and completed status are verified within the ready indexed prefix. Results use ascending numeric token IDs, with limit+1 pagination; nextCursor is the final returned token ID only when another page exists. Ownership does not restrict this public browse. Responses use no-store. " +
+        artworkDescription,
       parameters: [
         {
           name: "after",
@@ -230,6 +234,9 @@ export const boosterOpenApiPaths = {
         get: {
           tags: ["Boosters"],
           summary: `Read a wallet's booster ${resource}`,
+          ...(resource === "monsters"
+            ? { description: artworkDescription }
+            : {}),
           parameters: ownerParameters,
           responses: response
         }
