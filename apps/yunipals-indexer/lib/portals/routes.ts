@@ -79,6 +79,30 @@ const json = (value: unknown, status = 200) =>
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
   });
 
+async function requireCardOwner(
+  chain: PortalRuntime["chain"],
+  token: bigint,
+  block?: bigint
+) {
+  try {
+    await chain.owner(token, block);
+  } catch (error) {
+    const reverted =
+      error instanceof BaseError
+        ? error.walk((cause) => cause instanceof ContractFunctionRevertedError)
+        : null;
+    if (
+      reverted instanceof ContractFunctionRevertedError &&
+      reverted.data?.errorName === "ERC721NonexistentToken"
+    )
+      throw new PortalUserError(
+        "This card no longer exists. Its grading history remains available.",
+        404
+      );
+    throw error;
+  }
+}
+
 export function registerPortalRoutes(
   app: Hono,
   options: {
@@ -141,7 +165,7 @@ export function registerPortalRoutes(
   router.get("/v1/portals/cards/:file", async (c, next) => {
     const file = c.req.param("file");
     // The monster page only needs the published slab and grading state.
-    // Keep ordinary NFT metadata and unpublished cards on the live path.
+    // A missing publication alone cannot establish that a card is ungraded.
     if (file.endsWith(".json") && c.req.query("view") === "artwork") {
       const tokenId = uint.parse(file.slice(0, -5));
       const { store, assets } = await getArtifacts();
@@ -221,6 +245,25 @@ export function registerPortalRoutes(
   registerPortalMintRoutes(router, get);
   registerPortalEvidenceRoutes(router, get);
   registerGiftRoutes(router, get);
+  // A completed grade always increments the input version. For untouched
+  // cards we can skip history, ancestry, traits and promo enrichment entirely.
+  // Nonzero versions can also be serum or fusion art, so keep the full lookup.
+  router.get("/v1/portals/cards/:file", async (c, next) => {
+    const file = c.req.param("file");
+    if (!file.endsWith(".json") || c.req.query("view") !== "artwork")
+      return next();
+    const token = BigInt(uint.parse(file.slice(0, -5)));
+    const { chain } = await get();
+    const [[artwork, version]] = await Promise.all([
+      chain.input(token),
+      requireCardOwner(chain, token)
+    ]);
+    if (version !== 0n) return next();
+    return json({
+      image: artwork.uri,
+      yunipals: { version, historyCount: "0" }
+    });
+  });
   router.use("/v1/portals/cards/*", async (c, next) => {
     await next();
     if (!c.res.ok || !/\/cards\/[0-9]+(?:\.json)?$/.test(c.req.path)) return;
@@ -537,25 +580,7 @@ export function registerPortalRoutes(
             )?.id
         ).catch(() => null)
       });
-    try {
-      await chain.owner(token, card.asOfBlock);
-    } catch (error) {
-      const reverted =
-        error instanceof BaseError
-          ? error.walk(
-              (cause) => cause instanceof ContractFunctionRevertedError
-            )
-          : null;
-      if (
-        reverted instanceof ContractFunctionRevertedError &&
-        reverted.data?.errorName === "ERC721NonexistentToken"
-      )
-        throw new PortalUserError(
-          "This card no longer exists. Its grading history remains available.",
-          404
-        );
-      throw error;
-    }
+    await requireCardOwner(chain, token, card.asOfBlock);
     if (card.historyCount === 0n && card.evolution?.history.finish) {
       const controller = await chain.client.readContract({
         address: chain.deployment.cards,

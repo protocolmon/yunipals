@@ -218,7 +218,15 @@ export async function verifyPortalBrowser(context) {
   });
   const ungraded = await app.request("/v1/portals/cards/1.json?view=artwork");
   assert.equal(ungraded.status, 200);
-  assert.equal((await ungraded.json()).yunipals.historyCount, "0");
+  const previewBeforeGrading = await ungraded.json();
+  assert.deepEqual(previewBeforeGrading.yunipals, {
+    version: "0",
+    historyCount: "0"
+  });
+  assert.equal(previewBeforeGrading.image, (await chain.input(1n))[0].uri);
+  const fullMetadata = await app.request("/v1/portals/cards/1.json");
+  assert.equal(fullMetadata.status, 200);
+  assert.ok((await fullMetadata.json()).attributes.length);
   await page.goto(`${origin}/grading`);
   await page
     .getByRole("heading", { name: "The spell challenge", exact: true })

@@ -55,7 +55,7 @@ async function fetchGradedArtwork(
 }
 
 /** Variant artwork is immutable; an individual graded card's display is not.
- * Load original art independently; validate the deployment before graded art. */
+ * Only display graded artwork and actions after validating the deployment. */
 export function useBoosterArtwork(
   uri: string | undefined,
   card?: ArtworkCard,
@@ -94,10 +94,13 @@ export function useBoosterArtwork(
   // Keep the detail request independent of queued collection thumbnails.
   const metadata = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
   const source = thumbnail ? metadata : `${metadata}?view=artwork`;
+  // Overlap one detail lookup with deployment discovery. Keep collection
+  // requests gated so a disabled portal never starts a queue of thumbnails.
+  const checkingDeployment = inspect && status.isPending;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
     queryFn: ({ signal }) => fetchGradedArtwork(source, signal, thumbnail),
-    enabled: Boolean(portalCard),
+    enabled: portalCard || (!thumbnail && checkingDeployment),
     staleTime: thumbnail ? 30000 : 5000,
     retry: false,
     networkMode: "always",
@@ -121,9 +124,7 @@ export function useBoosterArtwork(
     ),
     portalCard,
     isActionsPending: Boolean(
-      inspect &&
-        ((!status.data && status.isPending) ||
-          (portalCard && !query.data && query.isPending))
+      checkingDeployment || (portalCard && query.isPending)
     ),
     actionsError: inspect
       ? status.error || (portalCard ? query.error : null)

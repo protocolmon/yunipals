@@ -392,8 +392,20 @@ try {
   stallStatus = true;
   allowGrade = false;
   published = true;
+  const earlyArtwork = availability.waitForResponse(
+    "**/v1/portals/cards/1.json?view=artwork",
+    { timeout: 3000 }
+  );
   await availability.reload();
+  await earlyArtwork;
   await availableSection.getByText("Checking grading options…").waitFor();
+  assert.equal(
+    await availableSection
+      .getByRole("link", { name: /View card history/ })
+      .count(),
+    0,
+    "The early artwork response must wait for deployment validation"
+  );
   await availableSection.getByRole("alert").waitFor({ timeout: 7500 });
   stallStatus = false;
   await availableSection.getByRole("button", { name: "Try again" }).click();
