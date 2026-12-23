@@ -44,6 +44,7 @@ import { registerEvolutionRoutes } from "../lib/evolution/routes.ts";
 import { PortalAssets } from "../lib/portals/assets.ts";
 import { PortalChain, portalJson } from "../lib/portals/chain.ts";
 
+const ownershipSourceId = "boosters:boostermonsters";
 const metadataBaseURI = "https://evolution.test/fixture/variants/";
 const singularity = process.env.EVOLUTION_TEST_SINGULARITY === "1";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -151,7 +152,7 @@ async function ingest(receipt) {
         receipt.transactionIndex,
         log.logIndex,
         log.address.toLowerCase() === cards.toLowerCase()
-          ? "boosters:boostermonsters"
+          ? ownershipSourceId
           : log.address.toLowerCase() === adventures.toLowerCase()
             ? "evolution:8453:adventures"
             : "evolution:8453:evolution"
@@ -453,10 +454,16 @@ try {
       hash: block.hash,
       timestamp: Number(block.timestamp),
       cards: cards.toLowerCase(),
-      ownershipSourceId: "boosters:boostermonsters",
+      ownershipSourceId,
       release: {
         manifest: {
           sources: [
+            {
+              id: ownershipSourceId,
+              address: cards.toLowerCase(),
+              enabled: true,
+              events: ["Transfer", "MonsterMinted", "CardFactsRecorded"]
+            },
             {
               id: "portals:8453:grading",
               address: grading.toLowerCase(),
@@ -514,6 +521,10 @@ try {
   assert.equal(requirements.enabled, true);
   const { crew } = await get("/overview");
   assert.deepEqual(crew, { ...requirements, timestamp: crew.timestamp });
+  const availability = await get(
+    `/crew/availability?owner=${account.address}&day=${day}`
+  );
+  assert.equal(availability.canFormCrew, true);
   const adventureQuote = await get(
     `/quote?kind=adventure&tokenId=1&crew=1,3,4&day=${day}&owner=${account.address}`
   );
@@ -772,6 +783,13 @@ try {
   assert.ok(enhanced.finish >= 1 && enhanced.finish <= 3);
   assert.equal(enhanced.history.finish, enhanced.finish);
   assert.equal(enhanced.graded, false);
+  const partners = await get(
+    `/owners/${account.address}?view=picker&compatibleWith=1`
+  );
+  assert.deepEqual(
+    partners.cards.map((card) => card.tokenId),
+    ["2"]
+  );
   await page.reload();
   await page
     .getByRole("region", { name: "Your Yunipal", exact: true })
