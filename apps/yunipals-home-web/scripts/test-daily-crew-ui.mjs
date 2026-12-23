@@ -83,11 +83,12 @@ const unavailableCards = [
   { transferLocked: true },
   { owner: "0x2222222222222222222222222222222222222222" }
 ].map((state, index) => ({ ...card(20 + index, 1, 2, 1), ...state }));
+const pickerCard = ({ artwork, historyHash, history, ...summary }) => summary;
 const modules = {
   "virtual:crew-wallet.ts": `const noRead=async()=>{window.__rpcReads=(window.__rpcReads??0)+1;throw Error('Unexpected browser RPC read')};const client={getTransactionReceipt:noRead,readContract:noRead,estimateFeesPerGas:noRead,simulateContract:async(tx)=>{window.__draw={day:String(tx.args[0]),value:String(tx.value)}},waitForTransactionReceipt:async()=>({status:'success'})};const wallet={getChainId:async()=>8453,getAddresses:async()=>['${owner}'],writeContract:async()=>{window.__drawSubmissions=(window.__drawSubmissions??0)+1;return '${hash}'}};export const useAccount=()=>({address:'${owner}',chainId:8453});export const usePublicClient=()=>client;export const useWalletClient=(opts)=>{if(location.pathname.startsWith('/adventures/cards/')&&opts?.query?.enabled!==false)throw Error('Unexpected wallet query');return {data:wallet}};export const useReadContract=()=>{throw Error('Unexpected contract read')};export const useSwitchChain=()=>({});`,
   "virtual:adventure-actions.ts": `export const useConnectModal=()=>({openConnectModal:()=>{}});`,
   "virtual:crew-art.tsx": `export const BoosterArtwork=({label})=><img width="240" height="320" src="/images/evolution/finishes/normal.webp" alt={label}/>;`,
-  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{useAdventureOverview}from'/src/pages/adventures/useAdventureOverview';import{AdventurePage}from'/src/pages/adventures/AdventurePage';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refreshAdventure=()=>query.invalidateQueries({queryKey:['evolution','card']});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution',location.pathname==='/__crew-detail'?'overview':'daily-crew']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements daily={useAdventureOverview()} {...props}/></div>;}function App(){const route=useLocation();return route.pathname.startsWith('/adventures/cards/')?<Routes><Route path='/adventures/cards/:tokenId' element={<AdventurePage/>}/></Routes>:route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
+  "virtual:crew-entry.tsx": `import React from 'react';import{createRoot}from'react-dom/client';import{MemoryRouter,useLocation,Routes,Route}from'react-router-dom';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{DailyCrewBuilder}from'/src/pages/adventures/DailyCrewBuilder';import{AdventureCrewRequirements}from'/src/pages/adventures/AdventureCrewRequirements';import{useAdventureOverview}from'/src/pages/adventures/useAdventureOverview';import{AdventurePage}from'/src/pages/adventures/AdventurePage';import{environment}from'/src/environment';import'/src/globals.css';environment.evolutionEnabled=true;environment.portalApiUrl='/fixture';environment.portalChainId=8453;environment.adventuresAddress='${owner}';const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});window.__refreshAdventure=()=>query.invalidateQueries({queryKey:['evolution','card']});window.__refresh=()=>query.invalidateQueries({queryKey:['evolution','overview']});function Detail(){const[props,setProps]=React.useState({card:${JSON.stringify(cards[0])},owned:true,open:true,busy:false});window.__detail=setProps;return <div className="mx-auto max-w-lg p-5"><AdventureCrewRequirements daily={useAdventureOverview()} {...props}/></div>;}function App(){const route=useLocation();return route.pathname.startsWith('/adventures/cards/')?<Routes><Route path='/adventures/cards/:tokenId' element={<AdventurePage/>}/></Routes>:route.pathname==='/__crew-detail'?<Detail/>:<DailyCrewBuilder daily={useAdventureOverview()} busy={false} onReview={(survivor,crew)=>window.__review={survivor,crew}}/>;}createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={[location.pathname+location.search]}><QueryClientProvider client={query}><App/></QueryClientProvider></MemoryRouter>);`
 };
 const cacheDir = await mkdtemp(join(tmpdir(), "crew-ui-"));
 const server = await createServer({
@@ -214,6 +215,10 @@ try {
       );
     }
     if (route.request().url().includes("/owners/")) {
+      assert.equal(
+        new URL(route.request().url()).searchParams.get("view"),
+        "picker"
+      );
       walletReads++;
       await walletGate;
       if (walletFailure) return route.fulfill({ status: 503, body: "" });
@@ -222,20 +227,12 @@ try {
         const index = after ? Number(after) : 0;
         return route.fulfill({
           json: {
-            cards: checkedWalletPages[index],
+            cards: checkedWalletPages[index].map(pickerCard),
             nextAfter:
               index + 1 < checkedWalletPages.length ? String(index + 1) : null
           }
         });
       }
-    }
-    if (route.request().url().endsWith("/crew")) {
-      await crewGate;
-      if (crewFailure)
-        return route.fulfill({
-          status: 503,
-          json: { error: "Fixture outage" }
-        });
     }
     if (route.request().url().includes("/crew/quote")) {
       drawQuotes++;
@@ -258,6 +255,7 @@ try {
       /\/cards\/(\d+)(?:\/view)?$/
     )?.[1];
     if (linkedId) {
+      assert.ok(route.request().url().endsWith("/view"));
       await cardGate;
       if (cardFailure)
         return route.fulfill({
@@ -276,14 +274,14 @@ try {
         }
       });
     }
+    assert.ok(route.request().url().includes("/owners/"));
+    const pageData = paginatedWallet
+      ? new URL(route.request().url()).searchParams.has("after")
+        ? { cards: [cards[0]], nextAfter: null }
+        : { cards: unavailableCards, nextAfter: "more" }
+      : { cards: [...cards, ...unavailableCards], nextAfter: null };
     return route.fulfill({
-      json: route.request().url().includes("/crew")
-        ? rules
-        : paginatedWallet
-          ? new URL(route.request().url()).searchParams.has("after")
-            ? { cards: [cards[0]], nextAfter: null }
-            : { cards: unavailableCards, nextAfter: "more" }
-          : { cards: [...cards, ...unavailableCards], nextAfter: null }
+      json: { ...pageData, cards: pageData.cards.map(pickerCard) }
     });
   });
   await page.goto(

@@ -130,6 +130,8 @@ const adventureViewSchema = evolutionCardSchema.omit({
   historyHash: true
 });
 export type AdventureView = z.infer<typeof adventureViewSchema>;
+const adventurePickerSchema = adventureViewSchema.omit({ history: true });
+export type AdventurePickerCard = z.infer<typeof adventurePickerSchema>;
 export async function fetchAdventureView(id: string, signal?: AbortSignal) {
   const view = z
     .object({
@@ -146,9 +148,12 @@ export async function fetchAdventureView(id: string, signal?: AbortSignal) {
   return view;
 }
 export async function fetchAdventureCard(id: string, signal?: AbortSignal) {
-  return z
-    .object({ card: evolutionCardSchema, timestamp: z.number() })
-    .parse(await evolutionRequest(`/cards/${id}`, signal));
+  const result = z
+    .object({ card: adventurePickerSchema, timestamp: z.number() })
+    .parse(await evolutionRequest(`/cards/${id}/view`, signal));
+  if (result.card.tokenId !== id)
+    throw new Error("Card details are not ready.");
+  return result;
 }
 export async function fetchDailyCrewDrawQuote(day: number) {
   const quote = z
@@ -182,9 +187,10 @@ export async function fetchAdventureCards(
   if (after) params.set("after", after);
   if (compatibleWith) params.set("compatibleWith", compatibleWith);
   if (portalId) params.set("portalId", portalId);
+  else params.set("view", "picker");
   return z
     .object({
-      cards: z.array(evolutionCardSchema),
+      cards: z.array(adventurePickerSchema),
       nextAfter: z.string().max(1000).nullable()
     })
     .parse(await evolutionRequest(`/owners/${owner}?${params}`, signal));

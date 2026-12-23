@@ -193,6 +193,7 @@ export function AdventurePage() {
             </figure>
           </section>
           <DailyCrewBuilder
+            daily={overview}
             busy={Boolean(actions.phase)}
             onReview={(survivor, crew) =>
               void actions.prepare("adventure", survivor, undefined, crew)

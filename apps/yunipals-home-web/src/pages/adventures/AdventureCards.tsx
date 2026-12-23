@@ -19,7 +19,7 @@ import { dialogButtonVariants } from "@/components/ui/dialog";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import {
   fetchAdventureCards,
-  type AdventureCard,
+  type AdventurePickerCard,
   type DoseHistory
 } from "@/lib/evolution";
 import { cn } from "@/lib/utils";
@@ -30,8 +30,8 @@ export function AdventureCardTile({
   card,
   onSelect
 }: {
-  card: AdventureCard;
-  onSelect?: (card: AdventureCard) => void;
+  card: AdventurePickerCard;
+  onSelect?: (card: AdventurePickerCard) => void;
 }) {
   const source = card.level === 0 ? card.sources[0] : undefined;
   const color = source ? tcgColors[source.color - 1] : undefined;
@@ -97,8 +97,8 @@ export function AdventureWallet({
 }: {
   owner: string;
   compatibleWith?: string;
-  onSelect?: (card: AdventureCard) => void;
-  filterCard?: (card: AdventureCard) => boolean;
+  onSelect?: (card: AdventurePickerCard) => void;
+  filterCard?: (card: AdventurePickerCard) => boolean;
   emptyMessage?: string;
   emptyAction?: ReactNode;
 }) {

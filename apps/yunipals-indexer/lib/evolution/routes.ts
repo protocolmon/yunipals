@@ -26,12 +26,20 @@ import { createEvolutionRuntime, type EvolutionRuntime } from "./runtime.js";
 import { portalJson } from "../portals/chain.js";
 import { PortalUserError } from "../portals/errors.js";
 import type { EvolutionReadContext } from "../../../../packages/yunipals-indexer-server/src/evolution.js";
+import { retainedAnchor } from "../../../../packages/yunipals-indexer-server/src/paging.js";
 import type { PoolClient } from "pg";
 import { isUnsupportedEvolutionCard } from "./chain.js";
 import { createPortalArtifactRuntime } from "../portals/artifact-runtime.js";
 import { publishedCard } from "../portals/published-card.js";
-import { readAdventureOverview, readAdventureView } from "./views.js";
-import { crewAvailability } from "./crewAvailability.js";
+import {
+  readAdventureCards,
+  readAdventureOwner,
+  readOwnedTokens,
+  readAdventureOverview,
+  readAdventureView,
+  readCrewAvailability,
+  requirePickerCoverage
+} from "./views.js";
 import {
   createEvolutionAssetRuntime,
   readPublishedEvolutionAsset,
@@ -54,13 +62,7 @@ const pageSchema = z.object({
   release: z.string().min(1).max(100),
   scope: z.string().max(250)
 });
-async function readPage(
-  raw: string | undefined,
-  scope: string,
-  r: EvolutionRuntime,
-  ctx: EvolutionReadContext
-) {
-  if (!raw) return "0";
+function parsePage(raw: string, scope: string, ctx: EvolutionReadContext) {
   if (raw.length > 1000)
     throw new PortalUserError("Invalid collection page.", 400);
   let page: z.infer<typeof pageSchema>;
@@ -77,6 +79,16 @@ async function readPage(
     BigInt(page.block) > ctx.block
   )
     throw new PortalUserError("Collection changed. Refresh the list.", 409);
+  return page;
+}
+async function readPage(
+  raw: string | undefined,
+  scope: string,
+  r: EvolutionRuntime,
+  ctx: EvolutionReadContext
+) {
+  if (!raw) return "0";
+  const page = parsePage(raw, scope, ctx);
   const block = await r.chain.client.getBlock({
     blockNumber: BigInt(page.block)
   });
@@ -264,30 +276,92 @@ export function registerEvolutionRoutes(
     const partner = c.req.query("compatibleWith")
       ? BigInt(uint.parse(c.req.query("compatibleWith")))
       : null;
+    if (c.req.query("view") === "picker" && !portalId) {
+      const result = await getAssets().reader.snapshot(async (db, context) => {
+        requirePickerCoverage(context);
+        const scope = `picker:${owner}:partner:${partner ?? ""}`;
+        const page = rawPage ? parsePage(rawPage, scope, context) : null;
+        const ctx = { ...context };
+        if (page) {
+          const number = BigInt(page.block);
+          const valid =
+            number === ctx.block
+              ? page.hash === ctx.hash
+              : (await retainedAnchor(db, ctx.release, 8453, {
+                  number: page.block,
+                  hash: page.hash
+                })) === "valid";
+          if (!valid)
+            throw new PortalUserError(
+              "Collection changed. Refresh the list.",
+              409
+            );
+          ctx.block = number;
+          ctx.hash = page.hash;
+        }
+        const tokens = await readOwnedTokens(db, ctx, owner, page?.id, 13);
+        const ids = tokens.slice(0, 12);
+        const partnerId = partner?.toString();
+        if (partnerId && !ids.includes(partnerId)) {
+          if ((await readAdventureOwner(db, ctx, partnerId)) !== owner)
+            throw new PortalUserError(
+              "This card changed owners. Refresh the list.",
+              409
+            );
+          ids.push(partnerId);
+        }
+        const candidates = (await readAdventureCards(db, ctx, owner, ids)).map(
+          ({ card }) => card
+        );
+        const a = candidates.find((card) => card.tokenId === partnerId);
+        if (partnerId && !a)
+          throw new PortalUserError("Card is not available.", 404);
+        const cards = a
+          ? candidates.filter(
+              (b) => !b.graded && !b.reservedBy && fusionCompatible(a, b)
+            )
+          : candidates;
+        return {
+          cards,
+          partner: a,
+          deployment: ctx.deployment,
+          nextAfter:
+            tokens.length > 12 ? nextPage(tokens[11], scope, ctx) : null,
+          block: ctx.block,
+          hash: ctx.hash
+        };
+      });
+      const { partner: a, deployment, ...page } = result;
+      // The collection's Singularity policy has no indexed event. Only
+      // consult it for a possible pair, outside the database transaction.
+      if (a && page.cards.some((b) => singularityCompatible(a, b))) {
+        const runtime = await get();
+        if (
+          runtime.store.deployment !== deployment ||
+          (await runtime.chain.client.getBlock({ blockNumber: page.block }))
+            .hash !== page.hash
+        )
+          throw new Error("Evolution branch changed.");
+        const supported = await runtime.chain.supportsSingularity(page.block);
+        if (
+          (await runtime.chain.client.getBlock({ blockNumber: page.block }))
+            .hash !== page.hash
+        )
+          throw new Error("Evolution branch changed.");
+        if (!supported)
+          page.cards = page.cards.filter((b) => !singularityCompatible(a, b));
+      }
+      return reply(page);
+    }
     return reply(
       await snapshot(async (r, db, ctx) => {
         const scope = `owner:${owner}:partner:${partner ?? ""}:portal:${portalId ?? ""}`;
         const after = await readPage(rawPage, scope, r, ctx);
-        const rows = (
-          await db.query<{ token: string }>(
-            `SELECT token FROM (
-        SELECT DISTINCT ON(args::jsonb->>'tokenId') args::jsonb->>'tokenId' AS token,lower(args::jsonb->>'to') AS owner
-        FROM ${ctx.schema}.canonical_event WHERE source_id=$5 AND chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
-        ORDER BY args::jsonb->>'tokenId',block_number DESC,transaction_index DESC,log_index DESC
-      ) t WHERE owner=$3 AND token::numeric>$4 ORDER BY token::numeric LIMIT 13`,
-            [
-              ctx.cards,
-              ctx.block.toString(),
-              owner,
-              after,
-              ctx.ownershipSourceId
-            ]
-          )
-        ).rows;
+        const tokens = await readOwnedTokens(db, ctx, owner, after, 13);
         const candidates = await Promise.all(
-          rows.slice(0, 12).map(async (row) => {
+          tokens.slice(0, 12).map(async (token) => {
             try {
-              return await r.chain.card(BigInt(row.token), ctx.block);
+              return await r.chain.card(BigInt(token), ctx.block);
             } catch (error) {
               // Skip known ineligible cards, never transport/branch failures.
               if (isUnsupportedEvolutionCard(error)) return null;
@@ -333,7 +407,7 @@ export function registerEvolutionRoutes(
                 )
               : cards,
           nextAfter:
-            rows.length > 12 ? nextPage(rows[11].token, scope, ctx) : null,
+            tokens.length > 12 ? nextPage(tokens[11], scope, ctx) : null,
           block: ctx.block,
           hash: ctx.hash
         };
@@ -412,115 +486,11 @@ export function registerEvolutionRoutes(
     const owner = c.req.query("owner")?.toLowerCase();
     if (!owner || !isAddress(owner))
       throw new PortalUserError("Invalid owner.", 400);
+    const day = z.coerce.number().int().positive().parse(c.req.query("day"));
     return reply(
-      await snapshot(async (r, db, ctx) => {
-        const day = Math.floor(ctx.timestamp / 86400);
-        const requestedDay = z.coerce
-          .number()
-          .int()
-          .positive()
-          .parse(c.req.query("day"));
-        if (requestedDay !== day)
-          throw new PortalUserError(
-            "Waiting for today's confirmed crew requirements. Please retry.",
-            409
-          );
-        const [enabled, rule] = await Promise.all([
-          r.chain.client.readContract({
-            address: ctx.adventures as Address,
-            abi: adventureAbi,
-            functionName: "crewMode",
-            blockNumber: ctx.block
-          }),
-          r.chain.client.readContract({
-            address: ctx.adventures as Address,
-            abi: adventureAbi,
-            functionName: "dailyCrew",
-            args: [BigInt(day)],
-            blockNumber: ctx.block
-          })
-        ]);
-        if (!enabled || !rule[3])
-          throw new PortalUserError(
-            "Today's crew requirements are not ready yet.",
-            409
-          );
-        const availability = crewAvailability({
-          day,
-          color: rule[1],
-          monsterType: rule[2]
-        });
-        const rows = (
-          await db.query<{ token: string }>(
-            `SELECT token FROM (
-          SELECT DISTINCT ON(args::jsonb->>'tokenId') args::jsonb->>'tokenId' AS token, lower(args::jsonb->>'to') AS owner
-          FROM ${ctx.schema}.canonical_event WHERE source_id=$4 AND chain_id=8453 AND address=$1 AND name='Transfer' AND block_number<=$2
-          ORDER BY args::jsonb->>'tokenId',block_number DESC,transaction_index DESC,log_index DESC
-        ) t WHERE owner=$3 ORDER BY token::numeric`,
-            [ctx.cards, ctx.block.toString(), owner, ctx.ownershipSourceId]
-          )
-        ).rows;
-        // Birth facts are already indexed. When none of the owned cards was
-        // born today, no card RPC hydration is necessary to prove the blocker.
-        const hasBirthCoverage = ctx.release.manifest.sources.some(
-          (source) =>
-            source.enabled &&
-            source.address === ctx.cards &&
-            source.events.includes("CardFactsRecorded")
-        );
-        if (hasBirthCoverage) {
-          const births = await db.query(
-            `SELECT 1 FROM ${ctx.schema}.canonical_event
-             WHERE chain_id=8453 AND address=$1 AND name='CardFactsRecorded' AND block_number<=$2
-             AND args::jsonb->>'tokenId'=ANY($3::text[])
-             AND (args::jsonb->>'mintedAt')::numeric >= $4
-             AND (args::jsonb->>'mintedAt')::numeric < $5 LIMIT 1`,
-            [
-              ctx.cards,
-              ctx.block.toString(),
-              rows.map((row) => row.token),
-              day * 86400,
-              (day + 1) * 86400
-            ]
-          );
-          if (!births.rows.length)
-            return {
-              canFormCrew: false,
-              missingSlots: rows.length ? [] : [0, 1, 2],
-              needsNewborn: true,
-              needsDistinct: rows.length < 3,
-              day,
-              timestamp: ctx.timestamp,
-              block: ctx.block,
-              hash: ctx.hash
-            };
-        }
-        for (let offset = 0; offset < rows.length; offset += 12) {
-          const candidates = await Promise.all(
-            rows.slice(offset, offset + 12).map(async ({ token }) => {
-              try {
-                return await r.chain.crewCandidate(
-                  BigInt(token),
-                  ctx.block,
-                  ctx.timestamp
-                );
-              } catch (error) {
-                if (isUnsupportedEvolutionCard(error)) return null;
-                throw error;
-              }
-            })
-          );
-          for (const card of candidates) if (card) availability.add(card);
-          if (availability.result().canFormCrew) break;
-        }
-        return {
-          ...availability.result(),
-          day,
-          timestamp: ctx.timestamp,
-          block: ctx.block,
-          hash: ctx.hash
-        };
-      })
+      await getAssets().reader.snapshot((db, ctx) =>
+        readCrewAvailability(db, ctx, owner, day)
+      )
     );
   });
   router.get("/v1/evolution/crew/quote", async (c) => {

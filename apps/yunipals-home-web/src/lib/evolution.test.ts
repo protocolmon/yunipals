@@ -4,7 +4,9 @@ import { encodeFunctionData, parseAbi } from "viem";
 import { evolutionAbi } from "@protopals/yunipals-market-core/evolutionAbi";
 import { environment } from "@/environment";
 import {
+  fetchAdventureCards,
   fetchDailyCrewDrawQuote,
+  evolutionCardSchema,
   validateEvolutionQuote,
   type AdventureCard,
   type EvolutionQuote
@@ -99,6 +101,21 @@ const card: AdventureCard = {
   artwork: { uri: "ipfs://input", hash },
   metadataURI: "ipfs://metadata"
 };
+test("fusion browsing accepts the compact indexed page while transaction cards still require artwork and history", async (t) => {
+  const { historyHash, artwork, history, ...pickerCard } = card;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const { pathname, searchParams } = new URL(url, "https://example.test");
+    assert.ok(pathname.endsWith(`/v1/evolution/owners/${owner}`));
+    assert.equal(searchParams.get("view"), "picker");
+    assert.equal(searchParams.get("compatibleWith"), "2");
+    assert.equal(searchParams.get("after"), "cursor");
+    return Response.json({ cards: [pickerCard], nextAfter: null });
+  });
+  const result = await fetchAdventureCards(owner, "cursor", "2");
+  assert.deepEqual(result.cards, [pickerCard]);
+  assert.equal(evolutionCardSchema.safeParse(pickerCard).success, false);
+});
+
 function quote(fee: bigint): EvolutionQuote {
   return {
     kind: "serum",
