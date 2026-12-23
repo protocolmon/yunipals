@@ -65,12 +65,8 @@ export function createBoosterApi(dependencies: {
   });
   registerBoosterRoutes(app, {
     ...dependencies,
-    readSnapshot: (deployment) =>
-      boosterReadiness(
-        dependencies.pool,
-        dependencies.schemaName,
-        deployment.engine
-      )
+    readSnapshot: (deployment, db) =>
+      boosterReadiness(db, dependencies.schemaName, deployment.engine)
   });
   if (dependencies.pool.connect)
     registerPortalCardCountRoutes(app, {

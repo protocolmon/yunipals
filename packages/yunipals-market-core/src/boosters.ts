@@ -62,6 +62,21 @@ export type BoosterMonster = {
   metadataUri: string;
 };
 
+/** Display only. The grading quote verifies current eligibility on chain. */
+export type MonsterGrading = {
+  chainId: 8453;
+  cards: string;
+  grading: string;
+  evolution: string | null;
+  completed: boolean;
+  canGrade: boolean;
+  evolutionMetadataHash: string | null;
+};
+
+export type BoosterMonsterDetail = BoosterMonster & {
+  grading: MonsterGrading | null;
+};
+
 export type BoosterRecentOpening = {
   requestKey: string;
   requestId: string;

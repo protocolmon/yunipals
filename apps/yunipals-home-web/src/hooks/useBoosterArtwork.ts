@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { MonsterGrading } from "@protopals/yunipals-market-core/boosters";
 
 import {
   matchesPortalDeployment,
@@ -8,7 +9,11 @@ import { environment } from "@/environment";
 import { boosterQueryKey, fetchMonsterArtwork } from "@/lib/boosters";
 import { fetchPortalStatus, portalApiUrl } from "@/lib/portals";
 
-export type ArtworkCard = { collection: string; tokenId: string };
+export type ArtworkCard = {
+  collection: string;
+  tokenId: string;
+  grading?: MonsterGrading | null;
+};
 
 // A collection page mounts dozens of cards at once. Start each timeout only
 // when the request actually runs. Detail views never wait behind thumbnails.
@@ -55,7 +60,7 @@ async function fetchGradedArtwork(
 }
 
 /** Variant artwork is immutable; an individual graded card's display is not.
- * Load original art independently; validate the deployment before graded art. */
+ * Only display graded artwork and actions after validating the deployment. */
 export function useBoosterArtwork(
   uri: string | undefined,
   card?: ArtworkCard,
@@ -63,25 +68,47 @@ export function useBoosterArtwork(
 ) {
   const thumbnail = display === "thumbnail";
   const inspect = Boolean(environment.portalsEnabled && card && uri);
+  const indexed = !thumbnail && card?.grading !== undefined;
+  const inspectPortal = inspect && !indexed;
   const status = useQuery({
     queryKey: ["portals", "active"],
     queryFn: ({ signal }) =>
       fetchPortalStatus(AbortSignal.any([signal, AbortSignal.timeout(5000)])),
-    enabled: inspect,
+    enabled: inspectPortal,
     staleTime: 15000,
-    refetchInterval: inspect ? 15000 : false,
+    refetchInterval: inspectPortal ? 15000 : false,
     // Let polling or the retry button recover instead of stacking timeouts.
     retry: false,
     networkMode: "always"
   });
-  const deployment = status.data?.enabled ? status.data.deployment : null;
+  const deployment = indexed
+    ? (card.grading ?? null)
+    : status.data?.enabled
+      ? status.data.deployment
+      : null;
   const portalCard =
     inspect &&
+    typeof deployment?.grading === "string" &&
+    typeof deployment.cards === "string" &&
     matchesPortalDeployment(deployment, {
       chainId: environment.portalChainId,
       grading: environment.portalGrading,
       cards: card?.collection ?? ""
     });
+  const grading =
+    indexed &&
+    portalCard &&
+    (!environment.evolutionEnabled ||
+      !environment.evolutionAddress ||
+      card.grading?.evolution?.toLowerCase() ===
+        environment.evolutionAddress.toLowerCase())
+      ? card.grading
+      : null;
+  const hash = grading?.evolutionMetadataHash;
+  const evolutionUri =
+    hash && /^0x[0-9a-f]{64}$/.test(hash)
+      ? `${portalApiUrl()}/v1/evolution/assets/${hash.slice(2)}.json`
+      : null;
   const original = useQuery({
     queryKey: [...boosterQueryKey, "artwork", uri],
     queryFn: ({ signal }) => fetchMonsterArtwork(uri!, signal),
@@ -93,18 +120,36 @@ export function useBoosterArtwork(
   });
   // Keep the detail request independent of queued collection thumbnails.
   const metadata = `${portalApiUrl()}/v1/portals/cards/${encodeURIComponent(card?.tokenId ?? "")}.json`;
-  const source = thumbnail ? metadata : `${metadata}?view=artwork`;
+  // Indexed eligibility is independent of image delivery. Only changed
+  // artwork needs a separate file, never a live metadata or status lookup.
+  const source = indexed
+    ? grading?.completed
+      ? `${metadata}?view=published`
+      : evolutionUri
+    : thumbnail
+      ? metadata
+      : `${metadata}?view=artwork`;
+  // Overlap one detail lookup with deployment discovery. Keep collection
+  // requests gated so a disabled portal never starts a queue of thumbnails.
+  const checkingDeployment = inspectPortal && status.isPending;
   const query = useQuery({
     queryKey: [...boosterQueryKey, "artwork", source],
-    queryFn: ({ signal }) => fetchGradedArtwork(source, signal, thumbnail),
-    enabled: Boolean(portalCard),
+    queryFn: ({ signal }) => fetchGradedArtwork(source!, signal, thumbnail),
+    enabled: Boolean(
+      source && (portalCard || (!thumbnail && checkingDeployment))
+    ),
     staleTime: thumbnail ? 30000 : 5000,
     retry: false,
     networkMode: "always",
-    refetchInterval: portalCard ? (thumbnail ? 60000 : 15000) : false
+    refetchInterval: (value) => {
+      if (!portalCard || !source) return false;
+      if (indexed && !grading?.completed && value.state.data?.image)
+        return false;
+      return thumbnail ? 60000 : 15000;
+    }
   });
   // Keep successful artwork visible while a background refresh is unavailable.
-  const graded = portalCard ? query.data : undefined;
+  const graded = portalCard && source ? query.data : undefined;
   const data = selectMonsterArtwork(original.data, graded);
   const error = data?.image
     ? null
@@ -115,35 +160,39 @@ export function useBoosterArtwork(
     isPending: !data && !error && original.isPending,
     isOriginalFallback: Boolean(
       inspect &&
+        (!indexed || source || !grading) &&
         data?.image &&
         !graded?.image &&
         (!status.data || status.error || portalCard)
     ),
     portalCard,
     isActionsPending: Boolean(
-      inspect &&
-        ((!status.data && status.isPending) ||
-          (portalCard && !query.data && query.isPending))
+      checkingDeployment || (inspectPortal && portalCard && query.isPending)
     ),
-    actionsError: inspect
-      ? status.error || (portalCard ? query.error : null)
-      : null,
-    hasHistory: Boolean(
-      portalCard &&
-        (query.data?.completedGrade || Number(query.data?.portalVersion) > 0)
-    ),
-    canGrade: Boolean(
-      portalCard &&
-        query.data &&
-        (query.data.completedGrade !== undefined
-          ? !query.data.completedGrade
-          : !query.data.portalVersion || query.data.portalVersion === "0")
-    ),
+    actionsError: indexed
+      ? inspect && !grading
+      : inspectPortal && (status.error || (portalCard && query.error)),
+    hasHistory: indexed
+      ? Boolean(grading?.completed || evolutionUri)
+      : Boolean(
+          portalCard &&
+            (query.data?.completedGrade ||
+              Number(query.data?.portalVersion) > 0)
+        ),
+    canGrade: indexed
+      ? grading?.canGrade === true && grading.completed === false
+      : Boolean(
+          portalCard &&
+            query.data &&
+            (query.data.completedGrade !== undefined
+              ? !query.data.completedGrade
+              : !query.data.portalVersion || query.data.portalVersion === "0")
+        ),
     refetch: () =>
       Promise.all([
         original.refetch(),
-        ...(inspect ? [status.refetch()] : []),
-        ...(portalCard ? [query.refetch()] : [])
+        ...(inspectPortal ? [status.refetch()] : []),
+        ...(portalCard && source ? [query.refetch()] : [])
       ])
   };
 }

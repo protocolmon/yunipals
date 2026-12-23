@@ -1,11 +1,13 @@
 import { Hono, type Context } from "hono";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { isAddress } from "viem";
 import {
   boosterDeployment,
   type BoosterDeployment
 } from "../boosters/config.js";
-import type { boosterReadiness } from "../boosters/readiness.js";
+import { indexerTransaction } from "../../../../packages/yunipals-indexer-server/src/database.js";
+import { readMonsterGrading } from "./monster-grading.js";
+import { boosterReadiness } from "../boosters/readiness.js";
 import { sqlIdentifier } from "../offchain/sql.js";
 import { recentBoosterOpenings } from "./booster-recent-openings.js";
 import {
@@ -38,10 +40,11 @@ const validId = (id: string) =>
 export function registerBoosterRoutes(
   app: Hono,
   dependencies: {
-    pool: Pick<Pool, "query">;
+    pool: Pick<Pool, "query"> & Partial<Pick<Pool, "connect">>;
     schemaName: string;
     readSnapshot?: (
-      deployment: BoosterDeployment
+      deployment: BoosterDeployment,
+      db: Pick<Pool, "query">
     ) => ReturnType<typeof boosterReadiness>;
   }
 ) {
@@ -58,7 +61,7 @@ export function registerBoosterRoutes(
         }
       })
   );
-  const snapshot = async () => {
+  const snapshot = async (client?: PoolClient) => {
     const deployment = boosterDeployment();
     const base = {
       chainId: 8453 as const,
@@ -71,8 +74,14 @@ export function registerBoosterRoutes(
       indexedTimestamp: null as string | null
     };
     if (!deployment) return base;
-    if (dependencies.readSnapshot) {
-      const source = await dependencies.readSnapshot(deployment);
+    if (dependencies.readSnapshot || client) {
+      const source = dependencies.readSnapshot
+        ? await dependencies.readSnapshot(deployment, client ?? pool)
+        : await boosterReadiness(
+            client ?? pool,
+            dependencies.schemaName,
+            deployment.engine
+          );
       if (!source.ready) throw new Error(source.reason);
       return { ...base, ...source };
     }
@@ -452,17 +461,41 @@ export function registerBoosterRoutes(
     const { collection, tokenId } = c.req.param();
     if (!isAddress(collection) || !validId(tokenId))
       return c.json({ error: "invalid_monster_identity" }, 400);
-    const state = await snapshot();
-    if (!state.enabled)
-      return c.json({ error: "boosters_not_configured" }, 503);
-    const result = await pool.query(
-      `SELECT ${monsterColumns} FROM ${schema}.booster_monster m
-      JOIN ${schema}.booster_type p ON p.id=m.type_key WHERE m.id=$1`,
-      [boosterIdentity(collection, tokenId)]
-    );
-    return result.rows[0]
-      ? c.json({ ...state, item: result.rows[0] })
-      : c.json({ error: "monster_not_found" }, 404);
+    c.header("Cache-Control", "no-store");
+    const deployment = boosterDeployment();
+    if (!deployment) return c.json({ error: "boosters_not_configured" }, 503);
+    const read = async (client?: PoolClient) => {
+      const state = await snapshot(client);
+      const result = await (client ?? pool).query<BoosterMonster>(
+        `SELECT ${monsterColumns} FROM ${schema}.booster_monster m
+        JOIN ${schema}.booster_type p ON p.id=m.type_key WHERE m.id=$1`,
+        [boosterIdentity(collection, tokenId)]
+      );
+      const item = result.rows[0];
+      if (!item) return c.json({ error: "monster_not_found" }, 404);
+      const grading =
+        client && state.indexedBlock
+          ? await readMonsterGrading(
+              client,
+              dependencies.schemaName,
+              deployment,
+              state.indexedBlock,
+              item
+            )
+          : null;
+      return c.json({ ...state, item: { ...item, grading } });
+    };
+    if (!pool.connect) return read();
+    // A booster-only deployment or an unavailable portal projection must
+    // never turn a valid card into a 404 or imply that it can be graded.
+    return indexerTransaction(
+      { connect: pool.connect.bind(pool) },
+      async (client) => {
+        await client.query("SET LOCAL statement_timeout='1000ms'");
+        return read(client);
+      },
+      true
+    ).catch(() => read());
   });
 
   for (const resource of ["originals", "monsters", "requests"] as const) {

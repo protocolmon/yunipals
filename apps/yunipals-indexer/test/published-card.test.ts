@@ -10,6 +10,7 @@ import {
   it,
   vi
 } from "vitest";
+import { PortalLedgerStore } from "../lib/portals/ledger-store.js";
 import { PortalStore } from "../lib/portals/store.js";
 import { registerPortalRoutes } from "../lib/portals/routes.js";
 import {
@@ -150,9 +151,60 @@ describe("published card database reads", () => {
       image: `${origin}/latest.png`,
       yunipals: { version: "2", historyCount: "2" }
     });
+    const published = await app.request(
+      "/v1/portals/cards/14.json?view=published"
+    );
+    expect(await published.json()).toMatchObject({
+      image: `${origin}/latest.png`,
+      yunipals: { version: "2", historyCount: "2" }
+    });
+    const pending = await app.request(
+      "/v1/portals/cards/15.json?view=published"
+    );
+    expect(pending.status).toBe(503);
     expect(runtime).not.toHaveBeenCalled();
     expect((await app.request("/v1/portals/cards/14.json")).status).toBe(503);
     expect(runtime).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips full metadata only for existing version-zero cards", async () => {
+    const owner = vi.fn(async () => "owner");
+    const input = vi.fn(async () => [original, 0n]);
+    const card = vi.fn(async () => {
+      throw new Error("Full metadata unavailable");
+    });
+    const app = new Hono();
+    registerPortalRoutes(app, {
+      enabled: () => true,
+      runtime: async () => ({
+        chain: { owner, input, card } as unknown as PortalChain,
+        ledger: new PortalLedgerStore(store.db, store.deployment),
+        store,
+        assets: { origin } as PortalAssets,
+        close: async () => {}
+      })
+    });
+    const url = "/v1/portals/cards/14.json?view=artwork";
+    const preview = await app.request(url);
+    expect(await preview.json()).toEqual({
+      image: original.uri,
+      yunipals: { version: "0", historyCount: "0" }
+    });
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(input).toHaveBeenCalledWith(14n);
+    expect(card).not.toHaveBeenCalled();
+
+    owner.mockRejectedValueOnce(new Error("Ownership unavailable"));
+    expect((await app.request(url)).status).toBe(503);
+    expect(card).not.toHaveBeenCalled();
+
+    // A changed input might be an unpublished grade. Never expose it
+    // or advertise grading when the history read fails.
+    input.mockResolvedValueOnce([transformed, 1n]);
+    const changed = await app.request(url);
+    expect(changed.status).toBe(503);
+    expect(await changed.text()).not.toContain(transformed.uri);
+    expect(card).toHaveBeenCalledTimes(1);
   });
 
   it("keeps numeric history order and pagination, including an empty oldest page", async () => {

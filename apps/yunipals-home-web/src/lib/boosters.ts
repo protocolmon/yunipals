@@ -7,6 +7,7 @@ import {
 } from "viem";
 import type {
   BoosterMonster,
+  BoosterMonsterDetail,
   BoosterOriginal,
   BoosterRequest,
   BoosterTransactionRequest,
@@ -133,7 +134,7 @@ export const fetchBoosterMonster = (
   id: string,
   signal?: AbortSignal
 ) =>
-  read<BoosterItem<BoosterMonster>>(
+  read<BoosterItem<BoosterMonsterDetail>>(
     `/boosters/monsters/${collection}/${id}`,
     signal
   );

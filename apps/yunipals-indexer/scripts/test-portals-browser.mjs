@@ -218,7 +218,15 @@ export async function verifyPortalBrowser(context) {
   });
   const ungraded = await app.request("/v1/portals/cards/1.json?view=artwork");
   assert.equal(ungraded.status, 200);
-  assert.equal((await ungraded.json()).yunipals.historyCount, "0");
+  const previewBeforeGrading = await ungraded.json();
+  assert.deepEqual(previewBeforeGrading.yunipals, {
+    version: "0",
+    historyCount: "0"
+  });
+  assert.equal(previewBeforeGrading.image, (await chain.input(1n))[0].uri);
+  const fullMetadata = await app.request("/v1/portals/cards/1.json");
+  assert.equal(fullMetadata.status, 200);
+  assert.ok((await fullMetadata.json()).attributes.length);
   await page.goto(`${origin}/grading`);
   await page
     .getByRole("heading", { name: "The spell challenge", exact: true })
@@ -600,6 +608,15 @@ export async function verifyPortalBrowser(context) {
           glitter: "0",
           variantId: "0",
           mintBlock: "1",
+          grading: {
+            chainId: 8453,
+            cards,
+            grading,
+            completed: true,
+            canGrade: false,
+            evolution: null,
+            evolutionMetadataHash: null
+          },
           metadataUri: "https://portal.test/original-card.json"
         }
       })
@@ -616,6 +633,13 @@ export async function verifyPortalBrowser(context) {
     await route.fallback();
   };
   await page.route(metadata.image, delayedSlab);
+  const portalReads = [];
+  const recordPortalRead = (request) => {
+    const { pathname, search } = new URL(request.url());
+    if (pathname === "/v1/portals" || pathname === "/v1/portals/cards/1.json")
+      portalReads.push(pathname + search);
+  };
+  page.on("request", recordPortalRead);
   await page.goto(`${origin}/monsters/${cards}/1`, {
     waitUntil: "domcontentloaded"
   });
@@ -628,6 +652,9 @@ export async function verifyPortalBrowser(context) {
     await viewer.locator(".card-artwork-loader").waitFor();
     await currentDisplay.waitFor();
     assert.equal(await currentDisplay.getAttribute("src"), metadata.image);
+    page.off("request", recordPortalRead);
+    assert.deepEqual(portalReads, ["/v1/portals/cards/1.json?view=published"]);
+    assert.equal(await page.getByText("Checking grading options…").count(), 0);
   } finally {
     releaseSlab();
   }

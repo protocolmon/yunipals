@@ -39,10 +39,20 @@ function HistoryActions(){
  const artwork=useBoosterArtwork(location.origin+'/original.json',{collection:'0x2222222222222222222222222222222222222222',tokenId:'1'});
  return <MonsterActionCards tokenId="1" canAdventure={location.search==="?availability"} canGrade={location.search==="?availability" && artwork.canGrade} hasHistory={artwork.hasHistory} loading={artwork.isActionsPending} error={location.search==="?availability" && Boolean(artwork.actionsError)} onRetry={()=>void artwork.refetch()}/>;
 }
+function IndexedDetail(){
+ const collection='0x2222222222222222222222222222222222222222';
+ const [grading,update]=React.useState({chainId:8453,cards:collection,grading:environment.portalGrading,canGrade:true,completed:false,evolution:null,evolutionMetadataHash:null});
+ window.setGrade=patch=>update(prev=>patch===null?null:{...prev,...patch});
+ const card={collection,tokenId:'1',grading};
+ const uri=location.origin+'/original.json';
+ const art=useBoosterArtwork(uri,card);
+ return <><BoosterArtwork uri={uri} card={card} label="Yunipal #1" interactive/><MonsterActionCards tokenId="1" canAdventure canGrade={art.canGrade} hasHistory={art.hasHistory} loading={art.isActionsPending} error={Boolean(art.actionsError)}/></>;
+}
 function ActionPreview(){const[props,setProps]=React.useState(null);window.__actions=setProps;return props?<MonsterActionCards {...props}/>:<HistoryActions/>;}
 function ArtworkExamples(){const[image,setImage]=React.useState('/loading-card.svg');window.__image=setImage;return <main className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6"><article id="full-card"><BoosterCardViewer artwork={{image,name:'Full card'}}/></article><article id="static-card"><ExpandableCardArtwork image={image} label="Static card"/></article></main>;}
 const ids=Array.from({length:location.search==='?collection'?24:2},(_,i)=>String(i+1));
 if(location.search==='?viewers')createRoot(document.getElementById('root')).render(<ArtworkExamples/>);
+else if(location.search==='?indexed')createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}><IndexedDetail/></QueryClientProvider></MemoryRouter>);
 else createRoot(document.getElementById('root')).render(<MemoryRouter><QueryClientProvider client={q}>
 <div className="mx-auto grid max-w-3xl grid-cols-2 gap-6 p-6">{ids.map(tokenId=><article key={tokenId} className="rounded-card border border-line bg-lavender/20 p-4"><BoosterArtwork uri={location.origin+'/original.json'} label={'Yunipal #'+tokenId} card={{collection:'0x2222222222222222222222222222222222222222',tokenId}} display="thumbnail" eager/><p className="mt-3 font-bold">Yunipal #{tokenId}</p></article>)}</div>
 {location.search!=='?collection'&&<ActionPreview/>}</QueryClientProvider></MemoryRouter>);
@@ -304,6 +314,67 @@ try {
   console.log(
     "PASS history cards require grading history or changed artwork; empty sections stay hidden"
   );
+  const indexed = await browser.newPage();
+  const indexedReads = [];
+  let releaseFiles;
+  const files = new Promise((resolve) => {
+    releaseFiles = resolve;
+  });
+  await indexed.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(origin).origin) return route.abort();
+    if (url.pathname === "/status" || url.pathname.startsWith("/v1/")) {
+      indexedReads.push(url.pathname + url.search);
+      await files;
+      return route.abort();
+    }
+    if (url.pathname === "/original.json") {
+      await files;
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await indexed.goto(origin + "?indexed");
+  const grade = indexed.getByRole("link", { name: /Explore grading/ });
+  const history = indexed.getByRole("link", { name: /View card history/ });
+  await grade.waitFor({ timeout: 3000 });
+  assert.equal(await history.count(), 0);
+  assert.equal(await indexed.getByText("Checking grading options…").count(), 0);
+  await indexed.evaluate(() => window.setGrade({ canGrade: false }));
+  await grade.waitFor({ state: "detached" });
+  await indexed.evaluate(() => window.setGrade({ canGrade: true, chainId: 1 }));
+  await indexed.getByRole("alert").waitFor();
+  assert.equal(await grade.count(), 0);
+  assert.deepEqual(indexedReads, []);
+  const serum = "/v1/evolution/assets/" + "a".repeat(64) + ".json";
+  const serumRequest = indexed.waitForRequest(origin + serum.slice(1));
+  await indexed.evaluate(() =>
+    window.setGrade({
+      chainId: 8453,
+      evolution: "0x3333333333333333333333333333333333333333",
+      evolutionMetadataHash: "0x" + "a".repeat(64)
+    })
+  );
+  await serumRequest;
+  await grade.waitFor();
+  await history.waitFor();
+  const slab = "/v1/portals/cards/1.json?view=published";
+  const slabRequest = indexed.waitForRequest(origin + slab.slice(1));
+  await indexed.evaluate(() =>
+    window.setGrade({ completed: true, canGrade: false })
+  );
+  await slabRequest;
+  await grade.waitFor({ state: "detached" });
+  assert.equal(await history.count(), 1);
+  await indexed.evaluate(() => window.setGrade(null));
+  await indexed.getByRole("alert").waitFor();
+  assert.equal(await history.count(), 0);
+  assert.deepEqual(indexedReads, [serum, slab]);
+  releaseFiles();
+  await indexed.close();
+  console.log(
+    "PASS indexed links require no status or live metadata reads and never wait for artwork"
+  );
   const availability = await browser.newPage();
   let originalRequests = 0;
   let stallStatus = false;
@@ -392,8 +463,20 @@ try {
   stallStatus = true;
   allowGrade = false;
   published = true;
+  const earlyArtwork = availability.waitForResponse(
+    "**/v1/portals/cards/1.json?view=artwork",
+    { timeout: 3000 }
+  );
   await availability.reload();
+  await earlyArtwork;
   await availableSection.getByText("Checking grading options…").waitFor();
+  assert.equal(
+    await availableSection
+      .getByRole("link", { name: /View card history/ })
+      .count(),
+    0,
+    "The early artwork response must wait for deployment validation"
+  );
   await availableSection.getByRole("alert").waitFor({ timeout: 7500 });
   stallStatus = false;
   await availableSection.getByRole("button", { name: "Try again" }).click();

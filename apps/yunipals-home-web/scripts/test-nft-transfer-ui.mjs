@@ -75,7 +75,8 @@ export const BoosterPackSection=()=>null;
 export const BoosterRecentOpenings=()=>null;
 export const BoosterFAQ=()=>null;
 export const MonsterActionCards=()=>null;
-export const BoosterBirthDetails=()=>null;
+// The detail page passes the current owner link through the birth facts.
+export const BoosterBirthDetails=({facts})=><>{facts.map(fact=><div key={fact.label}>{fact.value}</div>)}</>;
 export const BoosterOriginalControls=({original})=>{
  const {address}=useAccount();return original.owner===address?<button>Open daily cards</button>:null;
 };
@@ -282,19 +283,16 @@ try {
       chain: 8453
     }
   );
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Open daily cards", exact: true })
-      .count(),
-    0
-  );
+  await page
+    .getByRole("button", { name: "Open daily cards", exact: true })
+    .waitFor({ state: "detached" });
   assert((await page.evaluate(() => window.__collectionReads)) >= 2);
   await page.getByRole("button", { name: "Done", exact: true }).click();
+  const newOwner = page.locator(`a[title="${recipient}"]`);
+  await newOwner.waitFor();
   assert.equal(
-    await page
-      .getByRole("link", { name: `View collection owned by ${recipient}` })
-      .count(),
-    1
+    await newOwner.getAttribute("href"),
+    `/collector/${recipient}?edition=tcg`
   );
   if (values.screenshots)
     await page.screenshot({

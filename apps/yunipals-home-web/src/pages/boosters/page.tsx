@@ -88,7 +88,10 @@ export function BoosterMonsterPage() {
     queryFn: ({ signal }) => fetchAdventureView(tokenId, signal),
     retry: 1
   });
-  const monster = query.data?.item;
+  const item = query.data?.item;
+  // Older responses without the index must not trigger live grading reads.
+  const monster =
+    item && item.grading === undefined ? { ...item, grading: null } : item;
   const artwork = useBoosterArtwork(monster?.metadataUri, monster);
   const ownership = useNftOwner(
     collection,
@@ -401,11 +404,14 @@ export function BoosterMonsterPage() {
         <MonsterActionCards
           tokenId={monster.tokenId}
           canAdventure={!monster.burned && environment.evolutionEnabled}
-          canGrade={!monster.burned && artwork.canGrade}
+          canGrade={!monster.burned && !query.isError && artwork.canGrade}
           hasHistory={artwork.hasHistory}
           loading={artwork.isActionsPending}
-          error={Boolean(artwork.actionsError)}
-          onRetry={() => void artwork.refetch()}
+          error={Boolean(
+            artwork.actionsError ||
+              (environment.portalsEnabled && query.isError)
+          )}
+          onRetry={() => void query.refetch()}
         />
       </article>
     </main>
