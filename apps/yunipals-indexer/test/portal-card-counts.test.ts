@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
+import { registerBoosterRoutes } from "../lib/api/booster-routes.js";
 import {
   beforeAll,
   beforeEach,
@@ -40,21 +41,27 @@ const query = vi.fn(async (sql: string, params?: unknown[]) => {
 const client = { query, release: vi.fn() };
 const pool = { connect: vi.fn(async () => client) };
 const app = new Hono();
+const readSnapshot = async () =>
+  ready
+    ? {
+        ready: true as const,
+        indexedBlock: "100",
+        indexedBlockHash: null,
+        indexedTimestamp: "1800000000",
+        buildId: "test",
+        requestsPaused: false,
+        lastBoosterEvent: null
+      }
+    : ({ ready: false, reason: "booster_index_catching_up" } as const);
 registerPortalCardCountRoutes(app, {
   pool: pool as never,
   schemaName: "eligibility",
-  readSnapshot: async () =>
-    ready
-      ? {
-          ready: true,
-          indexedBlock: "100",
-          indexedBlockHash: null,
-          indexedTimestamp: "1800000000",
-          buildId: "test",
-          requestsPaused: false,
-          lastBoosterEvent: null
-        }
-      : { ready: false, reason: "booster_index_catching_up" }
+  readSnapshot
+});
+registerBoosterRoutes(app, {
+  pool: { ...pool, query } as never,
+  schemaName: "eligibility",
+  readSnapshot
 });
 const request = (ids = "1", wallet = owner) =>
   app.request(
@@ -66,8 +73,11 @@ beforeAll(async () => {
   await db.exec(`CREATE SCHEMA eligibility;
     CREATE TABLE eligibility.booster_monster(id text PRIMARY KEY,token_id text,collection text,type_key text,owner text,
       color int,monster_type int,horn int,glitter int,is_original boolean,burned boolean);
+    ALTER TABLE eligibility.booster_monster ADD original_key text, ADD request_key text, ADD minted_to text,
+      ADD variant_id integer DEFAULT 1, ADD mint_block bigint DEFAULT 50;
     CREATE INDEX owner_idx ON eligibility.booster_monster(owner);
-    CREATE TABLE eligibility.booster_type(id text PRIMARY KEY,pack_type_id text,registry text,engine text);
+    CREATE TABLE eligibility.booster_type(id text PRIMARY KEY,pack_type_id text,registry text,engine text,
+      metadata_base_uri text DEFAULT 'https://example.test/');
     CREATE TABLE eligibility.booster_card_facts(id text PRIMARY KEY,sequence int);
     CREATE TABLE eligibility.portal_eligibility_config(id text PRIMARY KEY,collection text,cards text,pack_type_id text);
     CREATE TABLE eligibility.portal_eligibility_portal(id text PRIMARY KEY,sequence_start int,sequence_length int,
@@ -109,7 +119,14 @@ beforeEach(async () => {
   ]) {
     await db.query("INSERT INTO eligibility.indexer_source VALUES($1,$2)", [
       id,
-      JSON.stringify({ address, enabled: true, events: [event] })
+      JSON.stringify({
+        address,
+        enabled: true,
+        events:
+          id === "portals:8453:grading"
+            ? [event, "GradingRequested", "GradingCompleted"]
+            : [event]
+      })
     ]);
     await db.query(
       "INSERT INTO eligibility.canonical_event VALUES($1,100,0,0)",
@@ -573,4 +590,82 @@ it("never combines traits from different fusion sources or matches retired porta
     sourceCount: 2
   });
   expect((await (await pickerRequest()).json()).items).toEqual([]);
+});
+
+async function monsterGrading(id = 1) {
+  const response = await app.request(`/v1/boosters/monsters/${cards}/${id}`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  const { item } = await response.json();
+  expect(item.tokenId).toBe(String(id));
+  return item.grading;
+}
+it("includes grading in card details, scoped to this deployment and independent of artwork version", async () => {
+  await card(1, 0);
+  await card(2, 1, { burned: true });
+  await card(3, null);
+  const available = {
+    chainId: 8453,
+    grading,
+    cards,
+    canGrade: true,
+    completed: false,
+    evolution: null,
+    evolutionMetadataHash: null
+  };
+  expect(await monsterGrading()).toEqual(available);
+  expect(await monsterGrading(2)).toMatchObject({ canGrade: false });
+  expect(await monsterGrading(3)).toMatchObject({ canGrade: false });
+  await db.query(
+    "INSERT INTO eligibility.portal_eligibility_pending VALUES($1,'9')",
+    [key(grading, 1)]
+  );
+  expect(await monsterGrading()).toMatchObject({
+    canGrade: false,
+    completed: false
+  });
+  await db.query("DELETE FROM eligibility.portal_eligibility_pending");
+  await enableEvolution();
+  const metadataHash = "0x" + "a".repeat(64);
+  await evolutionCard(1, { artVersion: "1", metadataHash });
+  expect(await monsterGrading()).toEqual({
+    ...available,
+    evolution: addr(9),
+    evolutionMetadataHash: metadataHash
+  });
+  for (const lock of [
+    { reservedBy: addr(8) },
+    { pendingAdventure: "8" },
+    { pendingEvolution: "2" },
+    { transferLocked: true }
+  ]) {
+    await evolutionCard(1, lock);
+    expect(await monsterGrading()).toMatchObject({ canGrade: false });
+  }
+  await evolutionCard(1, {});
+  for (const contract of [addr(7), grading]) {
+    await db.query("INSERT INTO eligibility.portal_projection VALUES($1,$2)", [
+      `8453:${collection}:${contract}:request:1`,
+      JSON.stringify({ token_id: "1", completed_version: "2" })
+    ]);
+    expect(await monsterGrading()).toMatchObject({
+      canGrade: contract !== grading,
+      completed: contract === grading
+    });
+  }
+});
+it("keeps card details without guessing eligibility when the grading index is missing or ahead", async () => {
+  await card(1, 0);
+  await db.exec(
+    "UPDATE eligibility.canonical_event SET block_number=101 WHERE source_id='portals:8453:grading'"
+  );
+  expect(await monsterGrading()).toBeNull();
+  await db.exec(
+    "UPDATE eligibility.canonical_event SET block_number=100; DELETE FROM eligibility.portal_eligibility_config"
+  );
+  expect(await monsterGrading()).toBeNull();
+  await db.exec(
+    "DELETE FROM eligibility.indexer_source WHERE id='portals:8453:grading'"
+  );
+  expect(await monsterGrading()).toBeNull();
 });

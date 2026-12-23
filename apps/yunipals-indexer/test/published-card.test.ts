@@ -151,6 +151,17 @@ describe("published card database reads", () => {
       image: `${origin}/latest.png`,
       yunipals: { version: "2", historyCount: "2" }
     });
+    const published = await app.request(
+      "/v1/portals/cards/14.json?view=published"
+    );
+    expect(await published.json()).toMatchObject({
+      image: `${origin}/latest.png`,
+      yunipals: { version: "2", historyCount: "2" }
+    });
+    const pending = await app.request(
+      "/v1/portals/cards/15.json?view=published"
+    );
+    expect(pending.status).toBe(503);
     expect(runtime).not.toHaveBeenCalled();
     expect((await app.request("/v1/portals/cards/14.json")).status).toBe(503);
     expect(runtime).toHaveBeenCalledTimes(1);

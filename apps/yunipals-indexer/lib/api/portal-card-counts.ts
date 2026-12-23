@@ -126,6 +126,100 @@ export async function readPortalCardCounts(
   return result.rows;
 }
 
+export async function readEligibilitySources(
+  client: Pick<PoolClient, "query">,
+  schemaName: string,
+  deployment: BoosterDeployment,
+  indexedBlock: string,
+  requested?: { grading: string; collection: string }
+) {
+  const schema = sqlIdentifier(schemaName);
+  // Require the upgraded source manifest, and reject a partially processed
+  // block instead of mixing completed ownership with future portal state.
+  const sources = await client.query<{
+    id: string;
+    address: string;
+    events: string[];
+    block: string | null;
+  }>(
+    `SELECT s.id,s.definition::jsonb->>'address' AS address,
+             s.definition::jsonb->'events' AS events,e.block_number::text AS block
+           FROM ${schema}.indexer_source s
+           LEFT JOIN LATERAL (SELECT block_number FROM ${schema}.canonical_event e
+             WHERE e.source_id=s.id ORDER BY block_number DESC,transaction_index DESC,log_index DESC LIMIT 1) e ON true
+           WHERE s.id=ANY($1::text[]) AND (s.definition::jsonb->>'enabled')::boolean`,
+    [
+      [
+        "boosters:boostermonsters",
+        "boosters:boosterregistry",
+        "boosters:boosterengine",
+        "portals:8453:collection",
+        "portals:8453:grading",
+        "evolution:8453:cards",
+        "evolution:8453:adventures",
+        "evolution:8453:evolution"
+      ]
+    ]
+  );
+  const gradingSource = sources.rows.find(
+    (s) => s.id === "portals:8453:grading"
+  );
+  const grading = requested?.grading ?? gradingSource?.address;
+  const collection =
+    requested?.collection ??
+    sources.rows.find((s) => s.id === "portals:8453:collection")?.address;
+  if (
+    !grading ||
+    !collection ||
+    !isAddress(grading) ||
+    !isAddress(collection) ||
+    grading === zeroAddress ||
+    collection === zeroAddress ||
+    !gradingSource?.events.includes("GradingRequested") ||
+    !gradingSource.events.includes("GradingCompleted")
+  )
+    throw new Error("Grading source unavailable.");
+  const expected = new Map([
+    ["boosters:boostermonsters", [deployment.monsters, "CardFactsRecorded"]],
+    ["boosters:boosterregistry", [deployment.registry, "TypeActivated"]],
+    ["boosters:boosterengine", [deployment.engine, "RequestCompleted"]],
+    ["portals:8453:collection", [collection, "PortalMinted"]],
+    ["portals:8453:grading", [grading, "Initialized"]]
+  ]);
+  const evolution = sources.rows.find(
+    (s) => s.id === "evolution:8453:evolution"
+  )?.address;
+  if (sources.rows.some((s) => s.id.startsWith("evolution:"))) {
+    if (!evolution || !isAddress(evolution))
+      throw new Error("Evolution source unavailable.");
+    const adventures = sources.rows.find(
+      (s) => s.id === "evolution:8453:adventures"
+    )?.address;
+    if (!adventures || !isAddress(adventures))
+      throw new Error("Adventure source unavailable.");
+    expected.set("evolution:8453:cards", [deployment.monsters, "FusionMinted"]);
+    expected.set("evolution:8453:adventures", [
+      adventures,
+      "AdventureRequested"
+    ]);
+    expected.set("evolution:8453:evolution", [evolution, "EvolutionRequested"]);
+  }
+  if (
+    sources.rows.length !== expected.size ||
+    sources.rows.some((source) => {
+      const binding = expected.get(source.id);
+      return (
+        !binding ||
+        source.address !== binding[0] ||
+        !source.events.includes(binding[1]) ||
+        (source.block !== null && BigInt(source.block) > BigInt(indexedBlock))
+      );
+    })
+  )
+    throw new Error("Eligibility source is unavailable.");
+  return { grading, collection, evolution };
+}
+
 export function registerPortalCardCountRoutes(
   app: Hono,
   dependencies: {
@@ -137,7 +231,6 @@ export function registerPortalCardCountRoutes(
     ) => ReturnType<typeof boosterReadiness>;
   }
 ) {
-  const schema = sqlIdentifier(dependencies.schemaName);
   app.on(
     "GET",
     ["/v1/boosters/portal-card-counts", "/v1/boosters/portal-cards"],
@@ -178,84 +271,13 @@ export function registerPortalCardCountRoutes(
                 deployment.engine
               ));
           if (!snapshot.ready) throw new Error("Indexer is catching up.");
-          // Require the upgraded source manifest, and reject a partially processed
-          // block instead of mixing completed ownership with future portal state.
-          const sources = await client.query<{
-            id: string;
-            address: string;
-            events: string[];
-            block: string | null;
-          }>(
-            `SELECT s.id,s.definition::jsonb->>'address' AS address,
-             s.definition::jsonb->'events' AS events,e.block_number::text AS block
-           FROM ${schema}.indexer_source s
-           LEFT JOIN LATERAL (SELECT block_number FROM ${schema}.canonical_event e
-             WHERE e.source_id=s.id ORDER BY block_number DESC,transaction_index DESC,log_index DESC LIMIT 1) e ON true
-           WHERE s.id=ANY($1::text[]) AND (s.definition::jsonb->>'enabled')::boolean`,
-            [
-              [
-                "boosters:boostermonsters",
-                "boosters:boosterregistry",
-                "boosters:boosterengine",
-                "portals:8453:collection",
-                "portals:8453:grading",
-                "evolution:8453:cards",
-                "evolution:8453:adventures",
-                "evolution:8453:evolution"
-              ]
-            ]
+          const { evolution } = await readEligibilitySources(
+            client,
+            dependencies.schemaName,
+            deployment,
+            snapshot.indexedBlock,
+            { grading, collection }
           );
-          const expected = new Map([
-            [
-              "boosters:boostermonsters",
-              [deployment.monsters, "CardFactsRecorded"]
-            ],
-            [
-              "boosters:boosterregistry",
-              [deployment.registry, "TypeActivated"]
-            ],
-            ["boosters:boosterengine", [deployment.engine, "RequestCompleted"]],
-            ["portals:8453:collection", [collection, "PortalMinted"]],
-            ["portals:8453:grading", [grading, "Initialized"]]
-          ]);
-          const evolution = sources.rows.find(
-            (s) => s.id === "evolution:8453:evolution"
-          )?.address;
-          if (sources.rows.some((s) => s.id.startsWith("evolution:"))) {
-            if (!evolution || !isAddress(evolution))
-              throw new Error("Evolution source unavailable.");
-            const adventures = sources.rows.find(
-              (s) => s.id === "evolution:8453:adventures"
-            )?.address;
-            if (!adventures || !isAddress(adventures))
-              throw new Error("Adventure source unavailable.");
-            expected.set("evolution:8453:cards", [
-              deployment.monsters,
-              "FusionMinted"
-            ]);
-            expected.set("evolution:8453:adventures", [
-              adventures,
-              "AdventureRequested"
-            ]);
-            expected.set("evolution:8453:evolution", [
-              evolution,
-              "EvolutionRequested"
-            ]);
-          }
-          if (
-            sources.rows.length !== expected.size ||
-            sources.rows.some((source) => {
-              const binding = expected.get(source.id);
-              return (
-                !binding ||
-                source.address !== binding[0] ||
-                !source.events.includes(binding[1]) ||
-                (source.block !== null &&
-                  BigInt(source.block) > BigInt(snapshot.indexedBlock))
-              );
-            })
-          )
-            throw new Error("Eligibility source is unavailable.");
           const page = picker
             ? await readPortalCards(
                 client,

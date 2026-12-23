@@ -166,12 +166,22 @@ export function registerPortalRoutes(
     const file = c.req.param("file");
     // The monster page only needs the published slab and grading state.
     // A missing publication alone cannot establish that a card is ungraded.
-    if (file.endsWith(".json") && c.req.query("view") === "artwork") {
+    const view = c.req.query("view");
+    if (
+      file.endsWith(".json") &&
+      (view === "artwork" || view === "published")
+    ) {
       const tokenId = uint.parse(file.slice(0, -5));
       const { store, assets } = await getArtifacts();
       const card = await publishedCard(store, assets.origin, tokenId);
       const slab = card?.publication.at(-1)?.result.slab;
-      if (!card || !slab) return next();
+      if (!card || !slab) {
+        // A completed grade may still be publishing. Never fall through to
+        // live metadata when the indexed detail page asks for its slab.
+        if (view === "published")
+          throw new PortalUserError("The grade is being published.", 503);
+        return next();
+      }
       return json({
         name: slab.cardName ? `${slab.cardName} #${tokenId}` : null,
         image: card.promoImage ?? slab.uri,
