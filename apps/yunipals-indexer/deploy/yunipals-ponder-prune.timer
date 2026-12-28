@@ -1,0 +1,11 @@
+[Unit]
+Description=Run bounded Ponder cache retention hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=false
+Unit=yunipals-ponder-prune.service
+
+[Install]
+WantedBy=timers.target

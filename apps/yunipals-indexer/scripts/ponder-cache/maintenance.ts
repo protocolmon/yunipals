@@ -30,7 +30,7 @@ async function sql(client: pg.Client, file: string) {
   await client.query(script);
 }
 
-async function connect(
+export async function connect(
   connectionString: string | undefined,
   database: string | undefined
 ) {
@@ -258,6 +258,7 @@ export async function maintain(
     if (operation === "apply" || operation === "rollback")
       await fence(db, schema, operation === "apply");
     await sql(db, "preflight");
+    await sql(db, "layout");
     let result;
     if (operation === "plan" || operation === "apply") {
       result = await build(db, options, marketUrl);
