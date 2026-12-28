@@ -11,7 +11,7 @@ import {
   X,
   type LucideIcon
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAccount } from "wagmi";
 
@@ -91,7 +91,9 @@ function Logo({ onClick }: { onClick?: () => void }) {
         height={192}
         className="h-10 w-10"
       />
-      <span className="display text-xl sm:text-2xl">Yunipals</span>
+      <span className="display hidden text-xl min-[360px]:inline sm:text-2xl">
+        Yunipals
+      </span>
     </Link>
   );
 }
@@ -109,6 +111,8 @@ function GroupPanel({
 }) {
   const { pages, tint } = groups[group];
   const featured = pages[0];
+  // Both panels open from the menu's left edge rather than under their own
+  // button, so even the last one fits a 1024px window.
   return (
     <div
       id={id}
@@ -218,12 +222,20 @@ function DesktopMenu({ pathname }: { pathname: string }) {
     <nav
       ref={container}
       aria-label="Primary navigation"
-      className="hidden items-center gap-1 lg:flex"
+      onBlur={(event) => {
+        // Keyboard focus moving on past the menu closes its panel.
+        if (
+          event.relatedTarget instanceof Node &&
+          !container.current?.contains(event.relatedTarget)
+        )
+          setOpen(null);
+      }}
+      className="relative hidden items-center gap-1 lg:flex"
     >
       {(Object.keys(groups) as Group[]).map((group) => {
         const { label, Icon } = groups[group];
         return (
-          <div key={group} className="relative">
+          <div key={group}>
             <button
               type="button"
               aria-expanded={open === group}
@@ -321,8 +333,49 @@ function TileGrid({
   );
 }
 
-function PhoneMenu({ pathname }: { pathname: string }) {
+function PhoneMenu({
+  pathname,
+  onClose
+}: {
+  pathname: string;
+  onClose: () => void;
+}) {
   const { address } = useAccount();
+  const menu = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const toggle = document.querySelector<HTMLElement>(
+      '[aria-controls="mobile-navigation"]'
+    );
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        toggle?.focus();
+        return;
+      }
+      if (event.key !== "Tab" || !menu.current || !toggle) return;
+      // The page behind the menu is out of reach: Tab cycles through the
+      // menu's button and links only.
+      const stops = [
+        toggle,
+        ...menu.current.querySelectorAll<HTMLElement>("a[href]")
+      ];
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? at <= 0
+          ? stops.length - 1
+          : at - 1
+        : at === -1 || at === stops.length - 1
+          ? 0
+          : at + 1;
+      event.preventDefault();
+      stops[next].focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const me: Tile[] = address
     ? [
         {
@@ -367,6 +420,7 @@ function PhoneMenu({ pathname }: { pathname: string }) {
     : [];
   return (
     <nav
+      ref={menu}
       id="mobile-navigation"
       aria-label="Mobile navigation"
       className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto overscroll-contain border-t border-line bg-white px-4 pb-10 lg:hidden"
@@ -428,8 +482,19 @@ export function Nav() {
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const exomonView = isExomonAddress(pathname, search);
 
-  // A new page closes the phone menu.
+  const closePhoneMenu = useCallback(() => setPhoneMenuOpen(false), []);
+
+  // A new page closes the phone menu, and so does a window growing wide
+  // enough for the desktop menu, where the phone menu is hidden.
   useEffect(() => setPhoneMenuOpen(false), [pathname, search]);
+  useEffect(() => {
+    if (!phoneMenuOpen) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const close = () => wide.matches && setPhoneMenuOpen(false);
+    close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, [phoneMenuOpen]);
 
   // The page behind the open phone menu stays still.
   useEffect(() => {
@@ -446,7 +511,7 @@ export function Nav() {
   return (
     <>
       <header className="sticky top-0 z-50 border-b border-line bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 lg:gap-6">
           <Logo onClick={() => setPhoneMenuOpen(false)} />
           <DesktopMenu pathname={pathname} />
           <div className="ml-auto flex items-center gap-2">
@@ -471,7 +536,9 @@ export function Nav() {
           </div>
         </div>
       </header>
-      {phoneMenuOpen && <PhoneMenu pathname={pathname} />}
+      {phoneMenuOpen && (
+        <PhoneMenu pathname={pathname} onClose={closePhoneMenu} />
+      )}
     </>
   );
 }

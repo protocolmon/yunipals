@@ -83,7 +83,10 @@ try {
   await page
     .getByRole("heading", { level: 1, name: /Collect, battle and explore/i })
     .waitFor();
-  assert.match(await page.title(), /^Yunipals — collect, battle and explore$/);
+  // The app names the page exactly as the server-rendered HTML does.
+  const served = await (await page.request.get(app.origin)).text();
+  assert.equal(await page.title(), /<title>([^<]*)<\/title>/.exec(served)?.[1]);
+  assert.equal(await page.title(), "Yunipals — Collect, battle and explore");
   const collect = page.getByRole("region", { name: "Collect", exact: true });
   const tabs = collect.getByRole("tab");
   assert.ok((await tabs.count()) >= 4);
@@ -203,11 +206,64 @@ try {
     1
   );
   await page.keyboard.press("Escape");
+  // Keyboard focus moving on past the menu closes the open panel.
+  await primary.getByRole("button", { name: "Play", exact: true }).click();
+  await primary.locator("#nav-play").waitFor();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+  if (
+    !(await page.evaluate(
+      () =>
+        !!document.activeElement?.closest(
+          'nav[aria-label="Primary navigation"]'
+        )
+    ))
+  )
+    await primary.locator("#nav-play").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  // A collector's page is part of the collection too.
+  await page.goto(
+    `${app.origin}/collector/0x1111111111111111111111111111111111111111`
+  );
+  assert.equal(await collection.getAttribute("aria-current"), "true");
   await page.getByRole("link", { name: "Yunipals home", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   checks.push("desktop menu: panels open, close, navigate and mark the page");
 
+  // At 1024px, the narrowest desktop menu, both panels fit the window.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  for (const group of ["Collection", "Play"]) {
+    await primary.getByRole("button", { name: group, exact: true }).click();
+    const panel = await primary
+      .locator(`#nav-${group.toLowerCase()}`)
+      .boundingBox();
+    assert.ok(panel.x >= 0 && panel.x + panel.width <= 1024, group);
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  checks.push("desktop menu: both panels fit a 1024px window");
+
   /* Phone ----------------------------------------------------------------- */
+  // The smallest phones: the menu button stays on screen, and every page in
+  // a step's switch is visible.
+  for (const width of [320, 360]) {
+    const small = await open({ width, height: 700 });
+    await small.goto(app.origin);
+    await small.getByRole("heading", { level: 1 }).waitFor();
+    assert.ok(await noSidewaysScroll(small), `home fits ${width}px`);
+    await small.getByRole("button", { name: "Open menu" }).waitFor();
+    const box = await small
+      .getByRole("button", { name: "Open menu" })
+      .boundingBox();
+    assert.ok(box.x + box.width <= width, `menu button on screen at ${width}`);
+    for (const list of await small.getByRole("tablist").all())
+      assert.ok(
+        await list.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+        `${await list.getAttribute("aria-label")} fits ${width}px`
+      );
+    await small.close();
+  }
+  checks.push("320px and 360px phones: header, page and switches fit");
+
   const phone = await open({ width: 390, height: 844 });
   await phone.goto(app.origin);
   await phone.getByRole("heading", { level: 1 }).waitFor();
@@ -228,6 +284,35 @@ try {
   for (const name of ["OG", "TCG", "Islands", "Arena", "Comics", "Leaderboard"])
     await mobile.getByRole("link", { name, exact: false }).first().waitFor();
   assert.ok(await noSidewaysScroll(phone), "the phone menu fits");
+  // Tab stays inside the open menu, and Escape closes it.
+  for (let i = 0; i < 25; i++) {
+    await phone.keyboard.press(i % 6 === 5 ? "Shift+Tab" : "Tab");
+    assert.ok(
+      await phone.evaluate(
+        () =>
+          !!document.activeElement?.closest("#mobile-navigation") ||
+          document.activeElement?.getAttribute("aria-controls") ===
+            "mobile-navigation"
+      ),
+      "focus stays in the phone menu"
+    );
+  }
+  await phone.keyboard.press("Escape");
+  await mobile.waitFor({ state: "detached" });
+  assert.equal(
+    await phone.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label")
+    ),
+    "Open menu"
+  );
+  // A window grown to desktop width closes the menu and lets the page scroll.
+  await menuButton.click();
+  await phone.setViewportSize({ width: 1280, height: 844 });
+  await mobile.waitFor({ state: "detached" });
+  assert.equal(await phone.evaluate(() => document.body.style.overflow), "");
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.getByRole("button", { name: "Open menu" }).click();
+  await mobile.waitFor();
   await mobile.getByRole("link", { name: "Islands", exact: true }).click();
   await phone.waitForURL((url) => url.pathname === "/collection/islands");
   await mobile.waitFor({ state: "detached" });

@@ -158,7 +158,12 @@ export function siteSection(
   pathname: string
 ): "home" | "collection" | "play" | "leaderboard" | null {
   if (pathname === "/") return "home";
-  if (pathname === "/collection" || pathname.startsWith("/collection/"))
+  // A Yunipal's page and a collector's page are part of the collection.
+  if (
+    ["/collection", "/collector", "/monsters"].some(
+      (root) => pathname === root || pathname.startsWith(`${root}/`)
+    )
+  )
     return "collection";
   if (pathname === "/leaderboard") return "leaderboard";
   if (

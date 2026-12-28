@@ -11,7 +11,6 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 
 import type { SitePage } from "@/components/navigation/sitePages";
-import { usePageMetadata } from "@/hooks/usePageMetadata";
 import { collectorHref } from "@/lib/collectionEdition";
 import { isOwnerInput } from "@/lib/yunipalsIndexer";
 import { cn } from "@/lib/utils";
@@ -114,7 +113,7 @@ function CollectorSearch() {
             type="search"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Find a collector: wallet or name.eth"
+            placeholder="Wallet or name.eth"
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? "home-search-error" : undefined}
             className="h-10 w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
@@ -154,7 +153,9 @@ function Hero() {
         loading="eager"
         className="absolute inset-0 h-full w-full object-cover"
       />
-      <div className="absolute inset-0 bg-gradient-to-r from-ink/85 via-ink/50 to-transparent" />
+      {/* On a phone the text spans the picture, so the whole picture is
+          darkened; on a wide screen only the side under the text is. */}
+      <div className="absolute inset-0 bg-gradient-to-b from-ink/75 via-ink/60 to-ink/80 lg:bg-gradient-to-r lg:from-ink/85 lg:via-ink/50 lg:to-transparent" />
       <div className="relative mx-auto max-w-6xl px-4 py-16 lg:px-6 lg:py-28">
         <p className="text-xs font-extrabold uppercase tracking-wider text-lavender">
           The world of Yunipals
@@ -293,7 +294,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
                   tabIndex={tab === picked ? 0 : -1}
                   onClick={() => pick(tab)}
                   className={cn(
-                    "relative z-10 inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-bold transition-colors sm:px-4",
+                    "relative z-10 inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-1.5 text-xs font-bold transition-colors min-[360px]:px-2 min-[360px]:text-[13px] sm:px-4 sm:text-sm",
                     FOCUS,
                     tab === picked ? "text-ink" : "text-muted hover:text-ink"
                   )}
@@ -398,10 +399,8 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
 }
 
 export function HomePage() {
-  usePageMetadata(
-    "Yunipals — collect, battle and explore",
-    "Collect the original Yunipals, battle in the Arena and explore the islands Yunipals call home."
-  );
+  // The title and description come from the route's metadata, as the
+  // server renders them.
   return (
     <main>
       <Hero />
