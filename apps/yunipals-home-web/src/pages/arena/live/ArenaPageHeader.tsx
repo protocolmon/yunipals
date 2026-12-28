@@ -21,7 +21,7 @@ export function ArenaPageHeader({
       {!home && (
         <Link
           to={deployment.basePath}
-          className="mb-6 inline-flex items-center gap-2 rounded text-sm font-semibold text-muted hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
+          className="-my-2.5 mb-3.5 inline-flex items-center gap-2 rounded py-2.5 text-sm font-semibold text-muted hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
         >
           <ArrowLeft size={15} aria-hidden="true" /> Arena
         </Link>

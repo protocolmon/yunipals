@@ -24,6 +24,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
 import { environment } from "@/environment";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
+import { TabsDivider } from "@/components/ui/segmented-tabs";
 import { CollectionEmptyState } from "@/components/CollectionEmptyState";
 import {
   collectionDefinitions,
@@ -135,6 +136,7 @@ export function CollectorPage() {
           href={(next) => personalCollectionHref(address, next)}
           islandsHref={`/collector/${encodeURIComponent(address)}?collection=islands`}
         />
+        <TabsDivider className="mb-0 sm:mb-0" />
       </div>
       {islands ? (
         <CollectorIslands ownerInput={address.trim()} />
@@ -385,7 +387,7 @@ function YunipalsCollectorPage({
       <main className="mx-auto min-h-[65vh] max-w-4xl px-4 py-14">
         <QueryError message="Enter a valid wallet address or ENS name." />
         <Link
-          to="/leaderboard"
+          to={`/leaderboard?category=${edition === "airdrop" ? "base" : "og"}`}
           className="mt-5 inline-flex items-center gap-2 font-bold text-ethereum"
         >
           <ArrowLeft aria-hidden="true" size={15} /> Back to leaderboard
@@ -416,7 +418,7 @@ function YunipalsCollectorPage({
               <div className="pb-4 pt-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    to="/leaderboard"
+                    to={`/leaderboard?category=${edition === "airdrop" ? "base" : "og"}`}
                     className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-bold text-ink transition hover:bg-line/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum"
                   >
                     <ArrowLeft aria-hidden="true" size={15} /> Leaderboard

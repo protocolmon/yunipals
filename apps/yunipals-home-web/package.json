@@ -13,6 +13,7 @@
     "test:solana:ui": "node scripts/test-og-solana-filters-ui.mjs",
     "test:collection:filters:ui": "node scripts/test-collection-filter-bar-ui.mjs",
     "test:navigation:ui": "node scripts/test-site-navigation-ui.mjs",
+    "test:tabs:ui": "node scripts/test-segmented-tabs-ui.mjs",
     "test:leaderboard": "node --experimental-strip-types --import ./scripts/register-typescript.mjs --test src/lib/leaderboard.test.ts",
     "test:leaderboard:ui": "node scripts/test-leaderboard-ui.mjs",
     "test:collector:ui": "node scripts/test-collector-ui.mjs",

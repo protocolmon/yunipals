@@ -4,19 +4,24 @@ import {
   useQueryClient
 } from "@tanstack/react-query";
 import {
+  BadgeCheck,
   Crown,
+  Gem,
   Loader2,
+  PawPrint,
   RefreshCw,
+  Shapes,
   Sparkles,
   Star,
   Trophy,
-  Users
+  Users,
+  type LucideIcon
 } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
 
-import { Select, SelectItem } from "@/components/ui/select";
+import { SegmentedTabs, TabsDivider } from "@/components/ui/segmented-tabs";
 import { QueryError } from "@/components/QueryState";
 import {
   formatDecimal,
@@ -29,7 +34,6 @@ import { useOwnerLeaderboard } from "@/hooks/useOwnerLeaderboard";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
 import {
   leaderboardCategory,
-  leaderboardHref,
   leaderboardQuery,
   ownerLeaderboardEntry,
   type LeaderboardCategory
@@ -64,6 +68,50 @@ const METRIC_BLURBS: Record<LeaderboardMetric, string> = {
   "special-count": "Active Yunipals whose Special metadata trait is Yes.",
   "glitter-count": "Active Yunipals carrying a glitter trait."
 };
+
+const METRIC_ICONS: Record<LeaderboardMetric, LucideIcon> = {
+  "collector-score": Star,
+  "total-rarity": Gem,
+  "monster-count": PawPrint,
+  "unique-types": Shapes,
+  "special-count": BadgeCheck,
+  "glitter-count": Sparkles
+};
+
+/* On: the Base rankings (the default). Off: the OG rankings. */
+function BaseOnlySwitch({
+  on,
+  onChange
+}: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className="inline-flex items-center gap-3 rounded-full border border-line bg-white py-1.5 pl-1.5 pr-4 text-sm font-bold text-ink shadow-sm transition hover:bg-line/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative h-6 w-11 shrink-0 rounded-full transition-colors",
+          on ? "bg-basechain" : "bg-line"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all",
+            on ? "left-6" : "left-1"
+          )}
+        />
+      </span>
+      Base only
+    </button>
+  );
+}
 
 function isLeaderboardMetric(value: string | null): value is LeaderboardMetric {
   return leaderboardMetrics.some((metric) => metric === value);
@@ -299,32 +347,39 @@ export function LeaderboardPage() {
     <main className="min-h-[70vh] bg-gradient-to-b from-lavender/30 via-white to-white">
       <section className="px-4 py-14 sm:py-20">
         <div className="mx-auto max-w-4xl">
-          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-ethereum">
-                {category === "base"
-                  ? "OG Airdrop · Base collectors"
-                  : "Yunipals OG collectors"}
-              </p>
-              <h1 className="display mt-3 text-4xl text-ink sm:text-7xl">
-                Leaderboard
-              </h1>
-              <p className="mt-4 max-w-2xl text-base font-medium leading-relaxed text-ink/65">
-                {category === "base" && metric === "collector-score"
-                  ? distinctVariants
-                    ? "Collect distinct variants, complete sets and earn bonuses for scarce Rainbow Fusions. Each new type adds 500 points."
-                    : "Base Score rewards rarity and variety. Each new type adds 500 points."
-                  : METRIC_BLURBS[metric]}{" "}
-                Equal values share the same rank.
-              </p>
-              <p className="mt-2 text-sm text-muted">
-                {category === "base"
-                  ? "Only active OG Airdrop monsters on Base count. TCG cards and islands are excluded."
-                  : includesSolana
-                    ? "OG rankings combine Ethereum, Polygon, BNB Chain and Solana Exomon. Base monsters, TCG cards and islands are excluded. Each wallet is ranked separately."
-                    : "OG rankings combine Ethereum, Polygon and BNB Chain. Base monsters, TCG cards and islands are excluded."}
-              </p>
-            </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-ethereum">
+              {category === "base"
+                ? "OG Airdrop · Base collectors"
+                : "Yunipals OG collectors"}
+            </p>
+            <h1 className="display mt-3 text-4xl text-ink sm:text-7xl">
+              Leaderboard
+            </h1>
+            <p className="mt-4 max-w-2xl text-base font-medium leading-relaxed text-ink/65">
+              {category === "base" && metric === "collector-score"
+                ? distinctVariants
+                  ? "Collect distinct variants, complete sets and earn bonuses for scarce Rainbow Fusions. Each new type adds 500 points."
+                  : "Base Score rewards rarity and variety. Each new type adds 500 points."
+                : METRIC_BLURBS[metric]}{" "}
+              Equal values share the same rank.
+            </p>
+            <p className="mt-2 text-sm text-muted">
+              {category === "base"
+                ? "Only active OG Airdrop monsters on Base count. TCG cards and islands are excluded."
+                : includesSolana
+                  ? "OG rankings combine Ethereum, Polygon, BNB Chain and Solana Exomon. Base monsters, TCG cards and islands are excluded. Each wallet is ranked separately."
+                  : "OG rankings combine Ethereum, Polygon and BNB Chain. Base monsters, TCG cards and islands are excluded."}
+            </p>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <BaseOnlySwitch
+              on={category === "base"}
+              onChange={(on) =>
+                setSearchParams({ category: on ? "base" : "og", metric })
+              }
+            />
             <button
               type="button"
               onClick={refreshBoard}
@@ -342,27 +397,6 @@ export function LeaderboardPage() {
               Refresh
             </button>
           </div>
-
-          <nav
-            aria-label="Leaderboard category"
-            className="mt-6 flex flex-wrap gap-2"
-          >
-            {(["og", "base"] as const).map((item) => (
-              <Link
-                key={item}
-                to={leaderboardHref(item, metric)}
-                aria-current={category === item ? "page" : undefined}
-                className={cn(
-                  "rounded-full border px-4 py-2 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2",
-                  category === item
-                    ? "border-ethereum bg-lavender/40 text-ink"
-                    : "border-line bg-white text-ink hover:bg-sky/20"
-                )}
-              >
-                {item === "base" ? "Yunipals Base" : "Yunipals OG"}
-              </Link>
-            ))}
-          </nav>
 
           <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-ethereum/10 bg-white/80 p-4 shadow-sm">
@@ -403,46 +437,21 @@ export function LeaderboardPage() {
             </div>
           </div>
 
-          <div className="mt-7">
-            <label htmlFor="leaderboard-metric" className="sr-only">
-              Leaderboard metric
-            </label>
-            <Select
-              id="leaderboard-metric"
-              value={metric}
-              onValueChange={selectMetric}
-              className="w-full rounded-full border border-line bg-white px-4 py-3 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ethereum sm:hidden"
-            >
-              {definitions.map((definition) => (
-                <SelectItem key={definition.slug} value={definition.slug}>
-                  {definition.label}
-                </SelectItem>
-              ))}
-            </Select>
-            <div
-              className="hidden flex-wrap gap-2 sm:flex"
-              role="group"
-              aria-label="Leaderboard metric"
-            >
-              {definitions.map((definition) => {
-                const active = definition.slug === metric;
-                return (
-                  <button
-                    key={definition.slug}
-                    type="button"
-                    onClick={() => selectMetric(definition.slug)}
-                    aria-pressed={active}
-                    className={`rounded-full border px-4 py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ethereum focus-visible:ring-offset-2 ${active ? "border-ethereum/40 bg-ethereum/10 text-ethereum" : "border-line bg-white text-ink hover:bg-line/35"}`}
-                  >
-                    {definition.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SegmentedTabs
+            label="Leaderboard metric"
+            className="mt-7"
+            value={metric}
+            onSelect={selectMetric}
+            tabs={definitions.map((definition) => ({
+              key: definition.slug,
+              label: definition.label,
+              Icon: METRIC_ICONS[definition.slug as LeaderboardMetric]
+            }))}
+          />
+          <TabsDivider />
 
           {metric === "collector-score" && definitionsQuery.data && (
-            <div className="mt-5 rounded-2xl border border-ethereum/15 bg-ethereum/5 px-5 py-4">
+            <div className="rounded-2xl border border-ethereum/15 bg-ethereum/5 px-5 py-4">
               <div className="flex items-start gap-3">
                 <Star
                   aria-hidden="true"
@@ -537,7 +546,12 @@ export function LeaderboardPage() {
             </div>
           )}
 
-          <div className="mt-6 overflow-hidden rounded-[28px] border border-line bg-white shadow-card">
+          <div
+            className={cn(
+              "overflow-hidden rounded-[28px] border border-line bg-white shadow-card",
+              metric === "collector-score" && definitionsQuery.data && "mt-6"
+            )}
+          >
             <div className="flex items-center justify-between gap-3 border-b border-line bg-line/20 px-5 py-4">
               <div>
                 <h2 className="text-sm font-extrabold text-ink">

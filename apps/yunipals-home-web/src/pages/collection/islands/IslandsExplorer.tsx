@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAccount } from "wagmi";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
+import { TabsDivider } from "@/components/ui/segmented-tabs";
 import { Select, SelectItem } from "@/components/ui/select";
 import { environment } from "@/environment";
 
@@ -155,11 +156,11 @@ export function IslandsExplorer() {
         className="scroll-mt-24 px-4 pb-12 pt-5 sm:pb-16 sm:pt-6"
       >
         <div className="mx-auto max-w-6xl">
-          <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <CollectionEditionNav
               edition="islands"
               href={(edition) => `${editionAddress(edition)}#collection`}
-              className="mb-0 lg:shrink-0 lg:pt-1"
+              className="lg:shrink-0"
             />
             <form
               onSubmit={submitLookup}
@@ -207,6 +208,7 @@ export function IslandsExplorer() {
               )}
             </form>
           </div>
+          <TabsDivider />
           <h2 className="sr-only">
             {filters.owner
               ? "Wallet islands"

@@ -86,6 +86,7 @@ import {
 import { boosterAddresses } from "@/lib/boosters";
 import { CollectionEmptyState } from "@/components/CollectionEmptyState";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
+import { TabsDivider } from "@/components/ui/segmented-tabs";
 import { parseTcgCollectionFilters } from "@/lib/tcgCollectionFilters";
 import { CollectionPackCard } from "@/components/CollectionPackCard";
 import { CollectionDailyPulls } from "@/components/CollectionDailyPulls";
@@ -822,7 +823,7 @@ function CollectionExplorer() {
                             canBuy={
                               Boolean(
                                 capabilities.data?.[token.chain]?.read &&
-                                  capabilities.data?.[token.chain]?.buy
+                                capabilities.data?.[token.chain]?.buy
                               ) && !capabilities.isError
                             }
                             onBuy={(order, trigger) =>
@@ -913,11 +914,11 @@ function CollectionExplorer() {
               {migrationNotice}
             </p>
           )}
-          <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <CollectionEditionNav
               edition={edition}
               href={editionHref}
-              className="mb-0 lg:shrink-0 lg:pt-1"
+              className="lg:shrink-0"
             />
             <form
               onSubmit={submitLookup}
@@ -943,7 +944,7 @@ function CollectionExplorer() {
                   }}
                   placeholder={
                     environment.exomonEnabled
-                      ? "Token ID, mint address, or name.eth"
+                      ? "ID, mint or name.eth"
                       : "2000, 0x…, or name.eth"
                   }
                   autoComplete="off"
@@ -967,6 +968,7 @@ function CollectionExplorer() {
               )}
             </form>
           </div>
+          <TabsDivider />
           <h2 ref={heading} tabIndex={-1} className="sr-only">
             {isTcg
               ? "Yunipals TCG collection"

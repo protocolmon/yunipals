@@ -116,7 +116,7 @@ function CollectorSearch() {
           type="search"
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          placeholder="Wallet address or name.eth"
+          placeholder="Wallet or name.eth"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "home-search-error" : undefined}
           className="h-10 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"

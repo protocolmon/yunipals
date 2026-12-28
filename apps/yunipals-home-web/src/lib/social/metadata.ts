@@ -6,6 +6,7 @@ import {
   isOldCollectionLink,
   oldCollectionLinkTarget
 } from "../collectionAddress";
+import { leaderboardCategory } from "../leaderboard";
 import { proposalPreviews } from "./proposals";
 
 export const DEFAULT_TITLE = "Yunipals — Explore the Collection";
@@ -206,12 +207,8 @@ export function resolvePageMetadata(
   else if (path.startsWith("/arena")) card = "arena";
   else if (path === "/leaderboard") {
     card = "leaderboard";
-    if (
-      query.get("category") === "base" ||
-      query.get("chain") === "base" ||
-      query.get("metric") === "base-score"
-    )
-      canonicalPath += "?category=base";
+    // The Base rankings live at the bare address, the OG ones beside it.
+    if (leaderboardCategory(query) === "og") canonicalPath += "?category=og";
   } else if (path.startsWith("/collector/")) card = "collector";
   else if (path.startsWith("/proposals")) card = "proposals";
   else if (path === "/brandkit") card = "brandkit";

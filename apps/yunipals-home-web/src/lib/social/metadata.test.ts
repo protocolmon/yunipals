@@ -33,6 +33,14 @@ test("collection variants have distinct images and stable canonical URLs", () =>
   );
   assert.equal(
     resolve("/leaderboard?chain=solana&other=x").canonical,
+    "https://example.test/leaderboard?category=og"
+  );
+  assert.equal(
+    resolve("/leaderboard?category=base&metric=total-rarity").canonical,
+    "https://example.test/leaderboard"
+  );
+  assert.equal(
+    resolve("/leaderboard").canonical,
     "https://example.test/leaderboard"
   );
 });

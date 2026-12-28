@@ -296,7 +296,7 @@ function TileGrid({
       <h2 className="px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider text-muted">
         {title}
       </h2>
-      <ul className="grid grid-cols-3 gap-2">
+      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
         {tiles.map((tile) => {
           const current = isCurrentPage(
             { ...tile, blurb: "", art: "" },
@@ -425,7 +425,8 @@ function PhoneMenu({
       aria-label="Mobile navigation"
       className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto overscroll-contain border-t border-line bg-white px-4 pb-10 lg:hidden"
     >
-      <div className="mx-auto max-w-xl">
+      {/* Lined up with the header; tablets fit a whole group in a row. */}
+      <div className="mx-auto max-w-6xl">
         <TileGrid
           title="Collection"
           tiles={collectionPages}
@@ -445,7 +446,7 @@ function PhoneMenu({
           to={leaderboardPage.to}
           aria-current={pathname === leaderboardPage.to ? "page" : undefined}
           className={cn(
-            "flex items-center gap-3 rounded-2xl border p-3",
+            "flex items-center gap-3 rounded-2xl border p-3 sm:max-w-md",
             FOCUS,
             pathname === leaderboardPage.to
               ? "border-badge bg-badge/5"
