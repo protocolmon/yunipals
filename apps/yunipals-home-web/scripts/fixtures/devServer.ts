@@ -17,6 +17,7 @@ import {
   collectorFixturePage,
   largeCollectorFixture
 } from "./collector";
+import { islandsFixtureResponse } from "./islands";
 import { fixtureSolanaTokens, solanaFixtureResponse } from "./solana";
 
 const updatedAt = "2026-01-01T00:00:00.000Z";
@@ -113,6 +114,8 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
   if (versions) return versions;
   const solana = solanaFixtureResponse(url);
   if (solana) return solana;
+  const islands = islandsFixtureResponse(url);
+  if (islands) return islands;
   if (url.pathname === "/__fixtures/indexer/v1/collector-capabilities")
     return ok({ version: 1, namePrefixSearch: true, rarityRange: true });
   if (/^\/__fixtures\/indexer\/v2\/owners\/[^/]+\/tokens$/.test(url.pathname))

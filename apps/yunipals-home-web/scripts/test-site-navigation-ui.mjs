@@ -225,6 +225,24 @@ try {
     `${app.origin}/collector/0x1111111111111111111111111111111111111111`
   );
   assert.equal(await collection.getAttribute("aria-current"), "true");
+  // The most specific page is the current one: the comics are Comics, not
+  // Arena as well, and the rules are part of the Arena.
+  for (const [path, current] of [
+    ["/arena/comics", "Comics"],
+    ["/arena/rules", "Arena"]
+  ]) {
+    await page.goto(`${app.origin}${path}`);
+    await primary.getByRole("button", { name: "Play", exact: true }).click();
+    const marked = await primary
+      .locator('#nav-play a[aria-current="page"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    assert.deepEqual(
+      marked,
+      [current === "Comics" ? "/arena/comics" : "/arena"],
+      `${path} marks only ${current}`
+    );
+    await page.keyboard.press("Escape");
+  }
   await page.getByRole("link", { name: "Yunipals home", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   checks.push("desktop menu: panels open, close, navigate and mark the page");
@@ -322,6 +340,39 @@ try {
     "the page scrolls again once the menu closes"
   );
   checks.push("phone menu: opens as a grid, navigates and closes");
+
+  // The phone menu marks one page, names the part of the site you are in,
+  // and lists Proposals beside the Leaderboard.
+  const phoneMenu = async (path) => {
+    await phone.goto(`${app.origin}${path}`);
+    await phone.locator("main").first().waitFor();
+    await phone.getByRole("button", { name: "Open menu" }).click();
+    await mobile.waitFor();
+    return {
+      marked: await mobile
+        .locator('a[aria-current="page"]')
+        .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      here: await mobile
+        .locator("h2", { hasText: "(you are here)" })
+        .evaluateAll((titles) =>
+          titles.map((title) => title.firstChild?.textContent?.trim())
+        )
+    };
+  };
+  let state = await phoneMenu("/arena/comics");
+  assert.deepEqual(state.marked, ["/arena/comics"]);
+  assert.deepEqual(state.here, ["Play"]);
+  state = await phoneMenu(
+    "/collector/0x1111111111111111111111111111111111111111"
+  );
+  assert.deepEqual(state.marked, []);
+  assert.deepEqual(state.here, ["Collection"]);
+  state = await phoneMenu("/proposals");
+  assert.deepEqual(state.marked, ["/proposals"]);
+  assert.deepEqual(state.here, []);
+  await mobile.getByRole("link", { name: /Leaderboard/ }).click();
+  await phone.waitForURL((url) => url.pathname === "/leaderboard");
+  checks.push("phone menu: one current page, the section named, Proposals");
 
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ pass: true, checks }, null, 2));

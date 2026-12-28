@@ -79,6 +79,12 @@ const pages = [
     open: "Islands"
   },
   {
+    path: "/collection/ethereum-islands/3",
+    name: "Yunipals collections",
+    tabs: collection,
+    open: "Islands"
+  },
+  {
     path: "/collector/0x0000000000000000000000000000000000000002?edition=og",
     name: "Yunipals collections",
     tabs: collection,

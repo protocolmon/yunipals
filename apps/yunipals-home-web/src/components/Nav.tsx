@@ -19,6 +19,7 @@ import {
   collectionPages,
   leaderboardPage,
   playPages,
+  proposalsPage,
   siteSection,
   type SitePage
 } from "@/components/navigation/sitePages";
@@ -57,11 +58,40 @@ const groups: Record<
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2";
 
-/** The page an address shows, for aria-current. */
-function isCurrentPage(page: SitePage, pathname: string) {
+type MenuLink = { to: string };
+
+/* Every page the menus list. */
+const menuPages: MenuLink[] = [
+  ...collectionPages,
+  ...playPages,
+  leaderboardPage,
+  proposalsPage
+];
+
+/* The address part of a menu link, without its query or hash. */
+const pathOf = (to: string) => to.split(/[?#]/)[0]!.toLowerCase();
+function opens(to: string, pathname: string) {
+  const path = pathOf(to);
+  const here = pathname.toLowerCase();
+  return here === path || here.startsWith(`${path}/`);
+}
+
+/**
+ * The page an address shows, for aria-current. Of the pages a menu lists,
+ * the most specific one wins: /arena/comics is Comics, not Arena too.
+ */
+function isCurrentPage(
+  page: MenuLink,
+  pathname: string,
+  listed: MenuLink[] = menuPages
+) {
   const view = collectionViewFromPath(page.to);
   if (view) return collectionViewFromPath(pathname) === view;
-  return pathname === page.to || pathname.startsWith(`${page.to}/`);
+  if (!opens(page.to, pathname)) return false;
+  const length = pathOf(page.to).length;
+  return !listed.some(
+    (other) => pathOf(other.to).length > length && opens(other.to, pathname)
+  );
 }
 
 function isExomonAddress(pathname: string, search: string) {
@@ -280,28 +310,50 @@ function DesktopMenu({ pathname }: { pathname: string }) {
 
 type Tile = { key: string; label: string; to: string; Icon: LucideIcon };
 
+function SectionTitle({ title, here }: { title: string; here?: boolean }) {
+  return (
+    <h2
+      className={cn(
+        "flex items-center gap-1.5 px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider",
+        here ? "text-ink" : "text-muted"
+      )}
+    >
+      {title}
+      {/* The part of the site you are in, as the desktop menu marks it. */}
+      {here && (
+        <>
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full bg-badge"
+          />
+          <span className="sr-only">(you are here)</span>
+        </>
+      )}
+    </h2>
+  );
+}
+
 function TileGrid({
   title,
   tiles,
   tint,
-  pathname
+  pathname,
+  listed,
+  here
 }: {
   title: string;
   tiles: Tile[];
   tint: string;
   pathname: string;
+  listed: MenuLink[];
+  here?: boolean;
 }) {
   return (
     <section>
-      <h2 className="px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider text-muted">
-        {title}
-      </h2>
+      <SectionTitle title={title} here={here} />
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
         {tiles.map((tile) => {
-          const current = isCurrentPage(
-            { ...tile, blurb: "", art: "" },
-            pathname
-          );
+          const current = isCurrentPage(tile, pathname, listed);
           return (
             <li key={tile.key}>
               <Link
@@ -418,6 +470,12 @@ function PhoneMenu({
           : [])
       ]
     : [];
+  const listed = [...menuPages, ...me];
+  const section = siteSection(pathname);
+  const community = [
+    { ...leaderboardPage, tint: "bg-amber-100 text-amber-700" },
+    { ...proposalsPage, tint: "bg-grape/10 text-grape" }
+  ];
   return (
     <nav
       ref={menu}
@@ -432,45 +490,60 @@ function PhoneMenu({
           tiles={collectionPages}
           tint={groups.collection.tint}
           pathname={pathname}
+          listed={listed}
+          here={section === "collection"}
         />
         <TileGrid
           title="Play"
           tiles={playPages}
           tint={groups.play.tint}
           pathname={pathname}
+          listed={listed}
+          here={section === "play"}
         />
-        <h2 className="px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider text-muted">
-          Community
-        </h2>
-        <Link
-          to={leaderboardPage.to}
-          aria-current={pathname === leaderboardPage.to ? "page" : undefined}
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border p-3 sm:max-w-md",
-            FOCUS,
-            pathname === leaderboardPage.to
-              ? "border-badge bg-badge/5"
-              : "border-line"
-          )}
-        >
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-amber-100 text-amber-700">
-            <Trophy aria-hidden="true" size={21} />
-          </span>
-          <span>
-            <span className="block text-sm font-bold text-ink">
-              Leaderboard
-            </span>
-            <span className="block text-xs text-muted">
-              {leaderboardPage.blurb}
-            </span>
-          </span>
-        </Link>
+        <SectionTitle title="Community" />
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {community.map((page) => {
+            const current = isCurrentPage(page, pathname, listed);
+            return (
+              <li key={page.key}>
+                <Link
+                  to={page.to}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(
+                    "flex h-full items-center gap-3 rounded-2xl border p-3",
+                    FOCUS,
+                    current ? "border-badge bg-badge/5" : "border-line"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid h-11 w-11 shrink-0 place-items-center rounded-2xl",
+                      page.tint
+                    )}
+                  >
+                    <page.Icon aria-hidden="true" size={21} />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-bold text-ink">
+                      {page.label}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {page.blurb}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
         {me.length > 0 && (
           <TileGrid
             title="Me"
             tiles={me}
             tint="bg-success/10 text-success"
             pathname={pathname}
+            listed={listed}
           />
         )}
       </div>

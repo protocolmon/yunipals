@@ -4,6 +4,7 @@ import {
   Compass,
   Gift,
   Layers,
+  Lightbulb,
   Orbit,
   Package,
   Sparkles,
@@ -122,6 +123,15 @@ export const leaderboardPage: SitePage = {
   blurb: "The top collectors, ranked by score",
   Icon: Trophy,
   art: "/images/adventure-crew/yunidragon-blue.webp"
+};
+
+export const proposalsPage: SitePage = {
+  key: "proposals",
+  label: "Proposals",
+  to: "/proposals",
+  blurb: "Ideas the community is shaping",
+  Icon: Lightbulb,
+  art: "/images/yunipals-ethereum-banner.webp"
 };
 
 export const collectionPages: SitePage[] = [

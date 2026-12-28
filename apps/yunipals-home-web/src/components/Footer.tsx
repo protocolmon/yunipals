@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import {
   collectionPages,
   leaderboardPage,
-  playPages
+  playPages,
+  proposalsPage
 } from "@/components/navigation/sitePages";
 import { ChainLogo } from "@/components/ui/ChainLogo";
 import type { DisplayChainId } from "@/data/chains";
@@ -21,7 +22,7 @@ const groups: { title: string; links: FooterLink[] }[] = [
   { title: "Play", links: playPages },
   {
     title: "Community",
-    links: [leaderboardPage, { label: "Proposals", to: "/proposals" }]
+    links: [leaderboardPage, proposalsPage]
   },
   {
     title: "Project",

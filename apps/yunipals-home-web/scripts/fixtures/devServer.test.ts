@@ -106,3 +106,55 @@ test("token details and owner samples agree with the catalog; unknown owners are
   assert.equal(unknown.items.length, 0);
   assert.equal(read("/__fixtures/indexer/v1/tokens/base/999").status, 404);
 });
+
+test("sample islands answer the explorer, filters, pages and details", () => {
+  const list = (query: string) =>
+    read(`/__fixtures/indexer/v2/islands/tokens?limit=24&${query}`).body as {
+      items: { tokenId: string; origin: string; edition: string }[];
+      nextCursor: string | null;
+    };
+  // The explorer opens on the airdropped islands.
+  const airdropped = list("sort=token-id-asc&origin=airdrop");
+  assert.equal(airdropped.items.length, 12);
+  assert.ok(airdropped.items.every((item) => item.origin === "airdrop"));
+  assert.equal(list("origin=all").items.length, 24);
+  assert.deepEqual(
+    list("origin=original&sort=token-id-desc")
+      .items.map((item) => item.tokenId)
+      .slice(0, 2),
+    ["12", "11"]
+  );
+  assert.ok(
+    list("origin=all&edition=Genesis").items.every(
+      (item) => item.edition === "Genesis"
+    )
+  );
+  assert.equal(list("origin=original&tokenId=3").items.length, 1);
+  assert.equal(
+    list(
+      `origin=all&owner=${fixtureOwners[0].toUpperCase().replace("0X", "0x")}`
+    ).items.length,
+    12
+  );
+  const first = read(
+    "/__fixtures/indexer/v2/islands/tokens?limit=10&origin=all"
+  ).body as { nextCursor: string | null };
+  assert.equal(first.nextCursor, "10");
+  const stats = read("/__fixtures/indexer/v2/islands/stats?origin=airdrop")
+    .body as { activeSupply: number; genesis: number; personal: number };
+  assert.equal(stats.activeSupply, 12);
+  assert.equal(stats.genesis + stats.personal, 12);
+  const detail = read(
+    "/__fixtures/indexer/v2/collections/base-islands-v2/tokens/3"
+  ).body as { token: { counterpart: { href: string } } };
+  assert.equal(detail.token.counterpart.href, "/collection/ethereum-islands/3");
+  const transfers = read(
+    "/__fixtures/indexer/v2/collections/ethereum-islands/tokens/3/transfers"
+  ).body as { items: unknown[] };
+  assert.equal(transfers.items.length, 1);
+  assert.equal(
+    read("/__fixtures/indexer/v2/collections/ethereum-islands/tokens/99")
+      .status,
+    404
+  );
+});

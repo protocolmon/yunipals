@@ -92,6 +92,7 @@ import { CollectionPackCard } from "@/components/CollectionPackCard";
 import { CollectionDailyPulls } from "@/components/CollectionDailyPulls";
 import { CollectionPackPagination } from "@/components/CollectionPackPagination";
 import { useBoosterCollectionCards } from "@/hooks/useBoosterCollectionCards";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   collectionDefinitions,
   collectionEditionChains,
@@ -347,6 +348,8 @@ function CollectionExplorer() {
     };
   }, [visibleChains, edition, definition]);
   const [lookup, setLookup] = useState("");
+  // A phone shows a shorter hint so it isn't cut off.
+  const wideSearch = useMediaQuery("(min-width: 640px)");
   const [lookupError, setLookupError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const { address } = useAccount();
@@ -944,7 +947,9 @@ function CollectionExplorer() {
                   }}
                   placeholder={
                     environment.exomonEnabled
-                      ? "ID, mint or name.eth"
+                      ? wideSearch
+                        ? "Token ID, mint address, or name.eth"
+                        : "ID, mint or name.eth"
                       : "2000, 0x…, or name.eth"
                   }
                   autoComplete="off"

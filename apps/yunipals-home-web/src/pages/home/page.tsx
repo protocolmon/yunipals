@@ -153,6 +153,7 @@ function Hero() {
         width={1920}
         height={823}
         loading="eager"
+        fetchPriority="high"
         className="absolute inset-0 h-full w-full object-cover"
       />
       {/* On a phone the text spans the picture, so the whole picture is
