@@ -1,4 +1,3 @@
-import { usePortalTransactions } from "@/hooks/usePortalTransactions";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAccount, usePublicClient, useWalletClient } from "wagmi";
@@ -11,10 +10,13 @@ import {
   keccak256,
   parseEventLogs,
   toHex,
+  zeroAddress,
+  zeroHash,
   type Address,
   type Hex
 } from "viem";
 import {
+  portalEthPaymentAbi,
   portalCollectionAbi,
   portalRegistryAbi,
   portalGradingAbi,
@@ -25,6 +27,13 @@ import {
   portalAdmissionHash,
   portalSpellSigningData
 } from "@protopals/yunipals-market-core/portals";
+import { usePortalTransactions } from "@/hooks/usePortalTransactions";
+import {
+  quotePortalEth,
+  checkPortalEth,
+  preparePortalEthSend,
+  type PortalEthQuote
+} from "@/lib/portalEth";
 import { readPortalContracts } from "@/lib/portalClaims";
 import {
   preparePortalRandomness,
@@ -37,6 +46,7 @@ import {
   portalAdmission,
   portalDeploymentMatches,
   portalRequest,
+  portalSpellFee,
   portalSpellReceiptSchema,
   type ActivePortalStatus,
   type PortalQuote
@@ -52,11 +62,15 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
   const wallet = useWalletClient();
   const queries = useQueryClient();
   const { tracker } = usePortalTransactions();
+  const [approvalHash, setApprovalHash] = useState<Hex>();
   const [phase, setPhase] = useState("idle");
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<{
     quote: PortalQuote;
     spell: string;
+    balance: bigint;
+    eth: PortalEthQuote | null;
+    payment: "usdc" | "eth";
   } | null>(null);
   const [submitted, setSubmitted] = useState<{
     tokenId: string;
@@ -70,6 +84,7 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
   useEffect(() => {
     generation.current++;
     setReview(null);
+    setApprovalHash(undefined);
   }, [address, chainId, random, random ? undefined : status?.round.id]);
   useEffect(
     () => () => {
@@ -125,11 +140,42 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
     }
   }
   const guard = (id: number, account: Address) => {
-    if (generation.current !== id || current.current.address !== account)
+    if (
+      generation.current !== id ||
+      current.current.address !== account ||
+      current.current.chainId !== chainId
+    )
       throw new Error("Your wallet changed. Please try again.");
   };
 
-  async function prepare(tokenId: string, spell: string) {
+  async function spellBalance(quote: PortalQuote, id: number) {
+    const { account, client, status } = requireWallet();
+    if (
+      !portalDeploymentMatches(quote) ||
+      quote.deployment.usdc.toLowerCase() !==
+        status.deployment.usdc.toLowerCase()
+    )
+      throw new Error("Portal payment details changed. Please refresh.");
+    setPhase("Checking your USDC balance…");
+    const balance = await client
+      .readContract({
+        address: status.deployment.usdc as Address,
+        abi: erc20Abi,
+        functionName: "balanceOf",
+        args: [account]
+      })
+      .catch(() => {
+        throw new Error("Could not check your USDC balance. Please try again.");
+      });
+    guard(id, account);
+    return balance;
+  }
+
+  async function prepare(
+    tokenId: string,
+    spell: string,
+    preferred?: "usdc" | "eth"
+  ) {
     return perform(async () => {
       if (
         !/^[1-9][0-9]*$/.test(tokenId) ||
@@ -139,6 +185,7 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
         throw new Error(
           "Choose a card and write a spell of up to 6,000 characters."
         );
+      setApprovalHash(undefined);
       setPhase("Checking your card…");
       const id = generation.current;
       const { account: expectedAccount } = requireWallet();
@@ -149,7 +196,8 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
         status: checkedStatus
       } = await checkedContracts();
       guard(id, expectedAccount);
-      if (random) {
+      // A balance or quote refresh must never initiate another paid draw.
+      if (random && !preferred) {
         if (
           checkedStatus.paused ||
           checkedStatus.indexing ||
@@ -226,29 +274,48 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       const quote = await fetchPortalQuote(
         tokenId,
         account,
-        random ? "0" : status?.round.id
+        preferred ? review?.quote.round.id : random ? "0" : status?.round.id
       );
       guard(id, account);
-      if (!portalDeploymentMatches(quote))
-        throw new Error("Portal payments are being prepared.");
-      setReview({ quote, spell });
+      if (!quote.open || !quote.portal)
+        throw new Error("The portal window has closed. Please check again.");
+      // Optional swap support must not prevent ordinary USDC checkout.
+      const [balance, eth] = await Promise.all([
+        spellBalance(quote, id),
+        quotePortalEth(client, quote)
+      ]);
+      guard(id, account);
+      if (!eth && preferred === "eth")
+        throw new Error("No ETH quote is available. Try again or choose USDC.");
+      const payment =
+        eth &&
+        (preferred ? preferred === "eth" : balance < portalSpellFee(quote))
+          ? "eth"
+          : "usdc";
+      setReview({ quote, spell, balance, eth, payment });
     });
   }
 
   async function confirm() {
     if (!review) return;
     return perform(async () => {
+      const id = generation.current;
       const { account, client, signer } = await checkedContracts();
+      guard(id, account);
       if (!tracker) throw new Error("Transaction tracking is unavailable.");
       tracker.assertAvailable(`grade:${review.quote.tokenId}`);
-      const id = generation.current;
       const fresh = await fetchPortalQuote(
         review.quote.tokenId,
         account,
         review.quote.round.id
       );
       if (
+        !portalDeploymentMatches(fresh) ||
+        fresh.tokenId !== review.quote.tokenId ||
         fresh.round.id !== review.quote.round.id ||
+        fresh.deployment.usdc.toLowerCase() !==
+          review.quote.deployment.usdc.toLowerCase() ||
+        portalSpellFee(fresh) !== portalSpellFee(review.quote) ||
         fresh.portal?.payment.version !==
           review.quote.portal?.payment.version ||
         fresh.rubricId !== review.quote.rubricId ||
@@ -276,16 +343,29 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       const expires = BigInt(
         Math.min(fresh.now + 600, Number(fresh.round.endsAt))
       );
+      const commitment = portalSpellCommitment(input);
+      const admission = portalAdmission(fresh, commitment);
+      // Wallet prompts and spell uploads can outlive the balance shown at review.
+      const funded = async () => {
+        const balance = await spellBalance(fresh, id);
+        setReview({ ...review, balance });
+        return balance >= admission.maximumFee;
+      };
+      const eth = review.payment === "eth" ? review.eth : null;
+      if (eth) {
+        setPhase("Checking your ETH quote…");
+        await checkPortalEth(client, account, fresh, eth);
+        guard(id, account);
+      } else if (!(await funded())) return;
       setPhase("Sign your spell in your wallet…");
       const signature = await signer.signTypedData({
         ...portalSpellSigningData(input, expires),
         account
       });
       guard(id, account);
-      const commitment = portalSpellCommitment(input);
-      const admission = portalAdmission(fresh, commitment);
-      const uploadSpell = async () =>
-        portalSpellReceiptSchema.parse(
+      const uploadSpell = async () => {
+        setPhase("Verifying your saved spell…");
+        const saved = portalSpellReceiptSchema.parse(
           await portalRequest("/spells", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -298,111 +378,122 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
               salt,
               expiresAt: expires.toString(),
               signature,
-              roundId: fresh.round.id,
               admissionHash: portalAdmissionHash(admission)
             })
           })
         );
-      await uploadSpell();
-      const allowance = await client.readContract({
-        address: fresh.deployment.usdc as Address,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [account, fresh.deployment.grading as Address]
-      });
-      guard(id, account);
-      if (allowance < admission.maximumFee) {
-        setPhase("Approve the USDC payment in your wallet…");
-        const approval = await signer.writeContract({
-          chain: client.chain,
-          account,
-          address: fresh.deployment.usdc as Address,
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [fresh.deployment.grading as Address, admission.maximumFee]
-        });
-        const approved = await client.waitForTransactionReceipt({
-          hash: approval
-        });
-        const freshAllowance = await client.readContract({
+        guard(id, account);
+        if (saved.commitment.toLowerCase() !== commitment.toLowerCase())
+          throw new Error("The saved spell does not match this submission.");
+        return {
+          expiresAt: BigInt(saved.receipt.expiresAt),
+          signature: saved.receipt.signature as Hex
+        };
+      };
+      let intakeReceipt = await uploadSpell();
+      if (!eth) {
+        const allowance = await client.readContract({
           address: fresh.deployment.usdc as Address,
           abi: erc20Abi,
           functionName: "allowance",
-          args: [account, fresh.deployment.grading as Address],
-          blockNumber: approved.blockNumber
+          args: [account, fresh.deployment.grading as Address]
         });
-        if (
-          approved.status !== "success" ||
-          freshAllowance < admission.maximumFee
-        )
-          throw new Error("The USDC approval was not completed.");
         guard(id, account);
+        if (allowance < admission.maximumFee) {
+          if (!(await funded())) return;
+          setPhase("Approve the USDC payment in your wallet…");
+          const approval = await signer.writeContract({
+            chain: client.chain,
+            account,
+            address: fresh.deployment.usdc as Address,
+            abi: erc20Abi,
+            functionName: "approve",
+            args: [fresh.deployment.grading as Address, admission.maximumFee]
+          });
+          guard(id, account);
+          setApprovalHash(approval);
+          setPhase("Waiting for USDC approval…");
+          let cancelled = false;
+          const approved = await client.waitForTransactionReceipt({
+            hash: approval,
+            onReplaced({ reason, transactionReceipt }) {
+              cancelled = reason !== "repriced";
+              if (id === generation.current)
+                setApprovalHash(transactionReceipt.transactionHash);
+            }
+          });
+          guard(id, account);
+          if (cancelled)
+            throw new Error(
+              "The USDC approval was replaced. Review your payment again."
+            );
+          setApprovalHash(undefined);
+          const freshAllowance = await client.readContract({
+            address: fresh.deployment.usdc as Address,
+            abi: erc20Abi,
+            functionName: "allowance",
+            args: [account, fresh.deployment.grading as Address],
+            blockNumber: approved.blockNumber
+          });
+          if (
+            approved.status !== "success" ||
+            freshAllowance < admission.maximumFee
+          )
+            throw new Error("The USDC approval was not completed.");
+          guard(id, account);
+          // A wallet delay can outlive the intake receipt.
+          intakeReceipt = await uploadSpell();
+        }
       }
-      // Refresh after approval so wallet delays cannot silently reuse an old quote/receipt.
-      setPhase("Verifying your saved spell…");
-      const acknowledged = await uploadSpell();
-      if (acknowledged.commitment.toLowerCase() !== commitment.toLowerCase())
-        throw new Error("The saved spell does not match this submission.");
-      const intakeReceipt = {
-        expiresAt: BigInt(acknowledged.receipt.expiresAt),
-        signature: acknowledged.receipt.signature as Hex
-      };
-      guard(id, account);
-      setPhase("Confirm your spell submission…");
-      const data = fresh.competition
+      if (!eth && !(await funded())) return;
+      const to = eth?.adapter ?? (fresh.deployment.grading as Address);
+      const value = eth?.maximum ?? 0n;
+      const data = eth
         ? encodeFunctionData({
-            abi: portalGradingAbi,
-            functionName: "admitCompetition",
+            abi: portalEthPaymentAbi,
+            functionName: "castSpell",
             args: [
               admission,
-              fresh.competition.address as Address,
-              fresh.competition.admissionHash as Hex,
-              intakeReceipt
+              intakeReceipt,
+              (fresh.competition?.address ?? zeroAddress) as Address,
+              (fresh.competition?.admissionHash ?? zeroHash) as Hex,
+              eth.poolFee,
+              BigInt(eth.deadline)
             ]
           })
-        : encodeFunctionData({
-            abi: portalGradingAbi,
-            functionName: "admit",
-            args: [admission, intakeReceipt]
-          });
-      let hash: Hex;
-      if (fresh.competition) {
-        const simulated = await client.simulateContract({
-          account,
-          address: fresh.deployment.grading as Address,
-          abi: portalGradingAbi,
-          functionName: "admitCompetition",
-          args: [
-            admission,
-            fresh.competition.address as Address,
-            fresh.competition.admissionHash as Hex,
-            intakeReceipt
-          ]
-        });
-        guard(id, account);
-        hash = await signer.writeContract({
-          ...simulated.request,
-          chain: client.chain
-        });
-      } else {
-        const simulated = await client.simulateContract({
-          account,
-          address: fresh.deployment.grading as Address,
-          abi: portalGradingAbi,
-          functionName: "admit",
-          args: [admission, intakeReceipt]
-        });
-        guard(id, account);
-        hash = await signer.writeContract({
-          ...simulated.request,
-          chain: client.chain
-        });
-      }
+        : fresh.competition
+          ? encodeFunctionData({
+              abi: portalGradingAbi,
+              functionName: "admitCompetition",
+              args: [
+                admission,
+                fresh.competition.address as Address,
+                fresh.competition.admissionHash as Hex,
+                intakeReceipt
+              ]
+            })
+          : encodeFunctionData({
+              abi: portalGradingAbi,
+              functionName: "admit",
+              args: [admission, intakeReceipt]
+            });
+      setPhase("Simulating your spell submission…");
+      const transaction = eth
+        ? await preparePortalEthSend(client, account, data, eth)
+        : { account, to, data, value };
+      if (!eth) await client.call(transaction);
+      guard(id, account);
+      tracker.assertAvailable(`grade:${fresh.tokenId}`);
+      setPhase("Confirm your spell submission…");
+      const hash = await signer.sendTransaction({
+        ...transaction,
+        chain: client.chain
+      });
       setPhase("Waiting for confirmation…");
       const tracked = tracker.add(hash, {
-        to: fresh.deployment.grading,
+        to,
         data,
-        value: "0",
+        value: value.toString(),
         actionKey: `grade:${fresh.tokenId}`,
         label: `Submit card #${fresh.tokenId}`
       });
@@ -420,6 +511,7 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
           log.address.toLowerCase() ===
             fresh.deployment.grading.toLowerCase() &&
           log.args.submitter?.toLowerCase() === account.toLowerCase() &&
+          log.args.spellCommitment === commitment &&
           log.args.tokenId?.toString() === fresh.tokenId
       );
       if (receipt.status !== "success" || event?.args.requestId === undefined)
@@ -579,6 +671,13 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
     busy: phase !== "idle",
     error,
     review,
+    approvalHash,
+    selectPayment: (payment: "usdc" | "eth") => {
+      if (review && !busy.current && (payment === "usdc" || review.eth)) {
+        setReview({ ...review, payment });
+        setError(null);
+      }
+    },
     submitted,
     prepare,
     confirm,

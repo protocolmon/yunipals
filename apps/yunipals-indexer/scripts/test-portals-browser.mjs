@@ -11,7 +11,7 @@ import {
   portalGradingAbi,
   portalCompetitionAbi
 } from "@protopals/yunipals-market-core/portalAbi";
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, erc20Abi } from "viem";
 import { PortalWorker } from "../lib/portals/worker.js";
 import { resolvePortalGradingCase } from "../lib/portals/prompts.js";
 import { applyPortalGradingCase } from "../lib/portals/grading.js";
@@ -26,6 +26,7 @@ export async function verifyPortalBrowser(context) {
     root,
     alice,
     aliceWallet,
+    ethAdapter,
     publicClient,
     chain,
     assets,
@@ -46,6 +47,8 @@ export async function verifyPortalBrowser(context) {
   let rejectNextClaim = true;
   let claimTransactions = 0;
   let approvalTransactions = 0;
+  let ethTransactions = 0;
+  let spellSignatures = 0;
   const localRpc = async (method, params = []) => {
     const response = await fetch(rpc, {
       method: "POST",
@@ -73,6 +76,7 @@ export async function verifyPortalBrowser(context) {
       )
         return [{ parentCapability: "eth_accounts" }];
       if (method === "eth_signTypedData_v4") {
+        spellSignatures++;
         const value = JSON.parse(params[1]);
         delete value.types.EIP712Domain;
         return alice.signTypedData(value);
@@ -80,6 +84,10 @@ export async function verifyPortalBrowser(context) {
       if (method === "eth_sendTransaction") {
         const tx = params[0];
         assert.equal(tx.from.toLowerCase(), alice.address.toLowerCase());
+        if (tx.to.toLowerCase() === ethAdapter?.toLowerCase()) {
+          assert.equal(BigInt(tx.value), 402000000000000n);
+          ethTransactions++;
+        }
         if (tx.to.toLowerCase() === grading.toLowerCase()) {
           const decoded = decodeFunctionData({
             abi: portalGradingAbi,
@@ -271,10 +279,51 @@ export async function verifyPortalBrowser(context) {
   await page
     .getByRole("button", { name: "Review your spell", exact: true })
     .click();
-  await page.getByRole("dialog").waitFor();
-  await page
-    .getByRole("button", { name: "Pay and cast spell", exact: true })
-    .click();
+  const review = page.getByRole("dialog", { name: "Review your spell" });
+  if (ethAdapter) {
+    await review.getByText("Wallet balance: 0.01 USDC").waitFor();
+    const eth = review.getByRole("radio", { name: "ETH", exact: true });
+    assert(await eth.isChecked());
+    await review.getByText("Maximum 0.000402 ETH plus network fees.").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await review.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.screenshot({ path: "/tmp/yunipals-portal-eth-mobile.png" });
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.screenshot({ path: "/tmp/yunipals-portal-eth-desktop.png" });
+    await review.getByText("USDC", { exact: true }).click();
+    await review.getByText("Add 0.98 USDC").waitFor();
+    await review.getByText("ETH", { exact: true }).click();
+    await review.getByRole("button", { name: "Refresh ETH quote" }).click();
+    await review
+      .getByRole("button", { name: "Pay with ETH and cast spell" })
+      .click();
+  } else {
+    assert.equal(await review.getByRole("radio", { name: "ETH" }).count(), 0);
+    const pay = review.getByRole("button", { name: "Pay and cast spell" });
+    await review.getByText("Wallet balance: 1 USDC").waitFor();
+    // Spend elsewhere after review. One micro-USDC short, including the competition fee.
+    const spend = await aliceWallet.writeContract({
+      address: usdc,
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [adminWallet.account.address, 10001n]
+    });
+    await publicClient.waitForTransactionReceipt({ hash: spend });
+    await pay.click();
+    await review.getByText("Add 0.000001 USDC").waitFor();
+    assert.equal(await pay.count(), 0);
+    assert.equal(spellSignatures, 0);
+    assert.equal(approvalTransactions, 0);
+    const retry = review.getByRole("button", { name: "Check balance again" });
+    await retry.click();
+    await retry.and(review.locator(":enabled")).waitFor();
+    await call(usdc, "Portals.t:PortalTestUSDC", "mint", [alice.address, 1n]);
+    await retry.click();
+    await review.getByText("Wallet balance: 0.99 USDC").waitFor();
+    assert.equal(spellSignatures, 0);
+    assert.equal(approvalTransactions, 0);
+    await pay.click();
+  }
   await page
     .getByText(
       "Confirmed. The data update is still pending; your transaction is saved.",
@@ -330,6 +379,14 @@ export async function verifyPortalBrowser(context) {
   assert.equal(request.payment.portalFee, 245000n);
   assert(await store.spell(request.spellCommitment));
   assert.equal((await store.publicHistory("1")).length, 0);
+  assert.equal(ethTransactions, ethAdapter ? 1 : 0);
+  assert.equal(spellSignatures, 1);
+  // Restore the fixture's spare 0.01 USDC for the claim and payout checks.
+  if (!ethAdapter)
+    await call(usdc, "Portals.t:PortalTestUSDC", "mint", [
+      alice.address,
+      10000n
+    ]);
   // Transfer the funded portal to the browser wallet. Its accrued balance follows the NFT.
   assert.equal((await chain.active()).portal.claimable, 245000n);
   await call(collection, "PortalCollection", "transferFrom", [
@@ -418,7 +475,7 @@ export async function verifyPortalBrowser(context) {
     })
     .waitFor({ timeout: 30000 });
   assert.equal(claimTransactions, 1);
-  assert.equal(approvalTransactions, 1);
+  assert.equal(approvalTransactions, ethAdapter ? 0 : 1);
   assert.equal((await chain.active()).open, false);
   assert.equal((await chain.active()).portal.retired, true);
   assert.equal((await chain.active()).escrow.liability, 0n);
@@ -774,7 +831,7 @@ export async function verifyPortalBrowser(context) {
     .getByText(`Portal #${spare} burned. You received 0 USDC.`, { exact: true })
     .waitFor({ timeout: 30000 });
   assert.equal(claimTransactions, 2);
-  assert.equal(approvalTransactions, 1);
+  assert.equal(approvalTransactions, ethAdapter ? 0 : 1);
   await ledger.tick();
   assert.equal((await chain.active()).supply.live, 1n);
   assert(

@@ -14,7 +14,12 @@ import {
 } from "@protopals/yunipals-market-core/portals";
 import { CardArtworkLoader } from "@/components/CardArtworkLoader";
 import { ExpandableCardArtwork } from "@/components/ExpandableCardArtwork";
-import { DialogSurface, dialogButtonVariants } from "@/components/ui/dialog";
+import { TransactionStatus } from "@/components/ui/transaction";
+import {
+  DialogHeader,
+  DialogSurface,
+  dialogButtonVariants
+} from "@/components/ui/dialog";
 import { Select, SelectItem } from "@/components/ui/select";
 import { YunipalsLoader } from "@/components/YunipalsLoader";
 import { environment } from "@/environment";
@@ -24,6 +29,7 @@ import {
   portalImage,
   portalCardImage,
   portalPrice,
+  portalSpellFee,
   portalRange,
   portalDeploymentMatches,
   type ActivePortalStatus
@@ -42,6 +48,7 @@ import {
   usePortalCardCounts,
   portalCountSummary
 } from "@/hooks/usePortalCardCounts";
+import { PortalSpellPayment } from "./PortalSpellPayment";
 import { PortalGradingGuide } from "./PortalGradingGuide";
 
 // Decorative option thumbnail: selecting stays a single listbox action. The
@@ -232,11 +239,17 @@ export function PortalPage() {
       : portalOpen) &&
     !status?.indexing &&
     (!status?.competition || status.competition.accepting);
-  const total = status?.portal
-    ? BigInt(status.portal.payment.aiFee) +
-      BigInt(status.portal.payment.portalFee) +
-      BigInt(status.competition?.fee ?? 0)
-    : null;
+  const { review } = actions;
+  const reviewFee = review ? portalSpellFee(review.quote) : 0n;
+  const shortfall = review ? reviewFee - review.balance : 0n;
+  const payingEth = review?.payment === "eth";
+  const expired = Boolean(
+    review?.eth && (!status || status.now + elapsed >= review.eth.deadline)
+  );
+  const refreshReview = () => {
+    if (review)
+      void actions.prepare(review.quote.tokenId, review.spell, review.payment);
+  };
   const wrongChain =
     actions.address &&
     actions.chainId !==
@@ -743,7 +756,7 @@ export function PortalPage() {
                   )}
                   <div className="flex justify-between gap-3 border-t border-line pt-2 font-bold">
                     <dt>Total per spell</dt>
-                    <dd>{portalPrice(total ?? 0n)} USDC</dd>
+                    <dd>{portalPrice(portalSpellFee(status))} USDC</dd>
                   </div>
                 </dl>
               )}
@@ -854,71 +867,97 @@ export function PortalPage() {
         }}
         size="lg"
       >
-        <h2 id="portal-review-title" className="font-display text-2xl">
-          Review your spell
-        </h2>
-        {actions.review && (
+        <DialogHeader
+          id="portal-review-title"
+          eyebrow="Grading"
+          title="Review your spell"
+          busy={actions.busy}
+          onClose={actions.dismiss}
+        />
+        {review && (
           <>
             <p className="mt-3 font-bold">
-              {actions.review.quote.portal?.name} #
-              {actions.review.quote.round.portalId}
+              {review.quote.portal?.name} #{review.quote.round.portalId}
               {" · "}Closes{" "}
               {new Date(
-                Number(actions.review.quote.round.endsAt) * 1000
+                Number(review.quote.round.endsAt) * 1000
               ).toLocaleString()}
             </p>
             <p className="mt-2 text-sm text-muted">
-              {actions.review.quote.round.id === "0"
+              {review.quote.round.id === "0"
                 ? "Random portal · no PORTAL MATCH bonus"
                 : "Matching portal · PORTAL MATCH badge and fused holo border"}
             </p>
-            <div className="mt-5 flex items-start gap-4">
-              <img
-                src={portalImage(actions.review.quote.input.uri)}
-                className="w-24 rounded-xl"
-                alt={`Card #${actions.review.quote.tokenId} before the spell`}
+            <div className="mt-4 flex items-start gap-4">
+              <ExpandableCardArtwork
+                image={portalImage(review.quote.input.uri)}
+                className="w-16 shrink-0 rounded-xl sm:w-20"
+                label={`Card #${review.quote.tokenId} before the spell`}
               />
-              <p className="whitespace-pre-wrap break-words text-sm">
-                {actions.review.spell}
-              </p>
+              <div className="min-w-0 text-sm">
+                <p className="whitespace-pre-wrap break-words">
+                  {review.spell}
+                </p>
+                {review.quote.portal?.effect && (
+                  <details className="mt-2 text-muted">
+                    <summary className="cursor-pointer font-semibold text-grape">
+                      Portal effect · {review.quote.portal.effect.name}
+                    </summary>
+                    <p className="mt-2">
+                      {review.quote.portal.effect.instruction}
+                    </p>
+                  </details>
+                )}
+              </div>
             </div>
-            <p className="mt-5 font-bold">
-              {actions.review.quote.portal?.effect && (
-                <span className="mb-4 block rounded-2xl bg-lavender/15 p-4 text-sm font-normal">
-                  <strong className="mb-2 block">The portal also adds</strong>
-                  {actions.review.quote.portal.effect.instruction}
-                </span>
-              )}
-              Total:{" "}
-              {portalPrice(
-                BigInt(actions.review.quote.portal?.payment.aiFee ?? 0) +
-                  BigInt(actions.review.quote.portal?.payment.portalFee ?? 0) +
-                  BigInt(actions.review.quote.competition?.fee ?? 0)
-              )}{" "}
-              USDC
-            </p>
-            <p className="mt-2 text-sm text-muted">
-              Each card can be graded only once. Its resulting artwork and grade
-              are final. This pays for one image edit and grading attempt.
-              Accepted requests have no automatic refund or expiry.
-            </p>
-            {actions.review.quote.competition && (
-              <p className="mt-2 text-sm text-muted">
-                Includes {portalPrice(actions.review.quote.competition.fee)}{" "}
-                USDC for challenge #{actions.review.quote.competition.nextBatch}
-                : {actions.review.quote.competition.theme.title}. Your
-                transaction is bound to this theme; if the challenge fills
-                first, you must review a new quote. Prizes go to this submitting
-                wallet even if you sell the card. Grading starts independently
-                of the competition.
-              </p>
+            <div className="mt-4 flex justify-between border-t border-line pt-4 font-bold">
+              <span>Grading total</span>
+              <span>{portalPrice(reviewFee)} USDC</span>
+            </div>
+            {review.quote.competition && (
+              <details className="mt-1 text-xs text-muted">
+                <summary className="cursor-pointer">
+                  Includes {portalPrice(review.quote.competition.fee)} USDC for
+                  challenge #{review.quote.competition.nextBatch} ·{" "}
+                  {review.quote.competition.theme.title}
+                </summary>
+                <p className="mt-2">
+                  Your entry is tied to this theme. If the challenge fills
+                  first, review a new quote. Prizes go to this wallet even if
+                  you sell the card. Grading starts independently of the
+                  competition.
+                </p>
+              </details>
             )}
+            <PortalSpellPayment
+              payment={review.payment}
+              eth={review.eth}
+              balance={review.balance}
+              shortfall={shortfall}
+              network={actions.client?.chain?.name ?? "the portal network"}
+              expired={expired}
+              busy={actions.busy}
+              onSelect={actions.selectPayment}
+              onRefresh={refreshReview}
+            />
+            <p className="mt-3 text-xs text-muted">
+              Each card can be graded once. The edit and grade are final.
+              Accepted spells have no automatic refund or expiry.
+            </p>
           </>
         )}
         {actions.busy && (
-          <YunipalsLoader
-            label={actions.phase}
-            className="mt-4 rounded-2xl bg-lavender/15 p-4 text-sm"
+          <TransactionStatus
+            title="Grading"
+            status={actions.phase}
+            tone="pending"
+            href={
+              actions.approvalHash &&
+              actions.client?.chain?.blockExplorers?.default
+                ? `${actions.client.chain.blockExplorers.default.url}/tx/${actions.approvalHash}`
+                : undefined
+            }
+            className="mt-4"
           />
         )}
         {actions.error && (
@@ -926,16 +965,25 @@ export function PortalPage() {
             {actions.error}
           </p>
         )}
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
-            className={dialogButtonVariants()}
+            className={cn(dialogButtonVariants(), "grow")}
             disabled={actions.busy}
-            onClick={() => void actions.confirm()}
+            onClick={() => {
+              if (payingEth ? expired : shortfall > 0n) refreshReview();
+              else void actions.confirm();
+            }}
           >
-            Pay and cast spell
+            {payingEth
+              ? expired
+                ? "Refresh ETH quote"
+                : "Pay with ETH and cast spell"
+              : shortfall > 0n
+                ? "Check balance again"
+                : "Pay and cast spell"}
           </button>
           <button
-            className="rounded-full border border-line px-5 py-3 text-sm font-bold"
+            className="rounded-full border border-line px-4 py-3 text-sm font-bold"
             disabled={actions.busy}
             onClick={actions.dismiss}
           >

@@ -39,6 +39,7 @@ export const environment = {
   portalApiUrl:
     import.meta.env?.VITE_PORTALS_API_URL?.replace(/\/$/, "") || null,
   portalGrading: import.meta.env?.VITE_PORTALS_GRADING_ADDRESS?.trim() || "",
+  portalEthAdapter: import.meta.env?.VITE_PORTALS_ETH_ADAPTER?.trim() || "",
   portalChainId: Number(import.meta.env?.VITE_PORTALS_CHAIN_ID || "8453"),
   boosterLaunchId,
   boosterPaymentSymbol:

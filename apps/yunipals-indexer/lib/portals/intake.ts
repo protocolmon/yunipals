@@ -34,9 +34,13 @@ export class PortalIntakeSigner {
       [
         portalIntakeRole,
         zeroHash,
-        ...["UPGRADER_ROLE", "CONFIG_ROLE", "PAUSER_ROLE", "GRADER_ROLE"].map(
-          (s) => keccak256(toHex(s))
-        )
+        ...[
+          "UPGRADER_ROLE",
+          "CONFIG_ROLE",
+          "PAUSER_ROLE",
+          "GRADER_ROLE",
+          "PAYMENT_ADAPTER_ROLE"
+        ].map((s) => keccak256(toHex(s)))
       ].map((role) =>
         chain.client.readContract({
           address: chain.deployment.grading,

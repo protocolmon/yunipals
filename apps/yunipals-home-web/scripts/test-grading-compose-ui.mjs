@@ -141,6 +141,7 @@ const client={
  chain:undefined,getBlockNumber:async()=>100n,getBlock:async()=>({number:100n,timestamp:BigInt(Math.floor(Date.now()/1000))}),getChainId:async()=>8453,
  estimateFeesPerGas:async()=>({maxFeePerGas:2n,maxPriorityFeePerGas:1n}),call:async()=>({}),
  readContract:async({functionName})=>{
+  if(functionName==='balanceOf')return 0n;
   if(functionName==='assignment')return window.__assignment?[1n,175n,9999999999n,window.__fulfilled,window.__fulfilled]:[0n,0n,0n,false,false];
   if(functionName==='historyCount')return window.__graded?1n:0n;
   return {registry:'${other}',usdc:'${other}',cards:'${cards}',portalEconomicsVersion:2n,collection:'${other}',claimController:'${grading}',randomAdmission:'${other}',quoteRandomness:100n,ownerOf:'${owner}',promoRegistry:'${other}',issuer:'${other}',linkEscrow:'${other}',gifts:'${other}',grading:'${grading}'}[functionName];
@@ -440,6 +441,15 @@ try {
   const review = page.getByRole("dialog", { name: "Review your spell" });
   await review.waitFor();
   await review.getByText(/Rainbow Portal #175/).waitFor();
+  await review.getByRole("button", { name: "Check balance again" }).click();
+  await review
+    .getByRole("button", { name: "Close", exact: true, disabled: false })
+    .waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__sent.length),
+    1,
+    "a balance refresh cannot start a second draw"
+  );
   await review.getByRole("button", { name: "Close", exact: true }).click();
   await page
     .getByRole("button", { name: "Review your spell", exact: true })
