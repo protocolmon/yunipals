@@ -38,7 +38,7 @@ try {
       dispatchEvent(new PopStateEvent("popstate"));
     }, path);
   }
-  await navigate("/?edition=tcg");
+  await navigate("/collection/tcg");
   await page.waitForFunction(() =>
     document
       .querySelector('meta[property="og:image"]')
@@ -66,13 +66,13 @@ try {
     values.url + "/terms"
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await navigate("/?edition=airdrop");
+  await navigate("/collection/og-base");
   await page.waitForFunction(() =>
     document
       .querySelector('meta[property="og:image"]')
       .content.includes("/airdrop.")
   );
-  const response = await page.request.get(values.url + "/?edition=tcg");
+  const response = await page.request.get(values.url + "/collection/tcg");
   assert.match(
     await response.text(),
     /property="og:image" content="[^\"]*\/tcg\./

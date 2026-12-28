@@ -16,8 +16,7 @@ import {
   Navigate,
   useLocation,
   useNavigate,
-  useParams,
-  useSearchParams
+  useParams
 } from "react-router-dom";
 
 import { useAccount } from "wagmi";
@@ -100,11 +99,17 @@ import {
   collectorHref,
   matchesOriginalEdition,
   collectionViewQuery,
+  editionAddress,
   readSavedCollectionFilters,
   resolveCollectionQuery,
   saveCollectionFilters,
   type CollectionEdition
 } from "@/lib/collectionEdition";
+import {
+  collectionAddress,
+  collectionQueryFromAddress,
+  collectionViewFromPath
+} from "@/lib/collectionAddress";
 import {
   collectionGridIdentity,
   mergeCollectionGrid,
@@ -244,14 +249,39 @@ const COLLECTION_PRESENTATION: Record<
 function CollectionExplorer() {
   const { requestTradingConsent } = useTradingConsent();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const savedFilters = useMemo(
-    () => (searchParams.size ? null : readSavedCollectionFilters()),
-    [searchParams]
+  // The view lives in the address (/collection/tcg) and the filters in its
+  // query. The page works with one query, so the two are read together and
+  // written back through collectionAddress.
+  const { pathname, search } = useLocation();
+  const searchParams = useMemo(
+    () => collectionQueryFromAddress(pathname, search),
+    [pathname, search]
   );
+  const setSearchParams = useCallback(
+    (query: URLSearchParams | string, options?: { replace?: boolean }) =>
+      navigate(collectionAddress(query), options),
+    [navigate]
+  );
+  const pathView = collectionViewFromPath(pathname);
+  // With no filters in the address, reopen the view as it was last left.
+  const savedFilters = useMemo(() => {
+    if (
+      search ||
+      (pathView !== "og" && pathView !== "airdrop" && pathView !== "tcg")
+    )
+      return null;
+    const saved = readSavedCollectionFilters(pathView);
+    return saved && collectionEdition(new URLSearchParams(saved)) === pathView
+      ? saved
+      : null;
+  }, [search, pathView]);
   const editionFilters = useRef<Partial<Record<CollectionEdition, string>>>({});
   const collectionQuery = useMemo(
-    () => resolveCollectionQuery(searchParams, savedFilters),
+    () =>
+      resolveCollectionQuery(
+        savedFilters ? new URLSearchParams() : searchParams,
+        savedFilters
+      ),
     [searchParams, savedFilters]
   );
   const edition = collectionEdition(collectionQuery);
@@ -276,9 +306,11 @@ function CollectionExplorer() {
   useEffect(() => {
     editionFilters.current[edition] = canonicalSearch;
     saveCollectionFilters(canonicalSearch);
-    if (searchParams.toString() !== canonicalSearch)
+    // Compare addresses, not queries: the same view and filters can be
+    // written in a different order.
+    if (collectionAddress(canonicalSearch) !== `${pathname}${search}`)
       setSearchParams(canonicalSearch, { replace: true });
-  }, [canonicalSearch, edition, searchParams, setSearchParams]);
+  }, [canonicalSearch, edition, pathname, search, setSearchParams]);
   const filtersKey = collectionFiltersKey(filters);
   const visibleChains = useMemo(
     () => effectiveCollectionChains(filters),
@@ -352,7 +384,7 @@ function CollectionExplorer() {
     [setSearchParams, filters, edition]
   );
   const editionHref = (nextEdition: CollectionEdition) =>
-    `/?${editionFilters.current[nextEdition] ?? readSavedCollectionFilters(nextEdition) ?? `edition=${nextEdition}`}#collection`;
+    `${editionAddress(nextEdition, editionFilters.current[nextEdition])}#collection`;
 
   usePageMetadata(presentation.pageTitle, presentation.pageDescription);
 
@@ -1002,7 +1034,7 @@ function CollectionExplorer() {
 
 export function CollectionPage() {
   const { chain, tokenId } = useParams();
-  const { search, hash } = useLocation();
+  const { pathname, search, hash } = useLocation();
 
   if (chain === "base-islands" && tokenId) {
     return (
@@ -1013,10 +1045,18 @@ export function CollectionPage() {
     );
   }
 
+  // Old links chose Islands in the query; Islands have their own address now.
+  if (
+    !tokenId &&
+    collectionViewFromPath(pathname) !== "islands" &&
+    new URLSearchParams(search).get("collection") === "islands"
+  )
+    return <Navigate to={`${collectionAddress(search)}${hash}`} replace />;
+
   const islandsSelected =
     chain === "ethereum-islands" ||
     chain === "base-islands-v2" ||
-    (!tokenId && new URLSearchParams(search).get("collection") === "islands");
+    (!tokenId && collectionViewFromPath(pathname) === "islands");
 
   if (islandsSelected) {
     return (
@@ -1050,7 +1090,7 @@ export function CollectionPage() {
       />
     );
   }
-  if (!isIndexedChain(chain)) return <Navigate to="/" replace />;
+  if (!isIndexedChain(chain)) return <Navigate to="/collection" replace />;
 
   return <TokenDetail chain={chain} tokenId={tokenId} />;
 }

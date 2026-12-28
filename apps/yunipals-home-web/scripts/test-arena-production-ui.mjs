@@ -355,7 +355,7 @@ try {
       fullPage: true
     });
   }
-  await page.goto(url + "/?collection=islands", {
+  await page.goto(url + "/collection/islands", {
     waitUntil: "domcontentloaded",
     timeout: 90000
   });

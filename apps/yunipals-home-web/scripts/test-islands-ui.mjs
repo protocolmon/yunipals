@@ -81,7 +81,7 @@ const collections = page.getByRole("navigation", {
   exact: true
 });
 try {
-  await page.goto(app.origin);
+  await page.goto(`${app.origin}/collection`);
   await collections.getByRole("link", { name: "Islands", exact: true }).click();
   await expectCards(24);
   await expectedFirst("1");
@@ -189,7 +189,7 @@ try {
 
   const owner = island.token.owner;
   await page
-    .locator(`main a[href="/?collection=islands&owner=${owner}"]`)
+    .locator(`main a[href="/collection/islands?owner=${owner}"]`)
     .first()
     .click();
   await page
@@ -225,7 +225,7 @@ try {
   report.tests.push("empty wallet state and invalid lookup validation");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${app.origin}/?collection=islands&edition=Personal`);
+  await page.goto(`${app.origin}/collection/islands?edition=Personal`);
   await expectedFirst("1001");
   await page.getByRole("button", { name: "Genesis", exact: true }).click();
   await expectedFirst("1");

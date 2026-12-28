@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { collectionAddress } from "@/lib/collectionAddress";
 import type { CollectionEdition } from "@/lib/collectionEdition";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +59,7 @@ export function CollectionEmptyState({
         <div className="mt-6">
           {action ?? (
             <Link
-              to={`/?edition=${edition}#collection`}
+              to={`${collectionAddress(`edition=${edition}`)}#collection`}
               className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-full bg-grape px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-grape/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape focus-visible:ring-offset-2"
             >
               Explore {collectionLabels[edition]}

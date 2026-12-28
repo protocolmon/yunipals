@@ -1,9 +1,11 @@
 import { useAccountModal } from "@rainbow-me/rainbowkit";
 import {
+  BadgeCheck,
   ChevronDown,
   ClipboardList,
   Loader2,
   Settings,
+  Swords,
   WalletCards
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -182,6 +184,26 @@ export function WalletCollectionButton() {
               </Link>
             );
           })}
+          <Link
+            to="/arena/me"
+            role="menuitem"
+            aria-current={pathname === "/arena/me" ? "page" : undefined}
+            className={accountLinkClass(pathname === "/arena/me")}
+          >
+            <Swords aria-hidden="true" size={17} />
+            My battles
+          </Link>
+          {environment.portalsEnabled && (
+            <Link
+              to="/grading/mine"
+              role="menuitem"
+              aria-current={pathname === "/grading/mine" ? "page" : undefined}
+              className={accountLinkClass(pathname === "/grading/mine")}
+            >
+              <BadgeCheck aria-hidden="true" size={17} />
+              My graded cards
+            </Link>
+          )}
           <Link
             to="/orders"
             role="menuitem"

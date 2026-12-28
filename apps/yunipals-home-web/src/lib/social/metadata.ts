@@ -1,6 +1,17 @@
+import {
+  collectionAddress,
+  collectionQueryFromAddress,
+  collectionViewFromPath,
+  collectionViewPaths,
+  isOldCollectionLink,
+  oldCollectionLinkTarget
+} from "../collectionAddress";
 import { proposalPreviews } from "./proposals";
 
 export const DEFAULT_TITLE = "Yunipals — Explore the Collection";
+const HOME_TITLE = "Yunipals — Collect, battle and explore";
+const HOME_DESCRIPTION =
+  "Collect the original Yunipals, battle in the Arena and explore the islands Yunipals call home.";
 export const DEFAULT_DESCRIPTION =
   "Explore Yunipals across Ethereum, Base, Polygon, and BNB Chain. Discover traits, rarity, token histories, and collector profiles.";
 export const TEMPLATE_VERSION = "2";
@@ -75,6 +86,7 @@ export const socialCards = {
 
 export const staticPages = [
   "/",
+  ...Object.values(collectionViewPaths),
   "/boosters",
   "/boosters/why-packs",
   "/adventures",
@@ -158,38 +170,34 @@ export function resolvePageMetadata(
     /(?:^\/orders(?:\/|$)|^\/settings$|\/(?:setup|admin|airdrop|studio|pilot|hosting|me|mine)(?:\/|$)|^\/arena-lab$)/.test(
       path
     );
-  if (path === "/collection") redirect = `/${input.search}`;
+  // The collection used to live at `/`: its old links lead to its new
+  // addresses.
+  if (path === "/" && isOldCollectionLink(input.search))
+    redirect = oldCollectionLinkTarget(input.search);
   if (path === "/portals" || path.startsWith("/portals/"))
     redirect = `${path.replace(/^\/portals/, "/grading")}${input.search}`;
-  if (path === "/exomon" && config.exomonEnabled) redirect = "/?chain=solana";
+  if (path === "/exomon" && config.exomonEnabled)
+    redirect = collectionViewPaths.exomon;
   const legacy = /^\/collection\/([0-9]+)$/.exec(path);
   if (legacy) redirect = `/collection/ethereum/${legacy[1]}${input.search}`;
   if (path.startsWith("/collection/base-islands/"))
     redirect = `${path.replace("/base-islands/", "/base-islands-v2/")}${input.search}`;
-  if (path === "/" || path === "/collection" || path === "/exomon") {
+  const view = collectionViewFromPath(path);
+  // A view named in the query (/collection?edition=tcg) moves to its path.
+  if (view && !redirect) {
+    const target = collectionAddress(
+      collectionQueryFromAddress(path, input.search)
+    );
+    if (target.split("?")[0] !== path) redirect = target;
+  }
+  if (view) {
     card =
-      query.get("collection") === "islands"
-        ? "islands"
-        : query.get("edition") === "tcg"
-          ? "tcg"
-          : query.get("edition") === "airdrop" ||
-              (query.getAll("chain").length > 0 &&
-                query.getAll("chain").every((v) => v === "base"))
-            ? "airdrop"
-            : config.exomonEnabled &&
-                (path === "/exomon" ||
-                  query.getAll("chain").join(",") === "solana")
-              ? "exomon"
-              : "collection";
-    const variant =
-      card === "islands"
-        ? "?collection=islands"
-        : card === "exomon"
-          ? "?chain=solana"
-          : card === "tcg" || card === "airdrop"
-            ? `?edition=${card}`
-            : "";
-    canonicalPath = `/${variant}`;
+      view === "og"
+        ? "collection"
+        : view === "exomon" && !config.exomonEnabled
+          ? "collection"
+          : view;
+    canonicalPath = collectionViewPaths[card === "collection" ? "og" : view];
   } else if (path === "/adventures" || path.startsWith("/adventures/"))
     card = "tcg";
   else if (path.startsWith("/boosters")) card = "boosters";
@@ -242,7 +250,8 @@ export function resolvePageMetadata(
       id: graded[2]
     };
     card = "grading";
-  } else if (/^\/(?:collection|monsters)\//.test(path) || graded) status = 404;
+  } else if ((/^\/(?:collection|monsters)\//.test(path) && !view) || graded)
+    status = 404;
   const adventure = /^\/adventures\/cards\/([^/]+)$/.exec(path);
   const adventureCardId =
     adventure && validTokenId(adventure[1]) ? adventure[1] : undefined;
@@ -269,6 +278,10 @@ export function resolvePageMetadata(
       .filter(Boolean)
       .map((s) => s[0].toUpperCase() + s.slice(1))
       .join(" · ")} — Yunipals`;
+  if (path === "/") {
+    title = HOME_TITLE;
+    description = HOME_DESCRIPTION;
+  }
   if (asset) {
     const label =
       asset.kind === "portal-token"

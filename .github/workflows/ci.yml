@@ -127,6 +127,8 @@ jobs:
       # Starts its own fixture server; nothing leaves the runner.
       - name: Filter bar, trait explorer and phone sheet
         run: pnpm --filter @protopals/yunipals-home-web test:collection:filters:ui --playwright "$RUNNER_TEMP/browser-tools/node_modules/playwright-core/index.mjs"
+      - name: Home page, site menu and old collection links
+        run: pnpm --filter @protopals/yunipals-home-web test:navigation:ui --playwright "$RUNNER_TEMP/browser-tools/node_modules/playwright-core/index.mjs"
 
   marketplace-postgres:
     name: Marketplace PostgreSQL

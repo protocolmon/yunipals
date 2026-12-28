@@ -1,5 +1,6 @@
 import type { IndexedChain } from "@protopals/yunipals-market-core/collectionTypes";
 
+import { collectionAddress } from "@/lib/collectionAddress";
 import { marketplaceChains } from "@/lib/marketplace/registry";
 import { environment } from "@/environment";
 import type { CollectionChain } from "@/lib/collectionBrowserFilters";
@@ -214,6 +215,20 @@ export function readSavedCollectionFilters(edition?: CollectionEdition) {
     ["yunipals.collection.filters.v2", "yunipals.collection.filters.v1"],
     edition
   );
+}
+
+/**
+ * An edition's address, with the filters it was last left with when they
+ * belong to that edition.
+ */
+export function editionAddress(edition: CollectionEdition, current?: string) {
+  const params = new URLSearchParams(
+    current ?? readSavedCollectionFilters(edition) ?? ""
+  );
+  if (collectionEdition(params) !== edition)
+    return collectionAddress(`edition=${edition}`);
+  params.set("edition", edition);
+  return collectionAddress(params);
 }
 
 export function saveCollectionFilters(query: string) {

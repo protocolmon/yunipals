@@ -272,6 +272,7 @@ const assets = [
 
         "images/monster-actions/grading-v1.webp",
         "images/monster-actions/history-v1.webp",
+        "images/og-source/exomon.webp",
         ...evolutionPublicAssets,
         "images/bitcoin-unidragon-square.webp",
         "images/brandkit/yunipals-logo.png",

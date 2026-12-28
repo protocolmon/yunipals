@@ -10,7 +10,7 @@ import { environment } from "@/environment";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
 import { usePageMetadata } from "@/hooks/usePageMetadata";
 import { trackAnalyticsEvent } from "@/lib/analytics/index";
-import { readSavedCollectionFilters } from "@/lib/collectionEdition";
+import { editionAddress } from "@/lib/collectionEdition";
 import { formatInteger, shortAddress } from "@/lib/format";
 import {
   defaultIslandOrigin,
@@ -86,7 +86,9 @@ export function IslandsExplorer() {
     });
     const next = { ...filters, ...changes };
     if (next.origin === "airdrop") next.holding = "all";
-    const search = new URLSearchParams({ collection: "islands" });
+    // The address (/collection/islands) names the view; the query holds
+    // only the filters.
+    const search = new URLSearchParams();
     if (next.origin) search.set("origin", next.origin);
     if (next.tokenId) search.set("tokenId", next.tokenId);
     if (next.edition) search.set("edition", next.edition);
@@ -156,9 +158,7 @@ export function IslandsExplorer() {
           <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <CollectionEditionNav
               edition="islands"
-              href={(edition) =>
-                `/?${readSavedCollectionFilters(edition) ?? `edition=${edition}`}#collection`
-              }
+              href={(edition) => `${editionAddress(edition)}#collection`}
               className="mb-0 lg:shrink-0 lg:pt-1"
             />
             <form

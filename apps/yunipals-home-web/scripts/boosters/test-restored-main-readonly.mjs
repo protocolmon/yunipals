@@ -208,7 +208,10 @@ try {
   await check(
     "Original desktop navigation and real OG collection/detail",
     async () => {
-      const rows = await visit("/?chain=ethereum", tokenRows("ethereum"));
+      const rows = await visit(
+        "/collection?chain=ethereum",
+        tokenRows("ethereum")
+      );
       assert(rows.items?.length > 0, "Real Ethereum OG data required");
       const nav = page.getByRole("navigation", {
         name: "Primary navigation",
@@ -310,7 +313,7 @@ try {
         ["original", "ethereum-islands"]
       ]) {
         const rows = await visit(
-          `/?collection=islands&origin=${islandOrigin}`,
+          `/collection/islands?origin=${islandOrigin}`,
           matches(
             /\/v2\/islands\/tokens$/,
             (q) => q.get("origin") === islandOrigin
@@ -355,7 +358,7 @@ try {
     "Original Islands staking read path and disconnected unstake entry",
     async () => {
       const rows = await visit(
-        "/?collection=islands&origin=original&holding=staked",
+        "/collection/islands?origin=original&holding=staked",
         matches(/\/v2\/islands\/tokens$/, (q) => q.get("holding") === "staked")
       );
       assert(
@@ -418,7 +421,7 @@ try {
   await check(
     "Real Exomon collection, detail and legacy redirect",
     async () => {
-      const rows = await visit("/?chain=solana", tokenRows("solana"));
+      const rows = await visit("/collection/exomon", tokenRows("solana"));
       assert(rows.items?.length > 0, "Real Exomon data required");
       const token = rows.items[0];
       const href = `/collection/solana/${token.tokenId}`;
@@ -434,10 +437,7 @@ try {
         .getByRole("link", { name: "View mint on Solscan", exact: true })
         .waitFor();
       await visit("/exomon");
-      await page.waitForURL(
-        (url) =>
-          url.pathname === "/" && url.searchParams.get("chain") === "solana"
-      );
+      await page.waitForURL((url) => url.pathname === "/collection/exomon");
       return {
         tokenId: token.tokenId,
         rows: rows.items.length,
@@ -550,7 +550,7 @@ try {
       name: "Mobile navigation",
       exact: true
     });
-    for (const name of ["Collection", "Leaderboard", "Arena", "Packs"])
+    for (const name of ["OG", "Leaderboard", "Arena", "Packs"])
       await nav.getByRole("link", { name, exact: true }).waitFor();
     assert.equal(await nav.getByText(/Grading/).count(), 0);
     await nav.getByRole("link", { name: "Leaderboard", exact: true }).click();

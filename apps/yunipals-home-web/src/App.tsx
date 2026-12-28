@@ -10,9 +10,15 @@ import { Footer } from "@/components/Footer";
 import { Nav } from "@/components/Nav";
 import { environment } from "@/environment";
 import { exomonCollectionRedirect } from "@/lib/collectionBrowserFilters";
+import {
+  collectionViewFromPath,
+  isOldCollectionLink,
+  oldCollectionLinkTarget
+} from "@/lib/collectionAddress";
 import { PendingMarketTransactions } from "@/components/marketplace/PendingMarketTransactions";
 import { TradingConsentProvider } from "@/components/marketplace/TradingConsentProvider";
 import { CollectionPage } from "@/pages/collection/page";
+import { HomePage } from "@/pages/home/page";
 import { CollectorPage } from "@/pages/collector/page";
 import { DiscordCollectorCallbackPage } from "@/pages/settings/DiscordCollectorCallbackPage";
 import { SettingsPage } from "@/pages/settings/page";
@@ -171,7 +177,7 @@ function ScrollManager() {
     if (hash) {
       window.requestAnimationFrame(() => {
         const target =
-          pathname === "/" &&
+          collectionViewFromPath(pathname) &&
           ["#marketplaces", "#ethereum-collection"].includes(hash)
             ? "collection"
             : hash.slice(1);
@@ -196,9 +202,12 @@ function GradingRedirect() {
   );
 }
 
-function CollectionRedirect() {
+/** The collection used to live at `/`: its old links still lead there. */
+function HomeRoute() {
   const { search, hash } = useLocation();
-  return <Navigate to={`/${search}${hash}`} replace />;
+  if (isOldCollectionLink(search, hash))
+    return <Navigate to={oldCollectionLinkTarget(search, hash)} replace />;
+  return <HomePage />;
 }
 
 function ExomonCollectionRedirect() {
@@ -211,8 +220,7 @@ function AppContent() {
   const exomonView =
     environment.exomonEnabled &&
     (pathname === "/exomon" ||
-      (pathname === "/" &&
-        new URLSearchParams(search).getAll("chain").join(",") === "solana") ||
+      collectionViewFromPath(pathname) === "exomon" ||
       pathname.startsWith("/collection/solana/") ||
       pathname.startsWith("/collector/solana/") ||
       (pathname === "/leaderboard" &&
@@ -245,7 +253,7 @@ function AppContent() {
           <PortalTransactionStatus />
         )}
         <Routes>
-          <Route path="/" element={<CollectionPage />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/adventures" element={<AdventurePage />} />
           <Route
             path="/adventures/cards/:tokenId"
@@ -325,7 +333,20 @@ function AppContent() {
           {environment.exomonEnabled && (
             <Route path="/exomon" element={<ExomonCollectionRedirect />} />
           )}
-          <Route path="/collection" element={<CollectionRedirect />} />
+          <Route path="/collection" element={<CollectionPage />} />
+          <Route path="/collection/og-base" element={<CollectionPage />} />
+          <Route path="/collection/tcg" element={<CollectionPage />} />
+          <Route path="/collection/islands" element={<CollectionPage />} />
+          <Route
+            path="/collection/exomon"
+            element={
+              environment.exomonEnabled ? (
+                <CollectionPage />
+              ) : (
+                <Navigate to="/collection" replace />
+              )
+            }
+          />
           {environment.exomonEnabled && (
             <Route
               path="/collection/solana/:tokenId"

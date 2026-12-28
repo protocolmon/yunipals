@@ -5,7 +5,6 @@ import { useAccount } from "wagmi";
 import { parseArenaComic } from "@protopals/yunipals-market-core/arenaComic";
 import { ComicReader } from "@/components/ComicReader";
 import { BackButton, FRAME, SHELL } from "@/components/detail/layout";
-import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
 import { TokenArtwork } from "@/components/TokenArtwork";
 import { dialogButtonVariants } from "@/components/ui/dialog";
@@ -148,10 +147,6 @@ export function ArenaComicsCollection() {
       <ArenaPageHeader
         title="Arena Comics"
         description="Every tournament becomes a four-page story. Collect the champion’s edition, or read any comic for free."
-      />
-      <CollectionEditionNav
-        comics
-        href={(edition) => `/?edition=${edition}#collection`}
       />
       <div className="mb-6 flex flex-wrap gap-3">
         <button

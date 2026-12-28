@@ -19,20 +19,17 @@ const resolve = (path: string) =>
 
 test("collection variants have distinct images and stable canonical URLs", () => {
   const paths = [
-    "/",
-    "/?edition=tcg",
-    "/?edition=airdrop",
-    "/?collection=islands",
-    "/?chain=solana"
+    "/collection",
+    "/collection/tcg",
+    "/collection/og-base",
+    "/collection/islands",
+    "/collection/exomon"
   ];
   assert.equal(new Set(paths.map((p) => resolve(p).image)).size, paths.length);
+  for (const path of paths) assert.equal(resolve(path).status, 200, path);
   assert.equal(
-    resolve("/?edition=tcg&sort=rarity-desc&utm_source=test").canonical,
-    "https://example.test/?edition=tcg"
-  );
-  assert.equal(
-    resolve("/?chain=base").canonical,
-    "https://example.test/?edition=airdrop"
+    resolve("/collection/tcg?sort=rarity-desc&utm_source=test").canonical,
+    "https://example.test/collection/tcg"
   );
   assert.equal(
     resolve("/leaderboard?chain=solana&other=x").canonical,
@@ -40,14 +37,46 @@ test("collection variants have distinct images and stable canonical URLs", () =>
   );
 });
 
+test("the home page has its own title and no collection redirect", () => {
+  const home = resolve("/");
+  assert.equal(home.status, 200);
+  assert.equal(home.redirect, undefined);
+  assert.equal(home.title, "Yunipals — Collect, battle and explore");
+  assert.equal(home.canonical, "https://example.test/");
+  assert.equal(resolve("/?utm_source=test").redirect, undefined);
+});
+
 test("legacy aliases preserve navigation and point to the current routes", () => {
-  assert.equal(resolve("/collection?edition=tcg").redirect, "/?edition=tcg");
+  // The collection used to live at `/`.
+  assert.equal(resolve("/?edition=tcg").redirect, "/collection/tcg");
+  assert.equal(
+    resolve("/?edition=tcg&sort=rarity-desc").redirect,
+    "/collection/tcg?sort=rarity-desc"
+  );
+  assert.equal(
+    resolve("/?chain=base").redirect,
+    "/collection/og-base?chain=base"
+  );
+  assert.equal(
+    resolve("/?collection=islands&owner=0xabc").redirect,
+    "/collection/islands?owner=0xabc"
+  );
+  assert.equal(resolve("/?chain=solana").redirect, "/collection/exomon");
+  assert.equal(resolve("/collection?edition=tcg").redirect, "/collection/tcg");
+  assert.equal(resolve("/exomon").redirect, "/collection/exomon");
   assert.equal(resolve("/collection/123").redirect, "/collection/ethereum/123");
   assert.equal(resolve("/portals/cards/123").redirect, "/grading/cards/123");
   assert.equal(
     resolve("/collection/base-islands/12").redirect,
     "/collection/base-islands-v2/12"
   );
+  // With Exomon off the app itself leads on to the collection.
+  const exomonOff = resolvePageMetadata(
+    new URL("/collection/exomon", config.siteOrigin),
+    { ...config, exomonEnabled: false }
+  );
+  assert.equal(exomonOff.redirect, undefined);
+  assert.equal(exomonOff.canonical, "https://example.test/collection");
 });
 
 test("detail URLs validate uint256 IDs, collections and Solana feature gating", () => {
@@ -153,7 +182,6 @@ test("direct gift links serve the application without putting claim secrets in m
     assert.equal(resolve(`/grading/gifts/${id}`).status, 404);
   }
 });
-
 
 test("comic arena direct links retain their routes and return page metadata", () => {
   for (const path of [

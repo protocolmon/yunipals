@@ -1,4 +1,5 @@
 import * as evm from "@/lib/collectionFilters";
+import { collectionAddress } from "@/lib/collectionAddress";
 import { environment } from "@/environment";
 import { indexedChains, isIndexedChain } from "@/lib/yunipalsIndexer";
 
@@ -251,5 +252,5 @@ export function exomonCollectionRedirect(search: string) {
       params.delete(`rarity${bound}`);
     }
   }
-  return `/?${params}`;
+  return collectionAddress(params);
 }

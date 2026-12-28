@@ -48,8 +48,8 @@ async function open(viewport) {
   return page;
 }
 
-async function visit(page, search) {
-  await page.goto(`${app.origin}/${search}`);
+async function visit(page, address) {
+  await page.goto(`${app.origin}${address}`);
   const browse = page.getByRole("button", { name: "Browse only", exact: true });
   if (await browse.isVisible().catch(() => false)) await browse.click();
 }
@@ -85,7 +85,7 @@ async function waitForStatus(page, text) {
 try {
   /* Desktop: OG ----------------------------------------------------------- */
   const page = await open({ width: 1440, height: 1000 });
-  await visit(page, "?edition=og");
+  await visit(page, "/collection");
   await waitForStatus(page, "72 OG Yunipals");
   for (const name of ["Type", "Color", "Horn", "Rarity", "Extras", "Chain"])
     assert.equal(await bar(page, name).count(), 1, `${name} filter`);
@@ -219,7 +219,9 @@ try {
     .click();
   await waitForStatus(page, "72 OG Yunipals");
   // As before, clearing keeps the sort: a raw range had picked raw points.
-  assert.deepEqual([...params(page).keys()].sort(), ["edition", "sort"]);
+  // The edition is in the address itself: /collection is OG.
+  assert.equal(new URL(page.url()).pathname, "/collection");
+  assert.deepEqual([...params(page).keys()].sort(), ["sort"]);
   assert.equal(params(page).get("sort"), "rarity-desc");
   assert.equal(await water.count(), 0);
   checks.push("Clear all keeps the edition and the sort");
@@ -313,7 +315,7 @@ try {
   );
 
   // A coin is an explicit choice, even outside the current chain filter.
-  await visit(page, "?edition=og&chain=ethereum");
+  await visit(page, "/collection?chain=ethereum");
   await bar(page, "Price").click();
   const pol = page.getByRole("radio", { name: "POL on Polygon", exact: true });
   await pol.click();
@@ -331,7 +333,7 @@ try {
     "a coin switches chains and selecting it again preserves the range"
   );
 
-  await visit(page, "?edition=og&chain=ethereum&chain=polygon");
+  await visit(page, "/collection?chain=ethereum&chain=polygon");
   await page.getByRole("combobox", { name: "Sort collection" }).click();
   await page.getByRole("option", { name: "Price: low to high" }).click();
   await bar(page, "BNB on BNB Chain").click();
@@ -347,7 +349,7 @@ try {
   );
 
   // A manual switch in one draft must never reinterpret ETH as BNB.
-  await visit(page, "?edition=og");
+  await visit(page, "/collection");
   await bar(page, "Price").click();
   await page
     .getByRole("radio", { name: "ETH on Ethereum", exact: true })
@@ -374,13 +376,13 @@ try {
   );
 
   /* Desktop: OG Base and TCG -------------------------------------------- */
-  await visit(page, "?edition=airdrop");
+  await visit(page, "/collection/og-base");
   await waitForStatus(page, "12 OG Yunipals");
   assert.equal(await bar(page, "Chain").count(), 0, "one chain: no Chain");
   await bar(page, "Type").click();
   await page.getByRole("checkbox", { name: /^Earth/ }).click();
   await waitForParam(page, "t.Type", "Earth");
-  assert.equal(params(page).get("edition"), "airdrop");
+  assert.equal(new URL(page.url()).pathname, "/collection/og-base");
   await waitForStatus(page, "4 OG Yunipals");
   checks.push("OG Base: no chain choice, traits filter its 12 Yunipals");
 
@@ -418,7 +420,7 @@ try {
     `a currency from the Price menu, counted in the explorer (${forSale}); chip clears it`
   );
 
-  await visit(page, "?edition=tcg");
+  await visit(page, "/collection/tcg");
   for (const name of ["Type", "Color", "Horn", "Glitter", "Sequence"])
     await bar(page, name).waitFor();
   assert.equal(await bar(page, "Rarity").count(), 0);
@@ -429,7 +431,7 @@ try {
   await bar(page, "Sequence 2+").click();
   await page.getByRole("switch", { name: /^Originals only/ }).click();
   await waitForParam(page, "originalOnly", "true");
-  assert.equal(params(page).get("edition"), "tcg");
+  assert.equal(new URL(page.url()).pathname, "/collection/tcg");
   checks.push(
     "TCG bar: its own traits, a sequence kept when Escape closes the menu"
   );
@@ -437,7 +439,7 @@ try {
 
   /* Phone: one Filters button and the drill-down sheet -------------------- */
   const phone = await open({ width: 390, height: 844 });
-  await visit(phone, "?edition=og");
+  await visit(phone, "/collection");
   await waitForStatus(phone, "72 OG Yunipals");
   const phoneCards = await cardsTop(phone);
   assert.equal(await bar(phone, "Type").count(), 0, "traits are in the sheet");
@@ -553,7 +555,7 @@ try {
     "no sideways scrolling"
   );
   await phone.keyboard.press("Escape");
-  await visit(phone, "?edition=tcg");
+  await visit(phone, "/collection/tcg");
   const tcgFilters = phone.getByRole("button", {
     name: "Filters",
     exact: true

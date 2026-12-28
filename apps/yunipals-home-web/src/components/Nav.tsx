@@ -1,132 +1,477 @@
-import { Menu, X } from "lucide-react";
-import { useState } from "react";
+import {
+  BadgeCheck,
+  ChevronDown,
+  ClipboardList,
+  LayoutGrid,
+  Menu,
+  Settings,
+  Swords,
+  Trophy,
+  WalletCards,
+  X,
+  type LucideIcon
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { useAccount } from "wagmi";
 
+import {
+  collectionPages,
+  leaderboardPage,
+  playPages,
+  siteSection,
+  type SitePage
+} from "@/components/navigation/sitePages";
 import { WalletCollectionButton } from "@/components/WalletCollectionButton";
 import { environment } from "@/environment";
+import { collectionViewFromPath } from "@/lib/collectionAddress";
+import { personalCollectionHref } from "@/lib/collectorPreferences";
 import { cn } from "@/lib/utils";
 
-const navigation = [
-  { label: "Collection", to: "/" },
-  ...(environment.boostersEnabled ||
-  environment.boosterLaunchId === "base-ypal-v1"
-    ? [{ label: "Packs", to: "/boosters" }]
-    : []),
-  ...(environment.portalsEnabled ? [{ label: "Grading", to: "/grading" }] : []),
-  { label: "Leaderboard", to: "/leaderboard" },
-  { label: "Arena", to: "/arena" }
-];
+/*
+ * The site menu. On a computer: Collection and Play open panels of described
+ * pages, then Leaderboard and the wallet. On a phone: one button opens a
+ * grid of every page.
+ */
 
-export function Nav() {
-  const { pathname, search } = useLocation();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+type Group = "collection" | "play";
 
-  const isExomonView =
+const groups: Record<
+  Group,
+  { label: string; Icon: LucideIcon; pages: SitePage[]; tint: string }
+> = {
+  collection: {
+    label: "Collection",
+    Icon: LayoutGrid,
+    pages: collectionPages,
+    tint: "bg-ethereum/10 text-ethereum"
+  },
+  play: {
+    label: "Play",
+    Icon: Swords,
+    pages: playPages,
+    tint: "bg-grape/10 text-grape"
+  }
+};
+
+const FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2";
+
+/** The page an address shows, for aria-current. */
+function isCurrentPage(page: SitePage, pathname: string) {
+  const view = collectionViewFromPath(page.to);
+  if (view) return collectionViewFromPath(pathname) === view;
+  return pathname === page.to || pathname.startsWith(`${page.to}/`);
+}
+
+function isExomonAddress(pathname: string, search: string) {
+  return (
     environment.exomonEnabled &&
     (pathname === "/exomon" ||
-      (pathname === "/" &&
-        new URLSearchParams(search).getAll("chain").join(",") === "solana") ||
+      collectionViewFromPath(pathname) === "exomon" ||
       pathname.startsWith("/collection/solana/") ||
       pathname.startsWith("/collector/solana/") ||
       (pathname === "/leaderboard" &&
-        new URLSearchParams(search).get("chain") === "solana"));
-  const isActive = (to: string) =>
-    to === "/"
-      ? pathname === "/" ||
-        pathname.startsWith("/collection/") ||
-        pathname === "/exomon"
-      : to === "/leaderboard"
-        ? pathname === "/leaderboard"
-        : pathname === to || pathname.startsWith(`${to}/`);
+        new URLSearchParams(search).get("chain") === "solana"))
+  );
+}
 
-  const navClass = (active: boolean) =>
+function Logo({ onClick }: { onClick?: () => void }) {
+  return (
+    <Link
+      to="/"
+      className="inline-flex shrink-0 items-center gap-2.5 rounded-xl text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-4"
+      aria-label="Yunipals home"
+      onClick={onClick}
+    >
+      <img
+        src="/images/yunipals-logo.webp"
+        alt=""
+        width={192}
+        height={192}
+        className="h-10 w-10"
+      />
+      <span className="display text-xl sm:text-2xl">Yunipals</span>
+    </Link>
+  );
+}
+
+function GroupPanel({
+  group,
+  id,
+  pathname,
+  onNavigate
+}: {
+  group: Group;
+  id: string;
+  pathname: string;
+  onNavigate: () => void;
+}) {
+  const { pages, tint } = groups[group];
+  const featured = pages[0];
+  return (
+    <div
+      id={id}
+      className="absolute left-0 top-full mt-2 grid w-[44rem] grid-cols-[1fr_1fr_14rem] gap-1 rounded-3xl border border-line bg-white p-3 shadow-cardHover"
+    >
+      <ul className="col-span-2 grid grid-cols-2 content-start gap-1">
+        {pages.map((page) => {
+          const current = isCurrentPage(page, pathname);
+          return (
+            <li key={page.key}>
+              <Link
+                to={page.to}
+                aria-current={current ? "page" : undefined}
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-start gap-3 rounded-2xl p-3 transition hover:bg-line/40",
+                  FOCUS,
+                  current && "bg-line/40"
+                )}
+              >
+                <span
+                  className={cn(
+                    "grid h-10 w-10 shrink-0 place-items-center rounded-xl",
+                    tint
+                  )}
+                >
+                  <page.Icon aria-hidden="true" size={19} />
+                </span>
+                <span>
+                  <span className="block text-sm font-extrabold text-ink">
+                    {page.label}
+                  </span>
+                  <span className="block text-xs leading-snug text-muted">
+                    {page.blurb}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <Link
+        to={featured.to}
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={onNavigate}
+        className="relative min-h-48 overflow-hidden rounded-2xl"
+      >
+        <img
+          src={featured.art}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <span className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent" />
+        <span className="absolute bottom-3 left-3 right-3 text-white">
+          <span className="block text-[11px] font-bold uppercase tracking-wider text-white/75">
+            Featured
+          </span>
+          <span className="block text-sm font-extrabold">{featured.blurb}</span>
+        </span>
+      </Link>
+    </div>
+  );
+}
+
+function DesktopMenu({ pathname }: { pathname: string }) {
+  const [open, setOpen] = useState<Group | null>(null);
+  const container = useRef<HTMLElement>(null);
+  const section = siteSection(pathname);
+
+  useEffect(() => setOpen(null), [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    function dismissOnOutsidePointer(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !container.current?.contains(event.target)
+      )
+        setOpen(null);
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      container.current
+        ?.querySelector<HTMLElement>(`[aria-controls="nav-${open}"]`)
+        ?.focus();
+      setOpen(null);
+    }
+    document.addEventListener("pointerdown", dismissOnOutsidePointer);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOnOutsidePointer);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [open]);
+
+  const item = (active: boolean) =>
     cn(
-      "whitespace-nowrap rounded-full border px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2",
-      active
-        ? "border-badge/60 bg-badge/10 text-badge"
-        : "border-line text-ink hover:bg-line/40"
+      "flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-bold transition",
+      FOCUS,
+      active ? "bg-badge/10 text-badge" : "text-ink hover:bg-line/40"
     );
 
   return (
-    <header className="sticky top-0 z-50 border-b border-line bg-white/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-        <Link
-          to="/"
-          className="inline-flex shrink-0 items-center gap-2.5 rounded-xl text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-4"
-          aria-label="Yunipals home"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <img
-            src="/images/yunipals-logo.webp"
-            alt=""
-            width={192}
-            height={192}
-            className="h-10 w-10"
-          />
-          <span className="display text-xl sm:text-2xl">Yunipals</span>
-        </Link>
-
-        <nav
-          className="hidden items-center gap-2 lg:flex"
-          aria-label="Primary navigation"
-        >
-          {navigation.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              aria-current={isActive(item.to) ? "page" : undefined}
-              className={navClass(isActive(item.to))}
+    <nav
+      ref={container}
+      aria-label="Primary navigation"
+      className="hidden items-center gap-1 lg:flex"
+    >
+      {(Object.keys(groups) as Group[]).map((group) => {
+        const { label, Icon } = groups[group];
+        return (
+          <div key={group} className="relative">
+            <button
+              type="button"
+              aria-expanded={open === group}
+              aria-controls={`nav-${group}`}
+              aria-current={section === group ? "true" : undefined}
+              onClick={() => setOpen(open === group ? null : group)}
+              className={item(section === group)}
             >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          {!isExomonView && <WalletCollectionButton />}
-          <button
-            type="button"
-            className="grid h-10 w-10 place-items-center rounded-full border border-line text-ink transition hover:bg-line/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2 lg:hidden"
-            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-            aria-controls="mobile-navigation"
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((open) => !open)}
-          >
-            {mobileMenuOpen ? (
-              <X aria-hidden="true" size={19} />
-            ) : (
-              <Menu aria-hidden="true" size={19} />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {mobileMenuOpen && (
-        <nav
-          id="mobile-navigation"
-          className="border-t border-line bg-white px-4 py-4 lg:hidden"
-          aria-label="Mobile navigation"
-        >
-          <div className="mx-auto flex max-w-6xl flex-col gap-2">
-            {navigation.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                aria-current={isActive(item.to) ? "page" : undefined}
+              <Icon aria-hidden="true" size={16} />
+              {label}
+              <ChevronDown
+                aria-hidden="true"
+                size={14}
                 className={cn(
-                  "rounded-2xl px-4 py-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge",
-                  isActive(item.to)
-                    ? "bg-badge/10 text-badge"
-                    : "text-ink hover:bg-line/40"
+                  "transition-transform motion-reduce:transition-none",
+                  open === group && "rotate-180"
                 )}
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                {item.label}
-              </Link>
-            ))}
+              />
+            </button>
+            {open === group && (
+              <GroupPanel
+                group={group}
+                id={`nav-${group}`}
+                pathname={pathname}
+                onNavigate={() => setOpen(null)}
+              />
+            )}
           </div>
-        </nav>
-      )}
-    </header>
+        );
+      })}
+      <Link
+        to={leaderboardPage.to}
+        aria-current={section === "leaderboard" ? "page" : undefined}
+        className={item(section === "leaderboard")}
+      >
+        <Trophy aria-hidden="true" size={16} />
+        Leaderboard
+      </Link>
+    </nav>
+  );
+}
+
+type Tile = { key: string; label: string; to: string; Icon: LucideIcon };
+
+function TileGrid({
+  title,
+  tiles,
+  tint,
+  pathname
+}: {
+  title: string;
+  tiles: Tile[];
+  tint: string;
+  pathname: string;
+}) {
+  return (
+    <section>
+      <h2 className="px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider text-muted">
+        {title}
+      </h2>
+      <ul className="grid grid-cols-3 gap-2">
+        {tiles.map((tile) => {
+          const current = isCurrentPage(
+            { ...tile, blurb: "", art: "" },
+            pathname
+          );
+          return (
+            <li key={tile.key}>
+              <Link
+                to={tile.to}
+                aria-current={current ? "page" : undefined}
+                className={cn(
+                  "flex h-full flex-col items-center gap-1.5 rounded-2xl border p-3 text-center",
+                  FOCUS,
+                  current ? "border-badge bg-badge/5" : "border-line"
+                )}
+              >
+                <span
+                  className={cn(
+                    "grid h-11 w-11 place-items-center rounded-2xl",
+                    tint
+                  )}
+                >
+                  <tile.Icon aria-hidden="true" size={21} />
+                </span>
+                <span className="text-xs font-bold leading-tight text-ink">
+                  {tile.label}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function PhoneMenu({ pathname }: { pathname: string }) {
+  const { address } = useAccount();
+  const me: Tile[] = address
+    ? [
+        {
+          key: "me-collection",
+          label: "My collection",
+          to: personalCollectionHref(address.toLowerCase()),
+          Icon: WalletCards
+        },
+        {
+          key: "me-battles",
+          label: "My battles",
+          to: "/arena/me",
+          Icon: Swords
+        },
+        ...(environment.portalsEnabled
+          ? [
+              {
+                key: "me-grading",
+                label: "My graded cards",
+                to: "/grading/mine",
+                Icon: BadgeCheck
+              }
+            ]
+          : []),
+        {
+          key: "me-orders",
+          label: "My orders",
+          to: "/orders",
+          Icon: ClipboardList
+        },
+        ...(environment.discordCollectorEnabled
+          ? [
+              {
+                key: "me-settings",
+                label: "Settings",
+                to: "/settings",
+                Icon: Settings
+              }
+            ]
+          : [])
+      ]
+    : [];
+  return (
+    <nav
+      id="mobile-navigation"
+      aria-label="Mobile navigation"
+      className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto overscroll-contain border-t border-line bg-white px-4 pb-10 lg:hidden"
+    >
+      <div className="mx-auto max-w-xl">
+        <TileGrid
+          title="Collection"
+          tiles={collectionPages}
+          tint={groups.collection.tint}
+          pathname={pathname}
+        />
+        <TileGrid
+          title="Play"
+          tiles={playPages}
+          tint={groups.play.tint}
+          pathname={pathname}
+        />
+        <h2 className="px-1 pb-2 pt-4 text-[11px] font-extrabold uppercase tracking-wider text-muted">
+          Community
+        </h2>
+        <Link
+          to={leaderboardPage.to}
+          aria-current={pathname === leaderboardPage.to ? "page" : undefined}
+          className={cn(
+            "flex items-center gap-3 rounded-2xl border p-3",
+            FOCUS,
+            pathname === leaderboardPage.to
+              ? "border-badge bg-badge/5"
+              : "border-line"
+          )}
+        >
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-amber-100 text-amber-700">
+            <Trophy aria-hidden="true" size={21} />
+          </span>
+          <span>
+            <span className="block text-sm font-bold text-ink">
+              Leaderboard
+            </span>
+            <span className="block text-xs text-muted">
+              {leaderboardPage.blurb}
+            </span>
+          </span>
+        </Link>
+        {me.length > 0 && (
+          <TileGrid
+            title="Me"
+            tiles={me}
+            tint="bg-success/10 text-success"
+            pathname={pathname}
+          />
+        )}
+      </div>
+    </nav>
+  );
+}
+
+export function Nav() {
+  const { pathname, search } = useLocation();
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const exomonView = isExomonAddress(pathname, search);
+
+  // A new page closes the phone menu.
+  useEffect(() => setPhoneMenuOpen(false), [pathname, search]);
+
+  // The page behind the open phone menu stays still.
+  useEffect(() => {
+    if (!phoneMenuOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [phoneMenuOpen]);
+
+  // The phone menu sits beside the header, not inside it: the header's blur
+  // would otherwise hold a fixed menu inside the header's own box.
+  return (
+    <>
+      <header className="sticky top-0 z-50 border-b border-line bg-white/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+          <Logo onClick={() => setPhoneMenuOpen(false)} />
+          <DesktopMenu pathname={pathname} />
+          <div className="ml-auto flex items-center gap-2">
+            {!exomonView && <WalletCollectionButton />}
+            <button
+              type="button"
+              className={cn(
+                "grid h-10 w-10 place-items-center rounded-full border border-line text-ink transition hover:bg-line/40 lg:hidden",
+                FOCUS
+              )}
+              aria-label={phoneMenuOpen ? "Close menu" : "Open menu"}
+              aria-controls="mobile-navigation"
+              aria-expanded={phoneMenuOpen}
+              onClick={() => setPhoneMenuOpen((open) => !open)}
+            >
+              {phoneMenuOpen ? (
+                <X aria-hidden="true" size={19} />
+              ) : (
+                <Menu aria-hidden="true" size={19} />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+      {phoneMenuOpen && <PhoneMenu pathname={pathname} />}
+    </>
   );
 }

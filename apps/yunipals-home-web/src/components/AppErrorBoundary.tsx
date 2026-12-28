@@ -39,7 +39,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             Reload page
           </button>
           <Link
-            to="/"
+            to="/collection"
             reloadDocument
             className="rounded-full border border-line px-5 py-3 text-sm font-bold focus-visible:ring-2 focus-visible:ring-grape"
           >

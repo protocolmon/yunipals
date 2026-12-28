@@ -479,7 +479,7 @@ function OpeningRun(
                   to={
                     recipient && !demo
                       ? collectorHref(recipient, "tcg")
-                      : "/?edition=tcg#collection"
+                      : "/collection/tcg#collection"
                   }
                 >
                   {ownCollection

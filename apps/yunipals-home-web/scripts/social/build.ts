@@ -28,6 +28,7 @@ export async function buildSettings(
   const hash = createHash("sha256");
   for (const file of [
     "src/lib/social/metadata.ts",
+    "src/lib/collectionAddress.ts",
     "server/social/render.ts",
     "server/social/CollectiblePreview.ts",
     "server/social/PreviewBrand.ts",

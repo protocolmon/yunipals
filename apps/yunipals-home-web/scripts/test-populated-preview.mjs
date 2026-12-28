@@ -149,7 +149,7 @@ try {
   await record(
     "Homepage renders the actual complete catalog with trading disabled",
     async () => {
-      await visit("/");
+      await visit("/collection");
       await loaded();
       first = catalogs.find(({ url }) => !url.searchParams.has("cursor"))?.body;
       assert.ok(first && first.total > 1_000_000);
@@ -310,7 +310,7 @@ try {
   await record(
     "Sale-filter reads render either exact listings or an explicit source error",
     async () => {
-      await visit("/?chain=base&sale=listed");
+      await visit("/collection?chain=base&sale=listed");
       await page.waitForFunction(
         () =>
           window.__yunipalsPreviewReads.some((read) => {

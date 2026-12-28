@@ -492,7 +492,7 @@ try {
   };
   const showSheet = () =>
     sheet.getByRole("button", { name: /^Show \d+ Yunipals?$/ }).click();
-  const homeResponse = await page.goto(`${app.origin}/`);
+  const homeResponse = await page.goto(`${app.origin}/collection`);
   const notice = page.getByRole("dialog", {
     name: "Buying and selling on Yunipals"
   });
@@ -616,18 +616,22 @@ try {
   const canonicalOrigin = await page
     .locator('link[rel="canonical"]')
     .getAttribute("href");
-  assert.equal(new URL(canonicalOrigin).pathname, "/");
+  assert.equal(new URL(canonicalOrigin).pathname, "/collection");
   const html = await homeResponse.text();
   assert.ok(html.includes("Yunipals — Explore the Collection"));
   assert.ok(html.includes(staticDescription));
   assert.ok(!html.includes("official collections across"));
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
+  // The Collection menu marks the open collection as the current page.
+  await nav.getByRole("button", { name: "Collection", exact: true }).click();
   assert.equal(
     await nav
-      .getByRole("link", { name: "Collection", exact: true })
+      .getByRole("link", { name: /^OG\b/ })
+      .first()
       .getAttribute("aria-current"),
     "page"
   );
+  await page.keyboard.press("Escape");
   assert.equal(
     await nav.getByRole("link", { name: "Marketplaces", exact: true }).count(),
     0
@@ -641,15 +645,15 @@ try {
     maxRedirects: 0
   });
   assert.equal(sitemap.status(), 200);
-  assert.ok(!(await sitemap.text()).includes("/collection</loc>"));
+  assert.ok((await sitemap.text()).includes("/collection</loc>"));
   await page.screenshot({
     path: values.screenshot.replace(/\.png$/, "-home.png")
   });
   pass(
-    "The home page opens the catalog directly, preserves Islands discovery and serves updated static metadata and sitemap"
+    "The collection page opens the catalog, preserves Islands discovery and serves updated static metadata and sitemap"
   );
 
-  await page.goto(`${app.origin}/?chain=ethereum&sale=listed`);
+  await page.goto(`${app.origin}/collection?chain=ethereum&sale=listed`);
   await count(1);
   assert.equal(
     await cards.first().getByText("≈ 0.000117 ETH", { exact: true }).count(),
@@ -688,13 +692,16 @@ try {
   function checkLegacyFilters() {
     const params = new URL(page.url()).searchParams;
     assert.deepEqual(params.getAll("chain"), ["polygon", "bnb"]);
-    assert.equal(params.get("edition"), "og");
+    assert.equal(new URL(page.url()).pathname, "/collection");
     assert.equal(params.get("t.Type"), "Water");
     assert.equal(params.get("sort"), "token-id-asc");
   }
-  await page.goto(`${app.origin}/collection${legacySearch}#collection`);
+  // The collection used to live at `/`: its old links lead to /collection.
+  await page.goto(`${app.origin}/${legacySearch}#collection`);
   await page.waitForURL(
-    (url) => url.pathname === "/" && url.searchParams.has("edition")
+    (url) =>
+      url.pathname === "/collection" &&
+      url.searchParams.getAll("chain").join(",") === "polygon,bnb"
   );
   await count(24);
   checkLegacyFilters();
@@ -706,7 +713,7 @@ try {
   );
   checkLegacyFilters();
   for (const hash of ["#marketplaces", "#ethereum-collection"]) {
-    await page.goto(`${app.origin}/${hash}`);
+    await page.goto(`${app.origin}/collection${hash}`);
     await page.waitForFunction(() => {
       const top = document
         .getElementById("collection")
@@ -1256,18 +1263,19 @@ try {
   );
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`${app.origin}/?chain=bnb&sort=token-id-asc`);
+  await page.goto(`${app.origin}/collection?chain=bnb&sort=token-id-asc`);
   await count(24);
   await cards.first().getByRole("link", { name: "View Catalog bnb 1" }).click();
   await page
     .getByRole("heading", { name: "Catalog bnb 1", exact: true })
     .waitFor();
   assert.equal(new URL(page.url()).pathname, "/collection/bnb/1");
+  // A Yunipal's page is part of the collection: its menu is marked.
   assert.equal(
     await nav
-      .getByRole("link", { name: "Collection", exact: true })
+      .getByRole("button", { name: "Collection", exact: true })
       .getAttribute("aria-current"),
-    "page"
+    "true"
   );
   assert.equal(
     await page.locator('link[rel="canonical"]').getAttribute("href"),
@@ -1320,7 +1328,8 @@ try {
     await nav.getByRole("link", { name: "My orders", exact: true }).count(),
     0
   );
-  await nav.getByRole("link", { name: "Collection", exact: true }).click();
+  await nav.getByRole("button", { name: "Collection", exact: true }).click();
+  await nav.locator('#nav-collection a[href="/collection"]').click();
   await count(24);
   assert.equal(await page.title(), homeTitle);
   for (const selector of [
@@ -1341,7 +1350,7 @@ try {
     "index, follow"
   );
   pass(
-    "Orders stay out of primary navigation; returning home resets canonical, social descriptions and indexing metadata"
+    "Orders stay out of primary navigation; returning to the collection resets canonical, social descriptions and indexing metadata"
   );
 
   for (const width of [768, 1024, 390]) {
@@ -1358,9 +1367,7 @@ try {
       .count(),
     0
   );
-  await mobileNav
-    .getByRole("link", { name: "Collection", exact: true })
-    .focus();
+  await mobileNav.getByRole("link", { name: "OG", exact: true }).focus();
   await page.keyboard.press("Enter");
   await page
     .getByRole("heading", { name: "OG Collection", level: 1 })
@@ -1371,7 +1378,7 @@ try {
   await page.waitForURL((url) => url.pathname === `/collector/${seller}`);
   assert.equal(await mobileNav.count(), 0);
   await page.getByRole("link", { name: "Yunipals home", exact: true }).click();
-  await count(24);
+  await page.getByRole("heading", { level: 1 }).waitFor();
   await page.screenshot({
     path: values.screenshot.replace(/\.png$/, "-home-mobile.png")
   });
@@ -1409,7 +1416,7 @@ try {
       termsKey: tradingTermsStorageKey
     }
   );
-  await fallbackPage.goto(`${app.origin}/?chain=bnb&sale=listed`);
+  await fallbackPage.goto(`${app.origin}/collection?chain=bnb&sale=listed`);
   const fallbackNotice = fallbackPage.getByRole("dialog", {
     name: "Buying and selling on Yunipals"
   });
@@ -1424,7 +1431,7 @@ try {
   await fallbackNotice
     .getByRole("button", { name: "Browse only", exact: true })
     .click();
-  await fallbackPage.goto(`${app.origin}/?chain=bnb&sale=listed`);
+  await fallbackPage.goto(`${app.origin}/collection?chain=bnb&sale=listed`);
   await fallbackPage.reload();
   await fallbackPage.locator("main article").first().waitFor();
   assert.equal(await fallbackNotice.count(), 0);
