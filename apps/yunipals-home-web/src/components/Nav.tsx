@@ -35,6 +35,11 @@ import { cn } from "@/lib/utils";
  * grid of every page.
  */
 
+/* The header menus leave Exomon out; the footer and home page still list it. */
+const menuCollectionPages = collectionPages.filter(
+  (page) => page.key !== "exomon"
+);
+
 type Group = "collection" | "play";
 
 const groups: Record<
@@ -44,7 +49,7 @@ const groups: Record<
   collection: {
     label: "Collection",
     Icon: LayoutGrid,
-    pages: collectionPages,
+    pages: menuCollectionPages,
     tint: "bg-ethereum/10 text-ethereum"
   },
   play: {
@@ -62,7 +67,7 @@ type MenuLink = { to: string };
 
 /* Every page the menus list. */
 const menuPages: MenuLink[] = [
-  ...collectionPages,
+  ...menuCollectionPages,
   ...playPages,
   leaderboardPage,
   proposalsPage
@@ -438,7 +443,7 @@ function PhoneMenu({
         },
         {
           key: "me-battles",
-          label: "My battles",
+          label: "My Arena",
           to: "/arena/me",
           Icon: Swords
         },
@@ -487,7 +492,7 @@ function PhoneMenu({
       <div className="mx-auto max-w-6xl">
         <TileGrid
           title="Collection"
-          tiles={collectionPages}
+          tiles={menuCollectionPages}
           tint={groups.collection.tint}
           pathname={pathname}
           listed={listed}

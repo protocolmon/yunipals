@@ -30,6 +30,11 @@ const menuCollectionEditions = ["og", "tcg"] as const;
 export function WalletCollectionButton() {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  // My battles, Rewards and My comics together make up My Arena.
+  const inMyArena =
+    pathname === "/arena/me" ||
+    pathname.startsWith("/arena/me/") ||
+    pathname === "/arena/rewards";
   const { address, isConnected, status } = useAccount();
   const { openConnectModal } = useAnalyticsConnectModal("navigation");
   const { openAccountModal } = useAccountModal();
@@ -187,11 +192,11 @@ export function WalletCollectionButton() {
           <Link
             to="/arena/me"
             role="menuitem"
-            aria-current={pathname === "/arena/me" ? "page" : undefined}
-            className={accountLinkClass(pathname === "/arena/me")}
+            aria-current={inMyArena ? "page" : undefined}
+            className={accountLinkClass(inMyArena)}
           >
             <Swords aria-hidden="true" size={17} />
-            My battles
+            My Arena
           </Link>
           {environment.portalsEnabled && (
             <Link

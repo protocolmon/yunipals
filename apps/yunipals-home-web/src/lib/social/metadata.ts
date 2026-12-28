@@ -97,6 +97,7 @@ export const staticPages = [
   "/arena/rules",
   "/arena/rewards",
   "/arena/me",
+  "/arena/me/comics",
   "/leaderboard",
   "/proposals",
   "/brandkit",

@@ -175,17 +175,23 @@ export function ArenaRulesPage() {
               </a>
             </>
           ) : null}
-          <a
-            href={`${deployment.apiUrl}/rules`}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 inline-block font-semibold underline"
-          >
-            Read the published launch manifest
-          </a>
-          <p className="mt-2 text-sm text-muted">
-            Compare its rules hash with the hash recorded for your tournament.
-          </p>
+          {/* Only an Arena with a service has a manifest to open. */}
+          {deployment.apiUrl && (
+            <>
+              <a
+                href={`${deployment.apiUrl}/rules`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-4 inline-block font-semibold underline"
+              >
+                Read the published launch manifest
+              </a>
+              <p className="mt-2 text-sm text-muted">
+                Compare its rules hash with the hash recorded for your
+                tournament.
+              </p>
+            </>
+          )}
         </details>
       </div>
     </main>

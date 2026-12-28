@@ -1,3 +1,4 @@
+import { cva } from "class-variance-authority";
 import { ChevronDown, type LucideIcon } from "lucide-react";
 import {
   useCallback,
@@ -31,15 +32,28 @@ export type SegmentedTab = {
 
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2";
-const TRACK = "flex gap-1 rounded-full bg-line p-1";
-const TAB =
-  "inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition sm:px-3.5 sm:text-sm";
+/* md: a page's main tabs. sm: a smaller set inside a page, under them. */
+export type SegmentedTabsSize = "md" | "sm";
+const trackVariants = cva("flex gap-1 rounded-full bg-line", {
+  variants: { size: { md: "p-1", sm: "p-0.5" } },
+  defaultVariants: { size: "md" }
+});
+const tabVariants = cva(
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold transition",
+  {
+    variants: {
+      size: { md: "h-10 sm:px-3.5 sm:text-sm", sm: "h-9" }
+    },
+    defaultVariants: { size: "md" }
+  }
+);
 const tabState = (open: boolean) =>
   open ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink";
-/* Room kept for the More tab beside the tabs that stay in the track. */
-const MORE_WIDTH = 92;
+/* Room kept for the More tab beside the tabs that stay in the track, and
+   the track's own padding, for each size. */
+const MORE_WIDTH = { md: 92, sm: 84 };
+const PADDING = { md: 8, sm: 4 };
 const GAP = 4;
-const PADDING = 8;
 
 function TabContent({ tab, open }: { tab: SegmentedTab; open: boolean }) {
   return (
@@ -94,7 +108,7 @@ function Tab({
 
 /* Each tab's width in one row and the room the row has, measured from an
    invisible copy of the row. */
-function useRowFit(tabs: SegmentedTab[]) {
+function useRowFit(tabs: SegmentedTab[], size: SegmentedTabsSize) {
   const box = useRef<HTMLDivElement>(null);
   const copy = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({
@@ -139,9 +153,9 @@ function useRowFit(tabs: SegmentedTab[]) {
       aria-hidden="true"
       className="pointer-events-none invisible absolute left-0 top-0 h-0 w-max overflow-hidden"
     >
-      <div ref={copy} className={cn(TRACK, "w-max")}>
+      <div ref={copy} className={cn(trackVariants({ size }), "w-max")}>
         {tabs.map((tab) => (
-          <span key={tab.key} className={TAB}>
+          <span key={tab.key} className={tabVariants({ size })}>
             <TabContent tab={tab} open={false} />
           </span>
         ))}
@@ -155,9 +169,14 @@ function useRowFit(tabs: SegmentedTab[]) {
  * Which tabs stay in the track beside the More tab: the open one first,
  * then the others in order while they fit. The rest go behind More.
  */
-function tabsShown(widths: number[], room: number, openIndex: number) {
+function tabsShown(
+  widths: number[],
+  room: number,
+  openIndex: number,
+  size: SegmentedTabsSize
+) {
   const keep = new Set<number>();
-  let used = PADDING + MORE_WIDTH;
+  let used = PADDING[size] + MORE_WIDTH[size];
   if (openIndex >= 0) {
     keep.add(openIndex);
     used += widths[openIndex] + GAP;
@@ -182,6 +201,7 @@ export function SegmentedTabs({
   tabs,
   value,
   onSelect,
+  size = "md",
   className
 }: {
   /** The name of the set of tabs, for screen readers. */
@@ -190,9 +210,10 @@ export function SegmentedTabs({
   /** The open tab's key, or null when the page is none of them. */
   value: string | null;
   onSelect?: (key: string) => void;
+  size?: SegmentedTabsSize;
   className?: string;
 }) {
-  const { box, ruler, fits, widths, room } = useRowFit(tabs);
+  const { box, ruler, fits, widths, room } = useRowFit(tabs, size);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -236,7 +257,8 @@ export function SegmentedTabs({
     const keep = tabsShown(
       widths,
       room,
-      tabs.findIndex((tab) => tab.key === value)
+      tabs.findIndex((tab) => tab.key === value),
+      size
     );
     shown = tabs.filter((_, index) => keep.has(index));
     rest = tabs.filter((_, index) => !keep.has(index));
@@ -259,7 +281,10 @@ export function SegmentedTabs({
       {ruler}
       <Group
         {...groupProps}
-        className={cn(TRACK, fits ? "w-full sm:w-fit" : "w-full")}
+        className={cn(
+          trackVariants({ size }),
+          fits ? "w-full sm:w-fit" : "w-full"
+        )}
       >
         {shown.map((tab) => {
           const isOpen = tab.key === value;
@@ -270,7 +295,7 @@ export function SegmentedTabs({
               open={isOpen}
               onSelect={pick}
               className={cn(
-                TAB,
+                tabVariants({ size }),
                 fits ? "flex-1 sm:flex-none" : "min-w-0 flex-auto",
                 tabState(isOpen)
               )}
@@ -287,7 +312,7 @@ export function SegmentedTabs({
             aria-controls={listId}
             onClick={() => setOpen((last) => !last)}
             className={cn(
-              TAB,
+              tabVariants({ size }),
               FOCUS,
               "shrink-0 gap-1 px-3 text-ink",
               open && "bg-white/70"

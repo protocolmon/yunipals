@@ -49,7 +49,7 @@ export function ExpandablePackArtwork({
           width={1024}
           height={1536}
           loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : "auto"}
+          {...{ fetchpriority: priority ? "high" : "auto" }}
           decoding="async"
           draggable={false}
           onLoad={() => setLoadedImage(image)}

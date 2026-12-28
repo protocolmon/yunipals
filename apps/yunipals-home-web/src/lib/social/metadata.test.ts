@@ -199,6 +199,7 @@ test("comic arena direct links retain their routes and return page metadata", ()
     "/arena/comics/1",
     "/arena/rules",
     "/arena/me",
+    "/arena/me/comics",
     "/arena/rewards"
   ]) {
     const page = resolve(path);

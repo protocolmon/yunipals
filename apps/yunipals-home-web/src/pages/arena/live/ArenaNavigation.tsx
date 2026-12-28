@@ -1,59 +1,102 @@
-import { Clapperboard, ScrollText, Swords, Wallet } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import {
+  BookOpen,
+  CircleUserRound,
+  Clapperboard,
+  Swords,
+  Wallet
+} from "lucide-react";
+import { useLocation } from "react-router-dom";
 import { SegmentedTabs, TabsDivider } from "@/components/ui/segmented-tabs";
 import { useArenaDeployment } from "@/lib/arenaDeployment";
 
-export type ArenaSection = "join" | "battles" | "rewards";
+/*
+ * The Arena's tabs, one per question: what can I join (Battles), what can I
+ * read (Comics) and what is mine (My Arena). My Arena has its own smaller
+ * switch between your battles, rewards and comics.
+ */
+
+export type ArenaSection = "battles" | "comics" | "mine";
+export type MyArenaPage = "battles" | "rewards" | "comics";
+
+/* The tab an address belongs to, when the page doesn't say. */
+function sectionOf(pathname: string, base: string): ArenaSection | null {
+  const path = pathname.replace(/\/$/, "");
+  if (path === base) return "battles";
+  if (path === `${base}/comics` || path.startsWith(`${base}/comics/`))
+    return "comics";
+  if (
+    path === `${base}/me` ||
+    path.startsWith(`${base}/me/`) ||
+    path === `${base}/rewards`
+  )
+    return "mine";
+  return null;
+}
 
 export function ArenaNavigation({ section }: { section?: ArenaSection }) {
   const deployment = useArenaDeployment();
   const { pathname } = useLocation();
-  const tabs = [
-    {
-      to: deployment.basePath,
-      label: "Join a battle",
-      key: "join",
-      Icon: Swords
-    },
-    {
-      to: `${deployment.basePath}/me`,
-      label: "My battles",
-      key: "battles",
-      Icon: Clapperboard
-    },
-    {
-      to: `${deployment.basePath}/rewards`,
-      label: "Rewards & claims",
-      key: "rewards",
-      Icon: Wallet
-    }
-  ];
-  const open = section
-    ? section
-    : (tabs.find((tab) => tab.to === pathname)?.key ?? null);
+  const base = deployment.basePath;
   return (
-    <div className="mt-7">
-      <SegmentedTabs label="Arena navigation" tabs={tabs} value={open} />
-      <nav
-        aria-label="Arena information"
-        className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-muted"
-      >
-        <Link
-          to={`${deployment.basePath}/comics`}
-          aria-current={pathname.endsWith("/comics") ? "page" : undefined}
-          className="-my-2.5 inline-flex items-center rounded py-2.5 hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape aria-[current=page]:text-grape"
-        >
-          Read comics
-        </Link>
-        <Link
-          to={`${deployment.basePath}/rules`}
-          aria-current={pathname.endsWith("/rules") ? "page" : undefined}
-          className="-my-2.5 inline-flex items-center gap-1.5 rounded py-2.5 hover:text-grape focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape aria-[current=page]:text-grape"
-        >
-          <ScrollText size={14} aria-hidden="true" /> How it works
-        </Link>
-      </nav>
+    <div>
+      <SegmentedTabs
+        label="Arena navigation"
+        value={section ?? sectionOf(pathname, base)}
+        tabs={[
+          { key: "battles", label: "Battles", Icon: Swords, to: base },
+          {
+            key: "comics",
+            label: "Comics",
+            Icon: BookOpen,
+            to: `${base}/comics`
+          },
+          {
+            key: "mine",
+            label: "My Arena",
+            Icon: CircleUserRound,
+            to: `${base}/me`
+          }
+        ]}
+      />
       <TabsDivider />
     </div>
+  );
+}
+
+export function MyArenaTabs({
+  page,
+  className
+}: {
+  page: MyArenaPage;
+  className?: string;
+}) {
+  const base = useArenaDeployment().basePath;
+  return (
+    <SegmentedTabs
+      label="My Arena"
+      size="sm"
+      value={page}
+      className={className}
+      tabs={[
+        {
+          key: "battles",
+          label: "My battles",
+          Icon: Clapperboard,
+          to: `${base}/me`
+        },
+        {
+          key: "rewards",
+          label: "Rewards",
+          Icon: Wallet,
+          to: `${base}/rewards`
+        },
+        {
+          key: "comics",
+          label: "My comics",
+          Icon: BookOpen,
+          to: `${base}/me/comics`
+        }
+      ]}
+    />
   );
 }

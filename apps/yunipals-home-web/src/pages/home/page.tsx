@@ -153,7 +153,9 @@ function Hero() {
         width={1920}
         height={823}
         loading="eager"
-        fetchPriority="high"
+        // React 18 drops the camelCase fetchPriority with a warning; it
+        // passes the lowercase attribute on to the page as written.
+        {...{ fetchpriority: "high" }}
         className="absolute inset-0 h-full w-full object-cover"
       />
       {/* On a phone the text spans the picture, so the whole picture is

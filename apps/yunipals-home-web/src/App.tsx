@@ -325,6 +325,10 @@ function AppContent() {
           />
           <Route path="/arena" element={<ArenaQueuePage />} />
           <Route path="/arena/me" element={<ArenaDashboard role="entrant" />} />
+          <Route
+            path="/arena/me/comics"
+            element={<ArenaComicsCollection mine />}
+          />
           <Route path="/arena/rewards" element={<ArenaRewardsPage />} />
           <Route path="/arena/rules" element={<ArenaRulesPage />} />
           <Route path="/arena/comics" element={<ArenaComicsCollection />} />

@@ -114,6 +114,30 @@ try {
   checks.push(
     "home: each step switches between its pages, by pointer and keyboard"
   );
+  // The Arena, Adventures and the leaderboard are sections of their own,
+  // each with one page and no switch.
+  for (const [section, title, link, href] of [
+    ["Battle", "Arena", "Join a battle", "/arena"],
+    ["Go on adventures", "Adventures", "Go on an adventure", "/adventures"],
+    ["Compete", "Leaderboard", "See the leaderboard", "/leaderboard"]
+  ]) {
+    const region = page.getByRole("region", { name: section, exact: true });
+    await region.getByRole("heading", { level: 3, name: title }).waitFor();
+    assert.equal(
+      await region.getByRole("tab").count(),
+      0,
+      `${section}: no tabs`
+    );
+    assert.equal(
+      await region
+        .getByRole("link", { name: link, exact: true })
+        .getAttribute("href"),
+      href
+    );
+  }
+  checks.push(
+    "home: Arena, Adventures and Leaderboard have their own sections"
+  );
 
   // Every button on the home page leads to a real page.
   const targets = await page
@@ -156,8 +180,7 @@ try {
     ["OG", "/collection"],
     ["OG Base", "/collection/og-base"],
     ["TCG", "/collection/tcg"],
-    ["Islands", "/collection/islands"],
-    ["Exomon", "/collection/exomon"]
+    ["Islands", "/collection/islands"]
   ])
     assert.equal(
       await primary
@@ -167,6 +190,14 @@ try {
       1,
       label
     );
+  // The header menus leave Exomon out.
+  assert.equal(
+    await primary
+      .locator('#nav-collection a[href="/collection/exomon"]')
+      .count(),
+    0,
+    "no Exomon in the desktop menu"
+  );
   // Escape closes the panel and returns focus to its button.
   await page.keyboard.press("Escape");
   assert.equal(await collection.getAttribute("aria-expanded"), "false");
@@ -301,6 +332,11 @@ try {
   await mobile.waitFor();
   for (const name of ["OG", "TCG", "Islands", "Arena", "Comics", "Leaderboard"])
     await mobile.getByRole("link", { name, exact: false }).first().waitFor();
+  assert.equal(
+    await mobile.locator('a[href="/collection/exomon"]').count(),
+    0,
+    "no Exomon in the phone menu"
+  );
   assert.ok(await noSidewaysScroll(phone), "the phone menu fits");
   // Tab stays inside the open menu, and Escape closes it.
   for (let i = 0; i < 25; i++) {

@@ -28,7 +28,7 @@ export function ArenaQueuePage() {
             ? `Fighter #${fighterTokenId} is selected. Choose an open battle below, then confirm entry with this fighter in your wallet.`
             : "Next: choose an open battle below. On the next page, pick one fighter and confirm entry in your wallet. You only need one fighter to join."
         }
-        section="join"
+        section="battles"
       />
       <img
         src="/images/yunipals-base-banner.webp"
@@ -156,11 +156,11 @@ export function ArenaQueuePage() {
           </li>
           <li>
             Once all four fighters are in, study the island and lock your
-            strategy in My battles.
+            strategy under My battles in My Arena.
           </li>
           <li>
             Read two semifinals and a final. Collect winnings, hosting rewards
-            and refunds in Rewards & claims.
+            and refunds under Rewards in My Arena.
           </li>
         </ol>
       </details>

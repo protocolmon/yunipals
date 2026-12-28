@@ -135,11 +135,25 @@ export const homeSteps: HomeStep[] = [
     // Islands are shown under Explore, so each page appears once.
     pages: collectionPages.filter((page) => page.key !== "islands")
   },
+  // The Arena, Adventures and the leaderboard each get a section of their
+  // own rather than sharing one switch.
   {
     key: "battle",
     title: "Battle",
-    text: "Enter your Yunipal in the Arena, watch the fight as a film and climb the leaderboard.",
-    pages: [sitePages.arena, sitePages.adventures, leaderboardPage]
+    text: "Enter your Yunipal in the Arena and watch the fight as a film.",
+    pages: [sitePages.arena]
+  },
+  {
+    key: "adventures",
+    title: "Go on adventures",
+    text: "Take your Yunipals beyond the collection with serums, fusion and new paths.",
+    pages: [sitePages.adventures]
+  },
+  {
+    key: "compete",
+    title: "Compete",
+    text: "Every collector is ranked by score. See who's on top and where you stand.",
+    pages: [leaderboardPage]
   },
   ...(packsEnabled
     ? [
