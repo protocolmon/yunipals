@@ -24,14 +24,14 @@ export class PortalIntakeSigner {
   constructor(readonly account: LocalAccount) {}
 
   async assertAuthority(chain: PortalChain) {
-    const version = await chain.client.readContract({
+    const grading = {
       address: chain.deployment.grading,
-      abi: portalGradingAbi,
-      functionName: "intakeVersion"
-    });
-    if (version !== 1n) throw new Error("Unsupported portal intake version.");
-    const roles = await Promise.all(
-      [
+      abi: portalGradingAbi
+    };
+    // The Base RPC client groups simultaneous reads into one Multicall3 call.
+    const [version, ...roles] = await Promise.all([
+      chain.client.readContract({ ...grading, functionName: "intakeVersion" }),
+      ...[
         portalIntakeRole,
         zeroHash,
         ...[
@@ -43,13 +43,13 @@ export class PortalIntakeSigner {
         ].map((s) => keccak256(toHex(s)))
       ].map((role) =>
         chain.client.readContract({
-          address: chain.deployment.grading,
-          abi: portalGradingAbi,
+          ...grading,
           functionName: "hasRole",
           args: [role, this.account.address]
         })
       )
-    );
+    ]);
+    if (version !== 1n) throw new Error("Unsupported portal intake version.");
     if (!roles[0] || roles.slice(1).some(Boolean))
       throw new Error(
         "Use a dedicated wallet with only the portal intake role."

@@ -246,10 +246,6 @@ export function PortalPage() {
   const expired = Boolean(
     review?.eth && (!status || status.now + elapsed >= review.eth.deadline)
   );
-  const refreshReview = () => {
-    if (review)
-      void actions.prepare(review.quote.tokenId, review.spell, review.payment);
-  };
   const wrongChain =
     actions.address &&
     actions.chainId !==
@@ -931,6 +927,7 @@ export function PortalPage() {
             )}
             <PortalSpellPayment
               payment={review.payment}
+              ethAvailable={actions.ethAvailable}
               eth={review.eth}
               balance={review.balance}
               shortfall={shortfall}
@@ -938,7 +935,7 @@ export function PortalPage() {
               expired={expired}
               busy={actions.busy}
               onSelect={actions.selectPayment}
-              onRefresh={refreshReview}
+              onRefresh={actions.refreshPayment}
             />
             <p className="mt-3 text-xs text-muted">
               Each card can be graded once. The edit and grade are final.
@@ -970,7 +967,8 @@ export function PortalPage() {
             className={cn(dialogButtonVariants(), "grow")}
             disabled={actions.busy}
             onClick={() => {
-              if (payingEth ? expired : shortfall > 0n) refreshReview();
+              if (payingEth ? expired : shortfall > 0n)
+                actions.refreshPayment();
               else void actions.confirm();
             }}
           >

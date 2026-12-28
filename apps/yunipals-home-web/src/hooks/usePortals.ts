@@ -29,12 +29,17 @@ import {
 } from "@protopals/yunipals-market-core/portals";
 import { usePortalTransactions } from "@/hooks/usePortalTransactions";
 import {
+  portalEthAvailable,
   quotePortalEth,
   checkPortalEth,
   preparePortalEthSend,
   type PortalEthQuote
 } from "@/lib/portalEth";
-import { readPortalContracts } from "@/lib/portalClaims";
+import {
+  checkoutCalls,
+  verifyCheckout,
+  readPortalCheckout
+} from "@/lib/portalCheckout";
 import {
   preparePortalRandomness,
   preparePortalRandomnessSend,
@@ -104,15 +109,11 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
   }
   async function checkedContracts() {
     const context = requireWallet();
-    const { deployment } = context.status;
-    const { deployment: checked } = await readPortalContracts(context.client);
-    const { registry, usdc, collection } = checked;
-    if (
-      registry.toLowerCase() !== deployment.registry.toLowerCase() ||
-      collection.toLowerCase() !== deployment.collection.toLowerCase() ||
-      usdc.toLowerCase() !== deployment.usdc.toLowerCase()
-    )
-      throw new Error("Portal configuration changed. Please refresh.");
+    const results = await context.client.multicall({
+      allowFailure: false,
+      contracts: checkoutCalls(context.client, context.status)
+    });
+    verifyCheckout(context.status, results);
     return context;
   }
   async function perform<T>(action: () => Promise<T>): Promise<T | undefined> {
@@ -157,25 +158,12 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
     )
       throw new Error("Portal payment details changed. Please refresh.");
     setPhase("Checking your USDC balance…");
-    const balance = await client
-      .readContract({
-        address: status.deployment.usdc as Address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [account]
-      })
-      .catch(() => {
-        throw new Error("Could not check your USDC balance. Please try again.");
-      });
+    const balance = await readPortalCheckout(client, quote, account);
     guard(id, account);
     return balance;
   }
 
-  async function prepare(
-    tokenId: string,
-    spell: string,
-    preferred?: "usdc" | "eth"
-  ) {
+  async function prepare(tokenId: string, spell: string) {
     return perform(async () => {
       if (
         !/^[1-9][0-9]*$/.test(tokenId) ||
@@ -188,16 +176,15 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       setApprovalHash(undefined);
       setPhase("Checking your card…");
       const id = generation.current;
-      const { account: expectedAccount } = requireWallet();
       const {
         account,
         client,
         signer,
         status: checkedStatus
-      } = await checkedContracts();
-      guard(id, expectedAccount);
-      // A balance or quote refresh must never initiate another paid draw.
-      if (random && !preferred) {
+      } = requireWallet();
+      if (random) {
+        await checkedContracts();
+        guard(id, account);
         if (
           checkedStatus.paused ||
           checkedStatus.indexing ||
@@ -274,25 +261,39 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       const quote = await fetchPortalQuote(
         tokenId,
         account,
-        preferred ? review?.quote.round.id : random ? "0" : status?.round.id
+        random ? "0" : status?.round.id
       );
       guard(id, account);
       if (!quote.open || !quote.portal)
         throw new Error("The portal window has closed. Please check again.");
-      // Optional swap support must not prevent ordinary USDC checkout.
-      const [balance, eth] = await Promise.all([
-        spellBalance(quote, id),
-        quotePortalEth(client, quote)
-      ]);
+      const balance = await spellBalance(quote, id);
+      const eth =
+        balance < portalSpellFee(quote)
+          ? await quotePortalEth(client, quote)
+          : null;
       guard(id, account);
-      if (!eth && preferred === "eth")
+      setReview({ quote, spell, balance, eth, payment: eth ? "eth" : "usdc" });
+    });
+  }
+
+  // Refresh only the selected payment method. Confirmation fetches a fresh
+  // admission quote, and neither refresh can initiate another paid draw.
+  function refreshPayment(payment: "usdc" | "eth") {
+    if (!review) return;
+    void perform(async () => {
+      const id = generation.current;
+      if (payment === "usdc") {
+        const balance = await spellBalance(review.quote, id);
+        setReview({ ...review, balance });
+        return;
+      }
+      const { account, client } = requireWallet();
+      setPhase("Checking your ETH quote…");
+      const eth = await quotePortalEth(client, review.quote);
+      guard(id, account);
+      if (!eth)
         throw new Error("No ETH quote is available. Try again or choose USDC.");
-      const payment =
-        eth &&
-        (preferred ? preferred === "eth" : balance < portalSpellFee(quote))
-          ? "eth"
-          : "usdc";
-      setReview({ quote, spell, balance, eth, payment });
+      setReview({ ...review, eth, payment: "eth" });
     });
   }
 
@@ -300,8 +301,7 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
     if (!review) return;
     return perform(async () => {
       const id = generation.current;
-      const { account, client, signer } = await checkedContracts();
-      guard(id, account);
+      const { account, client, signer } = requireWallet();
       if (!tracker) throw new Error("Transaction tracking is unavailable.");
       tracker.assertAvailable(`grade:${review.quote.tokenId}`);
       const fresh = await fetchPortalQuote(
@@ -346,8 +346,8 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       const commitment = portalSpellCommitment(input);
       const admission = portalAdmission(fresh, commitment);
       // Wallet prompts and spell uploads can outlive the balance shown at review.
-      const funded = async () => {
-        const balance = await spellBalance(fresh, id);
+      const funded = (balance: bigint) => {
+        guard(id, account);
         setReview({ ...review, balance });
         return balance >= admission.maximumFee;
       };
@@ -356,7 +356,7 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
         setPhase("Checking your ETH quote…");
         await checkPortalEth(client, account, fresh, eth);
         guard(id, account);
-      } else if (!(await funded())) return;
+      } else if (!funded(await spellBalance(fresh, id))) return;
       setPhase("Sign your spell in your wallet…");
       const signature = await signer.signTypedData({
         ...portalSpellSigningData(input, expires),
@@ -392,15 +392,25 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
       };
       let intakeReceipt = await uploadSpell();
       if (!eth) {
-        const allowance = await client.readContract({
+        const token = {
           address: fresh.deployment.usdc as Address,
-          abi: erc20Abi,
-          functionName: "allowance",
-          args: [account, fresh.deployment.grading as Address]
-        });
-        guard(id, account);
+          abi: erc20Abi
+        };
+        const checkFunds = () =>
+          client.multicall({
+            allowFailure: false,
+            contracts: [
+              { ...token, functionName: "balanceOf", args: [account] },
+              {
+                ...token,
+                functionName: "allowance",
+                args: [account, fresh.deployment.grading as Address]
+              }
+            ]
+          });
+        const [balance, allowance] = await checkFunds();
+        if (!funded(balance)) return;
         if (allowance < admission.maximumFee) {
-          if (!(await funded())) return;
           setPhase("Approve the USDC payment in your wallet…");
           const approval = await signer.writeContract({
             chain: client.chain,
@@ -428,24 +438,17 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
               "The USDC approval was replaced. Review your payment again."
             );
           setApprovalHash(undefined);
-          const freshAllowance = await client.readContract({
-            address: fresh.deployment.usdc as Address,
-            abi: erc20Abi,
-            functionName: "allowance",
-            args: [account, fresh.deployment.grading as Address],
-            blockNumber: approved.blockNumber
-          });
-          if (
-            approved.status !== "success" ||
-            freshAllowance < admission.maximumFee
-          )
+          if (approved.status !== "success")
             throw new Error("The USDC approval was not completed.");
-          guard(id, account);
-          // A wallet delay can outlive the intake receipt.
+          // Wallet delays can outlive the intake receipt. Check the latest
+          // allowance and balance together after refreshing that receipt.
           intakeReceipt = await uploadSpell();
+          const [currentBalance, freshAllowance] = await checkFunds();
+          if (!funded(currentBalance)) return;
+          if (freshAllowance < admission.maximumFee)
+            throw new Error("The USDC approval was not completed.");
         }
       }
-      if (!eth && !(await funded())) return;
       const to = eth?.adapter ?? (fresh.deployment.grading as Address);
       const value = eth?.maximum ?? 0n;
       const data = eth
@@ -672,11 +675,13 @@ export function usePortals(status: ActivePortalStatus | null, random = false) {
     error,
     review,
     approvalHash,
+    refreshPayment: () => review && refreshPayment(review.payment),
+    ethAvailable: !!review && portalEthAvailable(review.quote),
     selectPayment: (payment: "usdc" | "eth") => {
-      if (review && !busy.current && (payment === "usdc" || review.eth)) {
-        setReview({ ...review, payment });
-        setError(null);
-      }
+      if (!review || busy.current) return;
+      if (payment === "eth" && !review.eth) return refreshPayment("eth");
+      setReview({ ...review, payment });
+      setError(null);
     },
     submitted,
     prepare,

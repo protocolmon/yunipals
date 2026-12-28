@@ -11,7 +11,7 @@ import {
   portalGradingAbi,
   portalCompetitionAbi
 } from "@protopals/yunipals-market-core/portalAbi";
-import { decodeFunctionData, erc20Abi } from "viem";
+import { decodeFunctionData, erc20Abi, toFunctionSelector } from "viem";
 import { PortalWorker } from "../lib/portals/worker.js";
 import { resolvePortalGradingCase } from "../lib/portals/prompts.js";
 import { applyPortalGradingCase } from "../lib/portals/grading.js";
@@ -276,13 +276,53 @@ export async function verifyPortalBrowser(context) {
     .fill(
       "Create a crown of stained-glass stars, keeping the dragon's friendly face."
     );
-  await page
-    .getByRole("button", { name: "Review your spell", exact: true })
-    .click();
+  const reviewButton = page.getByRole("button", {
+    name: "Review your spell",
+    exact: true
+  });
   const review = page.getByRole("dialog", { name: "Review your spell" });
+  const balanceSelector = toFunctionSelector("balanceOf(address)").slice(2);
+  const quoteSelector = toFunctionSelector(
+    "quoteExactOutputSingle((address,address,uint256,uint24,uint160))"
+  ).slice(2);
+  const reads = [];
+  const countReads = (request) => {
+    if (request.method() !== "POST" || !request.url().startsWith(rpc)) return;
+    for (const call of [request.postDataJSON()].flat()) {
+      if (call.method === "eth_call") reads.push(call.params[0].data);
+    }
+  };
+  page.on("request", countReads);
+  await reviewButton.click();
+  await review.getByText("Wallet balance: 1 USDC").waitFor();
+  assert.equal(
+    reads.filter((data) => data.includes(balanceSelector)).length,
+    1,
+    "one balance snapshot"
+  );
   if (ethAdapter) {
-    await review.getByText("Wallet balance: 0.01 USDC").waitFor();
     const eth = review.getByRole("radio", { name: "ETH", exact: true });
+    assert(!(await eth.isChecked()));
+    const quotes = () => reads.filter((data) => data.includes(quoteSelector));
+    assert.equal(quotes().length, 0, "funded review must skip swap quotes");
+    await review.getByText("ETH", { exact: true }).click();
+    await review.getByText("Maximum 0.000402 ETH plus network fees.").waitFor();
+    assert.equal(quotes().length, 1, "selecting ETH should batch both pools");
+    await review.getByRole("button", { name: "Close", exact: true }).click();
+    const spend = await aliceWallet.writeContract({
+      address: usdc,
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [adminWallet.account.address, 990000n]
+    });
+    await publicClient.waitForTransactionReceipt({ hash: spend });
+    await reviewButton.click();
+    await review.getByText("Wallet balance: 0.01 USDC").waitFor();
+    assert.equal(
+      quotes().length,
+      2,
+      "shortfall should request one fresh quote"
+    );
     assert(await eth.isChecked());
     await review.getByText("Maximum 0.000402 ETH plus network fees.").waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -300,7 +340,6 @@ export async function verifyPortalBrowser(context) {
   } else {
     assert.equal(await review.getByRole("radio", { name: "ETH" }).count(), 0);
     const pay = review.getByRole("button", { name: "Pay and cast spell" });
-    await review.getByText("Wallet balance: 1 USDC").waitFor();
     // Spend elsewhere after review. One micro-USDC short, including the competition fee.
     const spend = await aliceWallet.writeContract({
       address: usdc,
@@ -331,6 +370,24 @@ export async function verifyPortalBrowser(context) {
     )
     .first()
     .waitFor();
+  page.off("request", countReads);
+  if (!ethAdapter) {
+    const allowanceSelector = toFunctionSelector(
+      "allowance(address,address)"
+    ).slice(2);
+    const allowanceReads = reads.filter((data) =>
+      data.includes(allowanceSelector)
+    );
+    assert.equal(
+      allowanceReads.length,
+      2,
+      "one read before and one after approval"
+    );
+    assert(
+      allowanceReads.every((data) => data.includes(balanceSelector)),
+      "each allowance read must include the latest balance"
+    );
+  }
   assert.equal(
     await page.getByText("Your spell was accepted", { exact: true }).count(),
     0

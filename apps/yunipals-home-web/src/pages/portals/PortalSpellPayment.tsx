@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   payment: "usdc" | "eth";
+  ethAvailable: boolean;
   eth: PortalEthQuote | null;
   busy: boolean;
   balance: bigint;
@@ -19,6 +20,7 @@ type Props = {
 
 export function PortalSpellPayment({
   payment,
+  ethAvailable,
   eth,
   busy,
   balance,
@@ -30,7 +32,7 @@ export function PortalSpellPayment({
 }: Props) {
   return (
     <div className="mt-3 space-y-3 text-sm">
-      {eth && (
+      {ethAvailable && (
         <fieldset
           disabled={busy}
           className="flex items-center justify-between gap-2"

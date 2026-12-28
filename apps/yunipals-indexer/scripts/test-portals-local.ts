@@ -357,7 +357,7 @@ try {
   ]);
   await call(usdc, "Portals.t:PortalTestUSDC", "mint", [
     alice.address,
-    ethAdapter ? 10000n : 1000000n
+    1000000n
   ]);
   await call(
     registry,

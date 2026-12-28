@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { zeroHash, type PublicClient } from "viem";
+import { keccak256, toHex, type PublicClient } from "viem";
+import { base } from "viem/chains";
 import { environment } from "@/environment";
 import { baseEthRoutes } from "./boosterEth";
+import { readPortalCheckout } from "./portalCheckout";
 import { checkPortalEth, quotePortalEth } from "./portalEth";
 import type { PortalQuote } from "./portals";
 
@@ -11,7 +13,13 @@ const adapter = "0x2222222222222222222222222222222222222222";
 const usdc = "0x3333333333333333333333333333333333333333";
 const account = "0x4444444444444444444444444444444444444444";
 const quote = {
-  deployment: { grading, usdc, chainId: 8453 },
+  deployment: {
+    grading,
+    usdc,
+    registry: account,
+    collection: account,
+    chainId: 8453
+  },
   economicsVersion: "2",
   portalFeeMode: "accumulate_and_burn",
   now: 100,
@@ -23,7 +31,15 @@ const quote = {
 function fixture() {
   const values: Record<string, string | bigint | boolean> = {
     VERSION: 1n,
-    PAYMENT_ADAPTER_ROLE: zeroHash,
+    PAYMENT_ADAPTER_ROLE: keccak256(toHex("PAYMENT_ADAPTER_ROLE")),
+    getChainId: 8453n,
+    getCurrentBlockTimestamp: 100n,
+    getEthBalance: 2000n,
+    portalEconomicsVersion: 2n,
+    registry: account,
+    collection: account,
+    claimController: grading,
+    balanceOf: 990000n,
     hasRole: true,
     grading,
     usdc,
@@ -34,24 +50,35 @@ function fixture() {
     [100, 1100n],
     [500, 1000n]
   ]);
+  const batches: string[][] = [];
+  type Call = {
+    functionName: string;
+    args?: [{ fee: number; amount: bigint; tokenOut: string }];
+  };
   const client = {
-    getChainId: async () => 8453,
-    getBalance: async () => 2000n,
-    readContract: async ({ functionName }: { functionName: string }) =>
-      values[functionName],
-    simulateContract: async ({
-      args: [input]
+    chain: base,
+    multicall: async ({
+      contracts,
+      allowFailure = true
     }: {
-      args: [{ fee: number; amount: bigint; tokenOut: string }];
+      contracts: Call[];
+      allowFailure?: boolean;
     }) => {
-      assert.equal(input.amount, 990000n);
-      assert.equal(input.tokenOut, usdc);
-      const price = pools.get(input.fee);
-      if (!price) throw new Error("No liquidity");
-      return { result: [price] };
+      batches.push(contracts.map((c) => c.functionName));
+      return contracts.map(({ functionName, args }) => {
+        if (functionName !== "quoteExactOutputSingle")
+          return allowFailure
+            ? { result: values[functionName] }
+            : values[functionName];
+        const input = args![0];
+        assert.equal(input.amount, 990000n);
+        assert.equal(input.tokenOut, usdc);
+        const price = pools.get(input.fee);
+        return price ? { result: [price] } : { status: "failure" };
+      });
     }
   } as unknown as PublicClient;
-  return { client, values, pools };
+  return { client, values, pools, batches };
 }
 
 test("ETH checkout binds the deployment, full fee, reviewed cap and portal deadline", async (t) => {
@@ -64,7 +91,17 @@ test("ETH checkout binds the deployment, full fee, reviewed cap and portal deadl
     portalGrading: grading,
     portalChainId: 8453
   });
-  const { client, values, pools } = fixture();
+  const { client, values, pools, batches } = fixture();
+  assert.equal(await readPortalCheckout(client, quote, account), 990000n);
+  assert.equal(batches.length, 1);
+  assert(batches[0].includes("balanceOf"));
+  values.registry = usdc;
+  await assert.rejects(
+    readPortalCheckout(client, quote, account),
+    /configuration changed/
+  );
+  values.registry = account;
+  batches.length = 0;
   const eth = await quotePortalEth(client, quote);
   assert.deepEqual(eth, {
     adapter,
@@ -76,6 +113,19 @@ test("ETH checkout binds the deployment, full fee, reviewed cap and portal deadl
   });
   assert(eth);
   await checkPortalEth(client, account, quote, eth);
+  assert.equal(batches.length, 2);
+  assert.equal(
+    batches[0].filter((name) => name === "quoteExactOutputSingle").length,
+    2
+  );
+  assert(batches[0].includes("VERSION"));
+  assert(!batches[1].includes("VERSION"));
+  assert(batches[1].includes("hasRole"));
+  assert(batches[1].includes("getEthBalance"));
+  assert.equal(
+    batches[1].filter((name) => name === "quoteExactOutputSingle").length,
+    1
+  );
   await assert.rejects(
     checkPortalEth(client, account, { ...quote, now: 250 }, eth),
     /expired/
@@ -97,6 +147,14 @@ test("ETH checkout binds the deployment, full fee, reviewed cap and portal deadl
     /unavailable/
   );
   values.hasRole = true;
-  values.router = account;
+  const wrongAdapter = fixture();
+  wrongAdapter.values.router = account;
+  assert.equal(await quotePortalEth(wrongAdapter.client, quote), null);
+  wrongAdapter.values.router = baseEthRoutes.v3Router;
+  assert(
+    await quotePortalEth(wrongAdapter.client, quote),
+    "failed validation must not be cached"
+  );
+  values.getChainId = 1n;
   assert.equal(await quotePortalEth(client, quote), null);
 });
