@@ -98,27 +98,29 @@ function CollectorSearch() {
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 max-w-lg" noValidate>
+    <form onSubmit={submit} className="mt-10 max-w-md" noValidate>
+      <label
+        htmlFor="home-collector-search"
+        className="mb-2 block text-sm font-semibold text-white/80"
+      >
+        Find a collector
+      </label>
       <div className="flex items-center gap-2 rounded-full border border-line bg-white p-1.5 shadow-sm">
         <Search
           aria-hidden="true"
           size={17}
           className="ml-3 shrink-0 text-muted"
         />
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">
-            Find a collector by wallet or ENS name
-          </span>
-          <input
-            type="search"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            placeholder="Wallet or name.eth"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "home-search-error" : undefined}
-            className="h-10 w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
-          />
-        </label>
+        <input
+          id="home-collector-search"
+          type="search"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder="Wallet address or name.eth"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "home-search-error" : undefined}
+          className="h-10 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+        />
         <button
           type="submit"
           className={cn(
@@ -155,19 +157,19 @@ function Hero() {
       />
       {/* On a phone the text spans the picture, so the whole picture is
           darkened; on a wide screen only the side under the text is. */}
-      <div className="absolute inset-0 bg-gradient-to-b from-ink/75 via-ink/60 to-ink/80 lg:bg-gradient-to-r lg:from-ink/85 lg:via-ink/50 lg:to-transparent" />
-      <div className="relative mx-auto max-w-6xl px-4 py-16 lg:px-6 lg:py-28">
+      <div className="absolute inset-0 bg-gradient-to-b from-ink/75 via-ink/60 to-ink/80 lg:bg-gradient-to-r lg:from-ink/90 lg:via-ink/60 lg:to-transparent" />
+      <div className="relative mx-auto max-w-6xl px-4 py-16 lg:py-24">
         <p className="text-xs font-extrabold uppercase tracking-wider text-lavender">
           The world of Yunipals
         </p>
         <h1 className="display mt-2 max-w-xl text-4xl text-white lg:text-6xl">
           Collect, battle and explore with Yunipals
         </h1>
-        <p className="mt-3 max-w-md text-white/85">
+        <p className="mt-4 max-w-md leading-relaxed text-white/85 lg:max-w-lg lg:text-lg">
           Browse the collection on Ethereum, Polygon, BNB Chain and Base, send
           your Yunipals into battle and explore the world they live in.
         </p>
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-7 flex flex-wrap gap-3">
           <Link
             to="/collection"
             className={cn(
@@ -252,13 +254,12 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
   return (
     <section
       aria-labelledby={`${id}-title`}
-      className={cn("py-12 lg:py-20", index % 2 === 1 && "bg-[#f7f7fb]")}
+      className={cn("py-14 lg:py-20", index % 2 === 1 && "bg-line/40")}
     >
-      <div className="mx-auto max-w-6xl px-4 lg:px-6">
+      <div className="mx-auto max-w-6xl px-4">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-extrabold uppercase tracking-wider text-badge">
             {String(index + 1).padStart(2, "0")}
-            {!single && ` · ${step.pages.length} pages`}
           </p>
           <h2
             id={`${id}-title`}
@@ -276,7 +277,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
               role="tablist"
               aria-label={`${step.title}: pages`}
               onKeyDown={onKeyDown}
-              className="relative flex max-w-full overflow-x-auto rounded-full bg-[#ececf4] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="relative flex max-w-full overflow-x-auto rounded-full bg-line p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               <span
                 aria-hidden="true"
@@ -315,7 +316,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
           id={`${id}-panel`}
           role={single ? undefined : "tabpanel"}
           aria-labelledby={single ? undefined : `${id}-tab-${picked}`}
-          className="mt-8 grid gap-6 lg:mt-10 lg:grid-cols-[1.15fr_1fr] lg:items-stretch lg:gap-14"
+          className="mt-8 grid gap-6 md:grid-cols-2 md:items-stretch md:gap-8 lg:mt-10 lg:grid-cols-[1.15fr_1fr] lg:gap-14"
         >
           {/* The button below opens the page; the picture is a second,
               pointer-only way in. */}
@@ -324,27 +325,25 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
             tabIndex={-1}
             aria-hidden="true"
             className={cn(
-              "group relative block overflow-hidden rounded-[2rem] bg-ink shadow-cardHover lg:h-full",
-              index % 2 === 1 && "lg:order-2"
+              "group relative block overflow-hidden rounded-3xl bg-ink shadow-cardHover md:h-full lg:rounded-[2rem]",
+              index % 2 === 1 && "md:order-2"
             )}
           >
             <PageArt
               key={page.key}
               page={page}
               className={cn(
-                "aspect-[16/10] w-full transition duration-700 group-hover:scale-[1.03] motion-reduce:transition-none lg:aspect-auto lg:h-full lg:min-h-[26rem]",
+                "aspect-[16/10] w-full transition duration-700 group-hover:scale-[1.03] motion-reduce:transition-none md:aspect-auto md:h-full md:min-h-[22rem] lg:min-h-[26rem]",
                 FADE
               )}
             />
           </Link>
 
-          <div key={page.key} className={cn("min-w-0 px-1 lg:py-2", FADE)}>
-            {!single && (
-              <p className="mb-2 text-xs font-extrabold uppercase tracking-wider text-muted">
-                {step.title} · {picked + 1} of {step.pages.length}
-              </p>
-            )}
-            <h3 className="display text-3xl text-ink lg:text-4xl">
+          <div
+            key={page.key}
+            className={cn("min-w-0 px-1 md:self-center lg:py-2", FADE)}
+          >
+            <h3 className="display text-2xl text-ink lg:text-3xl">
               {page.label}
             </h3>
             <p className="mt-3 text-lg font-semibold text-ink">
@@ -358,7 +357,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
                 {story.chains.map((chain) => (
                   <li
                     key={chain}
-                    className="rounded-full bg-[#f1f1f7] px-2.5 py-1 text-xs font-bold text-ink"
+                    className="rounded-full bg-line/70 px-2.5 py-1 text-xs font-bold text-ink"
                   >
                     {chain}
                   </li>
@@ -398,6 +397,73 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
   );
 }
 
+function Invitation({ afterTinted }: { afterTinted: boolean }) {
+  // After a white step the two sections share one gap, not two.
+  return (
+    <section
+      aria-labelledby="home-invitation-title"
+      className={cn("pb-14 lg:pb-20", afterTinted ? "pt-14 lg:pt-20" : "pt-0")}
+    >
+      <div className="mx-auto max-w-6xl px-4">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-grape via-badge to-ethereum px-6 pb-44 pt-10 text-white shadow-cardHover sm:px-10 md:pb-52 md:pt-12 lg:rounded-[2rem] lg:px-14 lg:py-16">
+          <div className="relative z-10 max-w-md">
+            <h2
+              id="home-invitation-title"
+              className="display text-3xl lg:text-5xl"
+            >
+              Your Yunipals are waiting
+            </h2>
+            <p className="mt-4 leading-relaxed text-white/85 lg:text-lg">
+              Start with the collection, or send a Yunipal you own into the
+              Arena and watch the fight.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link
+                to="/collection"
+                className={cn(
+                  BUTTON,
+                  "bg-white text-ink hover:bg-white/90",
+                  FOCUS
+                )}
+              >
+                Browse the collection
+              </Link>
+              <Link
+                to="/arena"
+                className={cn(
+                  BUTTON,
+                  "border border-white/50 text-white hover:bg-white/10",
+                  FOCUS
+                )}
+              >
+                Join a battle
+              </Link>
+            </div>
+          </div>
+          {/* Two Arena fighters: under the text up to tablets, beside it
+              from 1024px, where the text column leaves them room. */}
+          <img
+            src="/images/arena/anime-chick.webp"
+            alt=""
+            width={456}
+            height={600}
+            loading="lazy"
+            className="pointer-events-none absolute bottom-0 right-[38%] h-36 w-auto drop-shadow-xl md:right-60 md:h-48 lg:right-72 lg:h-56 xl:right-80 xl:h-64"
+          />
+          <img
+            src="/images/arena/anime-turtle.webp"
+            alt=""
+            width={666}
+            height={600}
+            loading="lazy"
+            className="pointer-events-none absolute bottom-0 right-4 h-32 w-auto -scale-x-100 drop-shadow-xl md:right-10 md:h-44 lg:right-14 lg:h-60"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function HomePage() {
   // The title and description come from the route's metadata, as the
   // server renders them.
@@ -407,6 +473,7 @@ export function HomePage() {
       {homeSteps.map((step, index) => (
         <Step key={step.key} step={step} index={index} />
       ))}
+      <Invitation afterTinted={(homeSteps.length - 1) % 2 === 1} />
     </main>
   );
 }

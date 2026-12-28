@@ -129,7 +129,7 @@ try {
 
   // The collector search sends a wallet to its page and explains a typo.
   const search = page.getByRole("searchbox", {
-    name: "Find a collector by wallet or ENS name"
+    name: "Find a collector"
   });
   await search.fill("not a wallet");
   await page.getByRole("button", { name: "Find", exact: true }).click();

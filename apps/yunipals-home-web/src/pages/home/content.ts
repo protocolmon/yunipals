@@ -127,8 +127,13 @@ export const homeSteps: HomeStep[] = [
   {
     key: "collect",
     title: "Collect",
-    text: "The original Yunipals on Ethereum, Polygon and BNB Chain, plus the Base edition, TCG cards and Islands.",
-    pages: collectionPages
+    text: `The original Yunipals on Ethereum, Polygon and BNB Chain, plus their Base edition${
+      environment.exomonEnabled
+        ? ", the TCG cards and Exomon on Solana"
+        : " and the TCG cards"
+    }.`,
+    // Islands are shown under Explore, so each page appears once.
+    pages: collectionPages.filter((page) => page.key !== "islands")
   },
   {
     key: "battle",
@@ -142,7 +147,7 @@ export const homeSteps: HomeStep[] = [
           key: "packs",
           title: "Open packs",
           text: "Every pack holds new TCG cards to collect.",
-          pages: [sitePages.packs, sitePages.tcg]
+          pages: [sitePages.packs]
         }
       ]
     : []),
