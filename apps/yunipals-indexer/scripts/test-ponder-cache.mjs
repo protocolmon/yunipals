@@ -3,6 +3,7 @@ import pg from "pg";
 
 import { migrateIndexerControl } from "../lib/unified/control-schema.ts";
 import { maintain } from "./ponder-cache/maintenance.ts";
+import { testIncremental } from "./test-ponder-incremental.mjs";
 
 // test:ponder:postgres installs the real patched Ponder schema. Clone that
 // disposable fixture so no test mutates a schema used by another suite.
@@ -213,6 +214,16 @@ try {
   console.log(
     "Ponder block retention, lock refusal, rollback and release passed"
   );
+  await testIncremental({
+    db,
+    database,
+    connectionString,
+    query,
+    scalar,
+    insert,
+    count,
+    intervals
+  });
 } finally {
   await db.end();
   await admin.query("DROP DATABASE yunipals_ponder_cache_test");

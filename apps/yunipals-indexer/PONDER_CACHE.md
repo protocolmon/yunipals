@@ -1,16 +1,16 @@
 # Ponder block cache maintenance
 
-Run these commands manually from `apps/yunipals-indexer` on Node 24. No job starts on deployment. The cache command is for a planned outage on PostgreSQL 16 with the unified four-chain layout and Ponder 0.17.5. Rehearse this exact version on a disposable restore before scheduling maintenance. Measure the build, digest comparisons, WAL growth, rollback, restart and time to catch up with live heads.
+Run these commands manually from `apps/yunipals-indexer` on Node 24. No job starts on deployment. The one-time rewrite requires a planned outage on PostgreSQL 16 with the unified four-chain layout and Ponder 0.17.5. Rehearse this exact version on a disposable restore before scheduling maintenance. Measure the build, digest comparisons, WAL growth, rollback, restart and time to catch up with live heads.
 
 ## Plan a single cache rewrite
 
 Use dedicated environment variables. Never put connection strings on the command line. Supply the actual database names and the active physical Ponder schema separately so a connection to a different database or release fails closed.
 
-| Variable | Required access |
-| --- | --- |
-| `PONDER_MAINTENANCE_DATABASE_URL` | Indexer database, trusted maintenance role with DDL, ownership, grant, lock, temp and read access to all relevant schemas |
-| `PONDER_MAINTENANCE_MARKET_URL` | Matching market database, read access to canonical sales, checkpoints and shared consumers |
-| `DB`, `MARKET_DB`, `APP_SCHEMA`, `READ_SCHEMA` | Shell variables for the commands below. The logical read schema must expose the current ownership `source_boundary(text)` function |
+| Variable                                       | Required access                                                                                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PONDER_MAINTENANCE_DATABASE_URL`              | Indexer database, trusted maintenance role with DDL, ownership, grant, lock, temp and read access to all relevant schemas                   |
+| `PONDER_MAINTENANCE_MARKET_URL`                | Matching market database, read access to canonical sales, checkpoints and shared consumers. Online pruning also needs SHARE lock permission |
+| `DB`, `MARKET_DB`, `APP_SCHEMA`, `READ_SCHEMA` | Shell variables for the commands below. The logical read schema must expose the current ownership `source_boundary(text)` function          |
 
 ```sh
 pnpm ponder:cache plan --database "$DB" --schema "$APP_SCHEMA" \
@@ -60,6 +60,95 @@ The transaction transfers new headers, merges their coverage into the original b
 pnpm ponder:cache release --database "$DB" --schema "$APP_SCHEMA" \
   --read-schema "$READ_SCHEMA" --release-verified
 ```
+
+## Hourly online retention
+
+After accepting the initial compaction, use `pnpm ponder:prune` on a healthy,
+single-writer Ponder 0.17.5 deployment with PostgreSQL 16. The command keeps the
+latest 14 days and extra referenced headers. It runs with the indexer and
+marketplace online. No timer is installed by the application.
+
+### Before scheduling
+
+- Use the unified four-chain layout with a pinned ownership read release and
+  five marketplace cursors (two on BNB). The active build, heartbeat, all four
+  ownership boundaries and the marketplace release must agree. Keep the
+  service disabled during deployments, restores, explicit historical syncs,
+  other maintenance and replays. Ponder can cache interval plans in memory.
+  This job assumes one live writer in steady-state realtime indexing.
+- Keep a verified independent backup. Each successful batch commits separately.
+  There is no frozen rollback table for incremental expiry. A later historical
+  refill can require archive RPC access.
+- Record the accepted release ID, table OID and physical file number privately
+  after verification. Do not refresh these values automatically on a mismatch.
+  Review a release change, restore or table rewrite before accepting it again.
+
+  ```sql
+  SELECT oid, pg_relation_filenode(oid) AS file
+  FROM pg_class WHERE oid='ponder_sync.blocks'::regclass;
+  ```
+
+- Supply the same two dedicated connection variables as for the rewrite.
+  Use direct, session-preserving connections. The role needs temp tables,
+  reads of all reference and checkpoint schemas, permission to take SHARE locks
+  on the referenced tables in both databases, execution of the ownership
+  boundary function, UPDATE on block intervals and DELETE on block headers.
+  A read-only marketplace connection cannot take these locks.
+- Check the query plans for height lookups on populated tables. Review
+  [prune-indexes.sql](scripts/ponder-cache/prune-indexes.sql) for missing
+  indexes and apply them separately with psql and `-v app="$APP_SCHEMA"` on
+  the indexer database. Check for invalid indexes after interrupted concurrent
+  builds. The job never builds indexes or runs a full vacuum.
+
+### Preview and enable
+
+Run a preview first. It takes the same short locks, reports the first eligible
+slice on each chain and rolls back. Use an isolated restore to test commits and
+concurrent activity before enabling scheduled writes.
+
+```bash
+args=(--database "$DB" --market-database "$MARKET_DB"
+      --schema "$APP_SCHEMA" --read-schema "$READ_SCHEMA"
+      --release "$CACHE_RELEASE" --oid "$CACHE_OID" --file "$CACHE_FILE")
+pnpm ponder:prune "${args[@]}"
+# Explicit one-round canary after reviewing the preview and backup
+pnpm ponder:prune "${args[@]}" --apply --rounds 1
+```
+
+Verify chain heads, reader health, marketplace progress and lock latency.
+For hourly scheduling, the [service](deploy/yunipals-ponder-prune.service)
+and [timer](deploy/yunipals-ponder-prune.timer) are opt-in templates. Supply a
+private systemd drop-in with the indexer working directory, Node 24 PATH,
+the two connection variables and the seven variables in the example. Make
+the release readable by the service user. The service uses `--apply`. Enable
+only the timer after a successful canary. Stop the timer and let an active
+run finish before changing the deployment. Missed hours do not trigger a
+burst of jobs.
+
+### Limits and monitoring
+
+Each round visits each unfinished chain once. A batch examines at most 2,048
+candidate heights by default (maximum 4,096 via `--batch-size`). A run defaults
+to 12 rounds (maximum 16). The selection excludes interval edges, checkpoint
+bands, and heights too close to the live recovery position. It preserves
+referenced headers and the greatest height before each recovery timestamp.
+Only block ranges are shortened. The interval update and deletes share one
+transaction, so readers see consistent snapshots. The market reference tables
+remain locked through the local commit. The two connections do not provide
+distributed atomic commit. Treat lost connections as an incident and verify
+both databases before resuming.
+
+The job yields to conflicting writers and autoanalyze with NOWAIT. New writers
+may briefly queue. Each SQL statement has a 350 ms timeout and lock waits
+are capped at 20 ms. Inspect the JSON per chain. `expired` is the proposed
+count in preview and the committed count in apply mode. `busy` counts skipped
+attempts. `complete` means the scan reached the retention boundary or ran out
+of eligible spans. Exit 2 means at least one chain got no batch through.
+Exit 1 means a guard, timeout or other error stopped the run. Investigate
+repeated incomplete runs, any failed run, or growth in dead rows, disk use or
+WAL. More than 10,000 distinct market references on one chain stops the job
+for review. PostgreSQL autovacuum must keep up to reuse space. Preserved pins
+and indexes can still grow, so this policy has no fixed disk-size guarantee.
 
 ## Tests
 

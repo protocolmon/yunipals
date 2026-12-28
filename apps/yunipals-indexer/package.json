@@ -38,6 +38,7 @@
     "test:rarity:postgres": "node --import tsx scripts/test-rarity-pagination.mjs && node --import tsx scripts/test-trait-counts.mjs",
     "test:legacy:offline": "node --import tsx scripts/test-legacy-offline.mjs",
     "ponder:cache": "tsx scripts/ponder-cache.ts",
+    "ponder:prune": "tsx scripts/ponder-prune.ts",
     "test:ponder:postgres": "node --import tsx scripts/test-ponder-dependencies.mjs && node --import tsx scripts/test-ponder-cache.mjs",
     "test:shared:parity:postgres": "node --import tsx scripts/test-shared-parity.mjs",
     "typecheck": "tsc --noEmit",

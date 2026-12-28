@@ -1,0 +1,20 @@
+[Unit]
+Description=Prune expired Ponder block ranges
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A deployment drop-in must supply the working directory, Node 24 PATH,
+# database connections, and the reviewed release and relation identity.
+DynamicUser=yes
+ExecStart=/usr/bin/env node --import tsx scripts/ponder-prune.ts --apply \
+    --database ${DB} --market-database ${MARKET_DB} \
+    --schema ${APP_SCHEMA} --read-schema ${READ_SCHEMA} \
+    --release ${CACHE_RELEASE} --oid ${CACHE_OID} --file ${CACHE_FILE}
+TimeoutStartSec=90
+Restart=no
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
