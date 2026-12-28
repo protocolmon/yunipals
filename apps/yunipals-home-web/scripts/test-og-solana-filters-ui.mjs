@@ -39,6 +39,7 @@ try {
     await page.locator("article").first().waitFor();
     assert.equal(
       await page
+        .getByRole("navigation", { name: "Yunipals collections", exact: true })
         .getByRole("link", { name: /^OG(?: Collection)?$/, exact: true })
         .getAttribute("aria-current"),
       "page"
