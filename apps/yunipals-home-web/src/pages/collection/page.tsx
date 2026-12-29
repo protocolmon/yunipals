@@ -84,7 +84,10 @@ import {
 } from "@/lib/yunipalsIndexer";
 
 import { boosterAddresses } from "@/lib/boosters";
-import { CollectionEmptyState } from "@/components/CollectionEmptyState";
+import {
+  CollectionEmptyState,
+  emptyStateButtonClass
+} from "@/components/CollectionEmptyState";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { TabsDivider } from "@/components/ui/segmented-tabs";
 import { parseTcgCollectionFilters } from "@/lib/tcgCollectionFilters";
@@ -102,6 +105,8 @@ import {
   matchesOriginalEdition,
   collectionViewQuery,
   editionAddress,
+  isPageWrittenAddress,
+  pageWrittenAddress,
   readSavedCollectionFilters,
   resolveCollectionQuery,
   saveCollectionFilters,
@@ -254,21 +259,29 @@ function CollectionExplorer() {
   // The view lives in the address (/collection/tcg) and the filters in its
   // query. The page works with one query, so the two are read together and
   // written back through collectionAddress.
-  const { pathname, search } = useLocation();
+  const { pathname, search, state: locationState } = useLocation();
   const searchParams = useMemo(
     () => collectionQueryFromAddress(pathname, search),
     [pathname, search]
   );
+  // Addresses the page writes itself are marked, so clearing the last
+  // filter is not mistaken for arriving with none.
   const setSearchParams = useCallback(
     (query: URLSearchParams | string, options?: { replace?: boolean }) =>
-      navigate(collectionAddress(query), options),
+      navigate(collectionAddress(query), {
+        ...options,
+        state: pageWrittenAddress
+      }),
     [navigate]
   );
+  const writtenHere = isPageWrittenAddress(locationState);
   const pathView = collectionViewFromPath(pathname);
-  // With no filters in the address, reopen the view as it was last left.
+  // Arriving with no filters in the address reopens the view as it was
+  // last left.
   const savedFilters = useMemo(() => {
     if (
       search ||
+      writtenHere ||
       (pathView !== "og" && pathView !== "airdrop" && pathView !== "tcg")
     )
       return null;
@@ -276,7 +289,7 @@ function CollectionExplorer() {
     return saved && collectionEdition(new URLSearchParams(saved)) === pathView
       ? saved
       : null;
-  }, [search, pathView]);
+  }, [search, writtenHere, pathView]);
   const editionFilters = useRef<Partial<Record<CollectionEdition, string>>>({});
   const collectionQuery = useMemo(
     () =>
@@ -763,7 +776,7 @@ function CollectionExplorer() {
                 ? "Listings are temporarily unavailable."
                 : isTcg && packCards.query.hasNextPage
                   ? "No matches in the loaded cards yet."
-                  : "No Yunipals match this combination."
+                  : "No Yunipals match these filters"
           }
           description={
             isTcg && !packCards.enabled
@@ -772,7 +785,7 @@ function CollectionExplorer() {
                 ? "Please try again shortly. Your filters are still applied."
                 : isTcg
                   ? "Remove a trait filter or load more cards to continue exploring."
-                  : "Try clearing a filter or choose another collection."
+                  : "Try removing a filter."
           }
           action={
             <button
@@ -782,9 +795,9 @@ function CollectionExplorer() {
                   ? refreshCatalog
                   : () => setFilters(clearCollectionFilters(filters))
               }
-              className="min-h-11 rounded-full bg-grape px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+              className={emptyStateButtonClass}
             >
-              {incompleteEmptyResults ? "Try again" : "Clear all filters"}
+              {incompleteEmptyResults ? "Try again" : "Clear filters"}
             </button>
           }
         />

@@ -86,7 +86,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("chain"), "base");
   await page.getByRole("button", { name: "Exclude Base", exact: true }).click();
   await page
-    .getByText("No Yunipals match this combination.", { exact: false })
+    .getByText("No Yunipals match these filters", { exact: false })
     .waitFor();
   await page
     .getByRole("button", { name: "Remove Base exclusion", exact: true })
@@ -99,7 +99,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("excludeChain"), "solana");
   await page.goto(`${app.origin}/collection?chain=base&excludeChain=base`);
   await page
-    .getByText("No Yunipals match this combination.", { exact: false })
+    .getByText("No Yunipals match these filters", { exact: false })
     .waitFor();
   assert.equal(await cards.count(), 0);
   await page.goto(`${app.origin}/collection/tcg`);

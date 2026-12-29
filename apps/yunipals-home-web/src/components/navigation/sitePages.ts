@@ -6,7 +6,6 @@ import {
   Layers,
   Lightbulb,
   Orbit,
-  Package,
   Sparkles,
   Swords,
   TreePalm,
@@ -103,9 +102,10 @@ const packs: SitePage = {
   key: "packs",
   label: "Packs",
   to: "/boosters",
-  blurb: "Open packs for new TCG cards",
-  Icon: Package,
-  art: "/images/boosters/yunipals-nightforge-pack-v2.webp"
+  blurb: "Open a pack for a new Yunipal",
+  Icon: Gift,
+  // The booster pack on sale today; Nightforge is an upcoming airdrop.
+  art: "/images/boosters/yunipals-pack-v1.webp"
 };
 const grading: SitePage = {
   key: "grading",
@@ -142,11 +142,13 @@ export const collectionPages: SitePage[] = [
   ...(environment.exomonEnabled ? [exomon] : [])
 ];
 
+/** Packs stand on their own in the menus, before Collection, when on sale. */
+export const packsPage: SitePage | null = packsEnabled ? packs : null;
+
 export const playPages: SitePage[] = [
   arena,
   comics,
   adventures,
-  ...(packsEnabled ? [packs] : []),
   ...(environment.portalsEnabled ? [grading] : [])
 ];
 
@@ -166,8 +168,15 @@ export const sitePages = {
 /** Which part of the site an address belongs to, for the menu's highlight. */
 export function siteSection(
   pathname: string
-): "home" | "collection" | "play" | "leaderboard" | null {
+): "home" | "packs" | "collection" | "play" | "leaderboard" | null {
   if (pathname === "/") return "home";
+  // Wrapping PMON into YPAL is how packs are paid for.
+  if (
+    ["/boosters", "/wrap"].some(
+      (root) => pathname === root || pathname.startsWith(`${root}/`)
+    )
+  )
+    return "packs";
   // A Yunipal's page and a collector's page are part of the collection.
   if (
     ["/collection", "/collector", "/monsters"].some(
@@ -177,7 +186,7 @@ export function siteSection(
     return "collection";
   if (pathname === "/leaderboard") return "leaderboard";
   if (
-    ["/arena", "/adventures", "/boosters", "/grading", "/wrap"].some(
+    ["/arena", "/adventures", "/grading"].some(
       (root) => pathname === root || pathname.startsWith(`${root}/`)
     )
   )

@@ -566,6 +566,28 @@ try {
     "phone: Filters sheet applies on Show; category and order menus on one line; one-line bar, same Filters button for OG and TCG; popovers stay on screen"
   );
 
+  // The last filter can be removed: an address left with no filters is
+  // not mistaken for arriving, which reopens the filters as last left.
+  const last = await open({ width: 1440, height: 900 });
+  await visit(last, "/collection?t.Color=Red");
+  const inUse = last.getByLabel("Filters in use");
+  await inUse.getByRole("button", { name: /Color: Red/ }).click();
+  await last.waitForFunction(() => location.search === "");
+  await inUse.waitFor({ state: "detached" });
+  await last.waitForTimeout(500);
+  assert.equal(new URL(last.url()).search, "", "the last filter stays removed");
+  // Arriving by a link still reopens the filters as last left.
+  await visit(last, "/collection?t.Color=Red");
+  await inUse.waitFor();
+  await last.goto(`${app.origin}/`);
+  await last
+    .getByRole("link", { name: "Browse the collection" })
+    .first()
+    .click();
+  await last.waitForFunction(() => location.search.includes("t.Color=Red"));
+  await last.context().close();
+  checks.push("the last filter can be removed; arriving reopens saved filters");
+
   assert.deepEqual(errors, []);
   console.log(`Collection filter bar UI passed:\n- ${checks.join("\n- ")}`);
 } finally {

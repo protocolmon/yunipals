@@ -278,6 +278,31 @@ try {
   await page.waitForURL((url) => url.pathname === "/");
   checks.push("desktop menu: panels open, close, navigate and mark the page");
 
+  // Where packs are on sale, Packs stands alone before Collection and is
+  // marked on the pack pages; Play no longer lists it.
+  const packsLink = primary.getByRole("link", { name: "Packs", exact: true });
+  if (await packsLink.count()) {
+    const order = await primary
+      .locator(":scope > a, :scope > div > button")
+      .allInnerTexts();
+    assert.deepEqual(
+      order.map((text) => text.trim()),
+      ["Packs", "Collection", "Play", "Leaderboard"]
+    );
+    await packsLink.click();
+    await page.waitForURL((url) => url.pathname === "/boosters");
+    await primary
+      .locator('a[aria-current="page"]', { hasText: "Packs" })
+      .waitFor();
+    await primary.getByRole("button", { name: "Play", exact: true }).click();
+    assert.equal(
+      await primary.locator('#nav-play a[href="/boosters"]').count(),
+      0
+    );
+    await page.keyboard.press("Escape");
+    checks.push("desktop menu: Packs first, on its own, marked on its page");
+  }
+
   // At 1024px, the narrowest desktop menu, both panels fit the window.
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const group of ["Collection", "Play"]) {

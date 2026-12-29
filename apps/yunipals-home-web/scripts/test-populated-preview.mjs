@@ -344,7 +344,7 @@ try {
         assert.equal(await cards().count(), 0);
         assert.equal(
           await page
-            .getByText("No Yunipals match this combination.", { exact: true })
+            .getByText("No Yunipals match these filters", { exact: true })
             .count(),
           0
         );

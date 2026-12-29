@@ -104,10 +104,15 @@ export const stories: Record<string, PageStory> = {
     cta: "See the leaderboard"
   },
   packs: {
-    tagline: "Every pack holds new TCG cards.",
+    tagline: "Open a pack and meet a new Yunipal.",
     about:
-      "Every pack holds a handful of new TCG cards of different rarity. Open one to see what you got, and every card lands in your collection. Your best pulls can go straight on to be graded.",
-    does: ["Open a pack", "Keep every card in your collection"],
+      "Each Yunipals booster pack holds one original Yunipal NFT on Base, with its type, color, horn and glitter chosen at random. Your original unlocks its own collection of 264 variants, and earns daily mints to collect them.",
+    chains: ["Base"],
+    does: [
+      "Open a booster pack",
+      "Get an original Yunipal",
+      "Claim its daily mints"
+    ],
     cta: "See the packs"
   },
   grading: {
@@ -124,6 +129,17 @@ export const stories: Record<string, PageStory> = {
 };
 
 export const homeSteps: HomeStep[] = [
+  // Opening a pack comes first wherever packs are on sale.
+  ...(packsEnabled
+    ? [
+        {
+          key: "packs",
+          title: "Open packs",
+          text: "Every pack holds an original Yunipal with a collection of its own to grow.",
+          pages: [sitePages.packs]
+        }
+      ]
+    : []),
   {
     key: "collect",
     title: "Collect",
@@ -155,16 +171,6 @@ export const homeSteps: HomeStep[] = [
     text: "Every collector is ranked by score. See who's on top and where you stand.",
     pages: [leaderboardPage]
   },
-  ...(packsEnabled
-    ? [
-        {
-          key: "packs",
-          title: "Open packs",
-          text: "Every pack holds new TCG cards to collect.",
-          pages: [sitePages.packs]
-        }
-      ]
-    : []),
   ...(environment.portalsEnabled
     ? [
         {

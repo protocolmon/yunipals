@@ -963,7 +963,7 @@ try {
       .waitFor();
     assert.equal(await cards.count(), 0);
     assert.equal(
-      await page.getByText("No Yunipals match this combination.").count(),
+      await page.getByText("No Yunipals match these filters").count(),
       0
     );
     assert.equal(
@@ -976,7 +976,7 @@ try {
     );
     assert.equal(
       await page
-        .getByRole("button", { name: "Clear all filters", exact: true })
+        .getByRole("button", { name: "Clear filters", exact: true })
         .count(),
       0
     );
@@ -996,7 +996,7 @@ try {
   await page.goto(
     `${app.origin}/collection?chain=ethereum&sale=listed&rarityMin=999999`
   );
-  await page.getByText("No Yunipals match this combination.").waitFor();
+  await page.getByText("No Yunipals match these filters").waitFor();
   assert.equal(
     await page
       .getByText("Listings are temporarily unavailable.", { exact: true })
@@ -1004,7 +1004,7 @@ try {
     0
   );
   await page
-    .getByRole("button", { name: "Clear all filters", exact: true })
+    .getByRole("button", { name: "Clear filters", exact: true })
     .waitFor();
   pass("A complete listing feed still shows the genuine no-matches state");
 

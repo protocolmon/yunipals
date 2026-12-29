@@ -70,12 +70,25 @@ function PageArt({ page, className }: { page: SitePage; className?: string }) {
           />
         </>
       ) : (
-        <img
-          src={page.art}
-          alt=""
-          loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+        // The whole picture, never cropped: the room it leaves is filled
+        // by a soft blur of the same picture (one download, used twice).
+        <>
+          <img
+            src={page.art}
+            alt=""
+            loading="lazy"
+            className="absolute inset-0 h-full w-full scale-125 object-cover blur-2xl"
+          />
+          <span className="absolute inset-0 bg-ink/25" />
+          <span className="absolute inset-0 flex items-center justify-center">
+            <img
+              src={page.art}
+              alt=""
+              loading="lazy"
+              className="fade-edges max-h-full max-w-full"
+            />
+          </span>
+        </>
       )}
     </span>
   );
@@ -319,7 +332,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
           id={`${id}-panel`}
           role={single ? undefined : "tabpanel"}
           aria-labelledby={single ? undefined : `${id}-tab-${picked}`}
-          className="mt-8 grid gap-6 md:grid-cols-2 md:items-stretch md:gap-8 lg:mt-10 lg:grid-cols-[1.15fr_1fr] lg:gap-14"
+          className="mt-8 grid gap-6 sm:gap-8 lg:mt-10 lg:grid-cols-[1.15fr_1fr] lg:items-stretch lg:gap-14"
         >
           {/* The button below opens the page; the picture is a second,
               pointer-only way in. */}
@@ -328,15 +341,15 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
             tabIndex={-1}
             aria-hidden="true"
             className={cn(
-              "group relative block overflow-hidden rounded-3xl bg-ink shadow-cardHover md:h-full lg:rounded-[2rem]",
-              index % 2 === 1 && "md:order-2"
+              "group relative block overflow-hidden rounded-3xl bg-ink shadow-cardHover lg:h-full lg:rounded-[2rem]",
+              index % 2 === 1 && "lg:order-2"
             )}
           >
             <PageArt
               key={page.key}
               page={page}
               className={cn(
-                "aspect-[16/10] w-full transition duration-700 group-hover:scale-[1.03] motion-reduce:transition-none md:aspect-auto md:h-full md:min-h-[22rem] lg:min-h-[26rem]",
+                "aspect-[16/10] w-full transition duration-700 group-hover:scale-[1.03] motion-reduce:transition-none lg:aspect-auto lg:h-full lg:min-h-[26rem]",
                 FADE
               )}
             />
@@ -344,7 +357,7 @@ function Step({ step, index }: { step: HomeStep; index: number }) {
 
           <div
             key={page.key}
-            className={cn("min-w-0 px-1 md:self-center lg:py-2", FADE)}
+            className={cn("min-w-0 px-1 lg:self-center lg:py-2", FADE)}
           >
             <h3 className="display text-2xl text-ink lg:text-3xl">
               {page.label}

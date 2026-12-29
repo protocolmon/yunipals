@@ -209,6 +209,21 @@ export function saveEditionPreferences(
   }
 }
 
+/**
+ * Navigation state on the addresses a collection page writes itself. Saved
+ * filters reopen only on arrival, so clearing the last filter on the page
+ * leaves it cleared instead of bringing the saved filters back.
+ */
+export const pageWrittenAddress = { collectionFilters: "written" } as const;
+
+export function isPageWrittenAddress(state: unknown) {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as { collectionFilters?: unknown }).collectionFilters === "written"
+  );
+}
+
 export function readSavedCollectionFilters(edition?: CollectionEdition) {
   return readEditionPreferences(
     collectionFilterStorageKey,

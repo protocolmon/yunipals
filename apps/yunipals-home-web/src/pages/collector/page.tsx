@@ -25,7 +25,10 @@ import { useAccount } from "wagmi";
 import { environment } from "@/environment";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { TabsDivider } from "@/components/ui/segmented-tabs";
-import { CollectionEmptyState } from "@/components/CollectionEmptyState";
+import {
+  CollectionEmptyState,
+  emptyStateButtonClass
+} from "@/components/CollectionEmptyState";
 import {
   collectionDefinitions,
   collectionEdition,
@@ -685,17 +688,28 @@ function YunipalsCollectorPage({
                 edition={edition}
                 title={
                   filtered
-                    ? "No matches"
+                    ? "No Yunipals match these filters"
                     : activeVisibility === "hidden"
                       ? "No hidden NFTs"
                       : `No ${definition.label} holdings`
                 }
                 description={
                   filtered
-                    ? "Try another search or clear your filters."
+                    ? "Try another search or remove a filter."
                     : activeVisibility === "hidden"
                       ? "NFTs you hide will appear here so you can unhide them."
                       : "This wallet has no visible NFTs in this collection. Explore the collection or choose another view."
+                }
+                action={
+                  filtered ? (
+                    <button
+                      type="button"
+                      onClick={() => setFilters(defaultCollectorFilters)}
+                      className={emptyStateButtonClass}
+                    >
+                      Clear filters
+                    </button>
+                  ) : undefined
                 }
               />
             ) : (

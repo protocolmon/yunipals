@@ -18,6 +18,7 @@ import { useAccount } from "wagmi";
 import {
   collectionPages,
   leaderboardPage,
+  packsPage,
   playPages,
   proposalsPage,
   siteSection,
@@ -30,8 +31,9 @@ import { personalCollectionHref } from "@/lib/collectorPreferences";
 import { cn } from "@/lib/utils";
 
 /*
- * The site menu. On a computer: Collection and Play open panels of described
- * pages, then Leaderboard and the wallet. On a phone: one button opens a
+ * The site menu. On a computer: Packs when they are on sale, then Collection
+ * and Play, which open panels of described pages, then Leaderboard and the
+ * wallet. On a phone: one button opens a
  * grid of every page.
  */
 
@@ -67,6 +69,7 @@ type MenuLink = { to: string };
 
 /* Every page the menus list. */
 const menuPages: MenuLink[] = [
+  ...(packsPage ? [packsPage] : []),
   ...menuCollectionPages,
   ...playPages,
   leaderboardPage,
@@ -267,6 +270,16 @@ function DesktopMenu({ pathname }: { pathname: string }) {
       }}
       className="relative hidden items-center gap-1 lg:flex"
     >
+      {packsPage && (
+        <Link
+          to={packsPage.to}
+          aria-current={section === "packs" ? "page" : undefined}
+          className={item(section === "packs")}
+        >
+          <packsPage.Icon aria-hidden="true" size={16} />
+          {packsPage.label}
+        </Link>
+      )}
       {(Object.keys(groups) as Group[]).map((group) => {
         const { label, Icon } = groups[group];
         return (
@@ -490,6 +503,37 @@ function PhoneMenu({
     >
       {/* Lined up with the header; tablets fit a whole group in a row. */}
       <div className="mx-auto max-w-6xl">
+        {packsPage && (
+          <section>
+            <SectionTitle title="Packs" here={section === "packs"} />
+            <Link
+              to={packsPage.to}
+              aria-current={section === "packs" ? "page" : undefined}
+              className={cn(
+                "flex items-center gap-3 rounded-2xl border p-3",
+                FOCUS,
+                section === "packs" ? "border-badge bg-badge/5" : "border-line"
+              )}
+            >
+              <img
+                src={packsPage.art}
+                alt=""
+                width={1024}
+                height={1536}
+                loading="lazy"
+                className="h-14 w-auto shrink-0 drop-shadow-md"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-extrabold text-ink">
+                  {packsPage.label}
+                </span>
+                <span className="block text-xs text-muted">
+                  {packsPage.blurb}
+                </span>
+              </span>
+            </Link>
+          </section>
+        )}
         <TileGrid
           title="Collection"
           tiles={menuCollectionPages}

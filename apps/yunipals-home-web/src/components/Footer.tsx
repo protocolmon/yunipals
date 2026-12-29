@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
   collectionPages,
   leaderboardPage,
+  packsPage,
   playPages,
   proposalsPage
 } from "@/components/navigation/sitePages";
@@ -19,7 +20,8 @@ const FOCUS =
 /* The same pages as the site menu, so features switched off stay hidden. */
 const groups: { title: string; links: FooterLink[] }[] = [
   { title: "Collection", links: collectionPages },
-  { title: "Play", links: playPages },
+  // Packs lead the Play column, as they come first in the menu.
+  { title: "Play", links: [...(packsPage ? [packsPage] : []), ...playPages] },
   {
     title: "Community",
     links: [leaderboardPage, proposalsPage]

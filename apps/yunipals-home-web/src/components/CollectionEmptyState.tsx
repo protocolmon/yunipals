@@ -12,6 +12,16 @@ const collectionLabels = {
   tcg: "TCG"
 };
 
+/** The quiet button an empty state offers; pages pass it to their action. */
+export const emptyStateButtonClass = cn(
+  "inline-flex h-10 max-w-full items-center justify-center gap-1.5 rounded-full border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-line/40",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-2"
+);
+
+/**
+ * When a collection shows nothing: one small Yunipal, a short message and a
+ * quiet way on, centred where the cards would be.
+ */
 export function CollectionEmptyState({
   edition,
   title,
@@ -24,49 +34,31 @@ export function CollectionEmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="mx-auto grid max-w-5xl grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] overflow-hidden rounded-card border border-lavender/50 bg-white shadow-card">
-      <div className="relative min-h-52 overflow-hidden bg-panel-polygon">
-        <img
-          src={
-            edition === "tcg"
-              ? "/images/boosters/yunipals-pack-v1.png"
-              : edition === "airdrop"
-                ? "/images/yunipals-base-banner.webp"
-                : "/images/yunipals-ethereum-banner.webp"
-          }
-          alt=""
-          width={edition === "tcg" ? 160 : 1920}
-          height={edition === "tcg" ? 240 : 823}
-          loading="lazy"
-          className={cn(
-            "absolute inset-0 h-full w-full",
-            edition === "tcg"
-              ? "object-contain p-5 drop-shadow-lg"
-              : "object-cover"
-          )}
-        />
-      </div>
-      <div className="flex flex-col items-start justify-center p-6 sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-wider text-grape">
-          {collectionLabels[edition]}
-        </p>
-        <h3 className="mt-3 text-balance font-display text-2xl leading-tight text-ink">
-          {title}
-        </h3>
-        <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
-          {description}
-        </p>
-        <div className="mt-6">
-          {action ?? (
-            <Link
-              to={`${collectionAddress(`edition=${edition}`)}#collection`}
-              className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-full bg-grape px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-grape/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grape focus-visible:ring-offset-2"
-            >
-              Explore {collectionLabels[edition]}
-              <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
-            </Link>
-          )}
-        </div>
+    <div className="flex flex-col items-center px-4 py-14 text-center">
+      <img
+        src="/images/adventure-crew/yunichick-yellow.webp"
+        alt=""
+        width={88}
+        height={88}
+        loading="lazy"
+        className="h-[5.5rem] w-[5.5rem] rounded-full object-cover shadow-card ring-4 ring-white"
+      />
+      <h3 className="mt-4 text-balance font-display text-xl text-ink">
+        {title}
+      </h3>
+      <p className="mt-1.5 max-w-md text-balance text-sm text-muted">
+        {description}
+      </p>
+      <div className="mt-5">
+        {action ?? (
+          <Link
+            to={`${collectionAddress(`edition=${edition}`)}#collection`}
+            className={emptyStateButtonClass}
+          >
+            Explore {collectionLabels[edition]}
+            <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
+          </Link>
+        )}
       </div>
     </div>
   );
