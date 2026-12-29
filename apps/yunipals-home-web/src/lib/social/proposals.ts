@@ -36,5 +36,11 @@ export const proposalPreviews = {
     description:
       "The collection moves to its own address, a new home page shows everything you can do with Yunipals, and the menu groups the pages into Collection and Play.",
     artwork: "public/images/yunipals-ethereum-banner.webp"
+  },
+  "site-artwork": {
+    title: "Pictures that fit every screen",
+    description:
+      "Fourteen pictures on the site are cropped, padded with a glow or blurry. This is the brief for redrawing them: one shape for each place, a safe zone for the characters and what each picture shows.",
+    artwork: "public/images/yunipals-ethereum-banner.webp"
   }
 };

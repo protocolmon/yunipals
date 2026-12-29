@@ -87,14 +87,14 @@ export function DailyCrewBuilder({
   });
   const placingInitialCard = Boolean(
     validInitialId &&
-      address &&
-      appliedInitialCard !== `${initialId}:${address}` &&
-      !initialCard.isError &&
-      !daily.isError &&
-      (!rules ||
-        (rules.enabled &&
-          rules.ready &&
-          rules.day === Math.floor(Date.now() / 86400000)))
+    address &&
+    appliedInitialCard !== `${initialId}:${address}` &&
+    !initialCard.isError &&
+    !daily.isError &&
+    (!rules ||
+      (rules.enabled &&
+        rules.ready &&
+        rules.day === Math.floor(Date.now() / 86400000)))
   );
   useEffect(() => {
     const key = `${initialId}:${address}`;
@@ -182,11 +182,10 @@ export function DailyCrewBuilder({
   );
   const requiresNewborn = Boolean(
     rules &&
-      crew.every(
-        (member, index) =>
-          index === slot ||
-          (member !== null && !isCrewNewborn(member, rules.day))
-      )
+    crew.every(
+      (member, index) =>
+        index === slot || (member !== null && !isCrewNewborn(member, rules.day))
+    )
   );
   const eligibility = rules
     ? crewEligibility(cards, rules)
@@ -446,7 +445,7 @@ export function DailyCrewBuilder({
                   )}
                 <div className="mt-5 flex flex-col items-center gap-6 rounded-2xl bg-lavender/20 p-5 sm:flex-row sm:p-6">
                   <img
-                    src="/images/boosters/yunipals-pack-v1.png"
+                    src="/images/boosters/yunipals-pack-v1.webp"
                     alt="Yunipals booster pack featuring a blue Yunidragon"
                     width={1024}
                     height={1536}

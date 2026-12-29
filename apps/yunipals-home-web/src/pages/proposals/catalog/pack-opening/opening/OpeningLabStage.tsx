@@ -19,7 +19,7 @@ import {
 import { revealNextCard, type OpeningVariant } from "./variants";
 import "./opening-lab.css";
 
-const PACK_IMAGE = "/images/boosters/yunipals-pack-v1.png";
+const PACK_IMAGE = "/images/boosters/yunipals-pack-v1.webp";
 
 export type OpeningLabStageProps = {
   variant: OpeningVariant;

@@ -94,7 +94,7 @@ export function OpeningGallery({
                   >
                     <span className="olab-tile-art relative flex w-full items-center justify-center py-8">
                       <img
-                        src="/images/boosters/yunipals-pack-v1.png"
+                        src="/images/boosters/yunipals-pack-v1.webp"
                         alt=""
                         width={1024}
                         height={1536}
