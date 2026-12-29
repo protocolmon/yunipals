@@ -2,6 +2,8 @@ import { lazy } from "react";
 
 import type { ProposalDefinition } from "../types";
 import avatar from "./avatar.webp";
+// The new home page, from the live site.
+import cover from "./cover.webp";
 
 export const proposal: ProposalDefinition = {
   title: "A home page and a menu for the whole site",
@@ -12,6 +14,7 @@ export const proposal: ProposalDefinition = {
     avatar
   },
   publishedAt: "2026-12-20",
+  cover,
   status: "accepted",
   Landing: lazy(() =>
     import("./Landing").then((module) => ({ default: module.Landing }))
