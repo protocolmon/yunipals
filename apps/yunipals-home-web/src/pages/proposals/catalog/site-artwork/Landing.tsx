@@ -29,6 +29,7 @@ const PAGE_CHANGES = [
   "Home page sections keep a fixed 4:3 frame on a computer and 16:10 when the picture sits above the text. The blurred glow behind the pictures goes away.",
   "The home page banner switches to the phone file on narrow screens, and the phone layout leaves the characters visible below the text.",
   "On tablets the grading picture keeps a 4:3 frame instead of a wide strip.",
+  "The Featured cards in the Collection and Play menus show their own pictures instead of reusing a page's picture.",
   "The serum bottles and the brand kit logo use the larger files at the same size on the page."
 ];
 
@@ -196,7 +197,8 @@ export function Landing() {
         </p>
         <p>
           We checked every page on a computer and on a phone and measured each
-          picture against its frame. Fourteen pictures need a new version.
+          picture against its frame, menus included. Sixteen pictures need a new
+          version.
         </p>
       </section>
 
@@ -241,7 +243,7 @@ export function Landing() {
       </section>
 
       <section className="space-y-6">
-        <h2 className={HEADING}>The fourteen pictures</h2>
+        <h2 className={HEADING}>The sixteen pictures</h2>
         {pages.map((page) => (
           <div key={page} className="space-y-4">
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-muted">

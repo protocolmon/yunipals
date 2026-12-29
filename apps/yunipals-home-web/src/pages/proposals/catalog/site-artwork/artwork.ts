@@ -6,7 +6,7 @@
  */
 
 export type FormatKey =
-  "scene" | "hero" | "strip" | "wide" | "square" | "small";
+  "scene" | "hero" | "menu" | "strip" | "wide" | "square" | "small";
 
 export type Format = {
   key: FormatKey;
@@ -30,6 +30,13 @@ export const FORMATS: Record<FormatKey, Format> = {
     shape: "Two files: wide and phone",
     size: "3200 × 1400 and 1080 × 1620",
     safe: "Wide file: the left half is a calm, darker open space for the heading and buttons; characters stand between 52% and 82% of the width and between 15% and 90% of the height. Phone file: the top 60% is calm dark sky for the text; characters fill the bottom 40%."
+  },
+  menu: {
+    key: "menu",
+    name: "Menu card",
+    shape: "7:6",
+    size: "896 × 768",
+    safe: "The card is always 224 × 192 on the page and is never cropped. Its caption sits on the bottom 40% under a dark fade, so that part is calm ground or shadow; characters and everything that matters stay in the top 60%. Detail stays large and simple enough to read at this small size."
   },
   strip: {
     key: "strip",
@@ -225,6 +232,38 @@ export const ARTWORK: Artwork[] = [
       "A sky full of floating islands, many more than today, including the newer islands now in the collection, each recognisable by its own landscape, with a few Yunipals living on them.",
     references:
       "The Islands collection on yunipals.com, original and airdropped islands, and the current Islands banner."
+  },
+  {
+    key: "menu-collection",
+    title: "Collection menu card",
+    page: "Menu",
+    where:
+      'The Featured card in the Collection menu, with the caption "The original Yunipals on Ethereum, Polygon and BNB Chain"',
+    now: { src: "/images/yunipals-ethereum-banner.webp", size: "1920 × 823" },
+    problem:
+      "The wide OG banner in a nearly square card: half of it is cut off, the Yunipals at the sides are cut in two and the caption covers the rest.",
+    format: "menu",
+    file: "/images/menu/collection-featured-v1.webp",
+    brief:
+      "A close, friendly group of two or three original Yunipals from the moonlit meadow, framed for a small card: faces in the top part, calm meadow and shadow below for the caption.",
+    references:
+      "The current Ethereum banner and OG collection characters on yunipals.com."
+  },
+  {
+    key: "menu-play",
+    title: "Play menu card",
+    page: "Menu",
+    where:
+      'The Featured card in the Play menu, with the caption "Join a battle and watch it as a film"',
+    now: { src: "/images/arena/anime-background.webp", size: "1137 × 640" },
+    problem:
+      "An empty Arena background, cropped by a third, with no Yunipals and nothing that says battle.",
+    format: "menu",
+    file: "/images/menu/play-featured-v1.webp",
+    brief:
+      "Two Yunipals clashing in a single dramatic, film-like moment on a floating island arena, seen up close, with the island's edge and soft shadow below for the caption.",
+    references:
+      "The floating islands of the Islands collection and the Arena comic art on yunipals.com."
   },
   {
     key: "arena-strip",

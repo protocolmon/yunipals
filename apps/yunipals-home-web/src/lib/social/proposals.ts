@@ -40,7 +40,7 @@ export const proposalPreviews = {
   "site-artwork": {
     title: "Pictures that fit every screen",
     description:
-      "Fourteen pictures on the site are cropped, padded with a glow or blurry. This is the brief for redrawing them: one shape for each place, a safe zone for the characters and what each picture shows.",
+      "Sixteen pictures on the site are cropped, padded with a glow or blurry. This is the brief for redrawing them: one shape for each place, a safe zone for the characters and what each picture shows.",
     artwork: "public/images/yunipals-ethereum-banner.webp"
   }
 };
