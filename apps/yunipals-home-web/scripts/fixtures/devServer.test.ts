@@ -6,7 +6,11 @@ import {
   createCatalogClient,
   nextCatalogPage
 } from "@/lib/marketplace/catalog";
-import { fixtureOwners, fixtureResponse } from "./devServer";
+import {
+  fixtureCorsHeaders,
+  fixtureOwners,
+  fixtureResponse
+} from "./devServer";
 
 const origin = "http://127.0.0.1:5177";
 const read = (path: string, method = "GET") =>
@@ -157,4 +161,22 @@ test("sample islands answer the explorer, filters, pages and details", () => {
       .status,
     404
   );
+});
+
+test("sample API answers pages opened at localhost or 127.0.0.1, and no other origin", () => {
+  for (const page of [
+    "http://localhost:5177",
+    "http://127.0.0.1:5177",
+    "http://[::1]:5177"
+  ])
+    assert.equal(fixtureCorsHeaders(page)["Access-Control-Allow-Origin"], page);
+  for (const page of [
+    undefined,
+    "null",
+    "https://localhost:5177",
+    "http://localhost.example.com",
+    "http://192.168.1.10:5177",
+    "https://yunipals.com"
+  ])
+    assert.deepEqual(fixtureCorsHeaders(page), {});
 });

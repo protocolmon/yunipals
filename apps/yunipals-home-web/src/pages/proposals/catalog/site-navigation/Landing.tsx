@@ -3,11 +3,11 @@ import {
   BadgeCheck,
   BookOpen,
   Compass,
+  Crown,
   Gift,
   Images,
-  Layers,
   Orbit,
-  Package,
+  RectangleVertical,
   Receipt,
   Settings,
   Sparkles,
@@ -40,10 +40,9 @@ const MENU: {
     tint: "bg-ethereum/10 text-ethereum",
     entries: [
       { label: "OG", Icon: Sparkles },
-      { label: "OG Base", Icon: Gift },
-      { label: "TCG", Icon: Layers },
-      { label: "Islands", Icon: TreePalm },
-      { label: "Exomon", Icon: Orbit }
+      { label: "OG Base", Icon: Crown },
+      { label: "TCG", Icon: RectangleVertical },
+      { label: "Islands", Icon: TreePalm }
     ]
   },
   {
@@ -54,7 +53,6 @@ const MENU: {
       { label: "Arena", Icon: Swords },
       { label: "Comics", Icon: BookOpen },
       { label: "Adventures", Icon: Compass },
-      { label: "Packs", Icon: Package, note: "when packs are on sale" },
       { label: "Grading", Icon: BadgeCheck, note: "when portals are open" }
     ]
   },
@@ -64,29 +62,50 @@ const MENU: {
     tint: "bg-success/10 text-success",
     entries: [
       { label: "My collection", Icon: Images },
-      { label: "My battles", Icon: Swords },
-      { label: "My graded cards", Icon: BadgeCheck },
+      { label: "My Arena", Icon: Swords },
+      {
+        label: "My graded cards",
+        Icon: BadgeCheck,
+        note: "when portals are open"
+      },
       { label: "My orders", Icon: Receipt },
       { label: "Settings", Icon: Settings }
     ]
   }
 ];
 
-const STEPS: { title: string; pages: string; art: string }[] = [
+const STEPS: {
+  title: string;
+  pages: string;
+  art: string;
+  /** Show the whole picture instead of filling the frame. */
+  whole?: boolean;
+}[] = [
+  {
+    title: "Open packs",
+    pages: "Packs",
+    art: "/images/boosters/yunipals-pack-v1.webp",
+    whole: true
+  },
   {
     title: "Collect",
-    pages: "OG · OG Base · TCG · Islands · Exomon",
+    pages: "OG · OG Base · TCG · Exomon",
     art: "/images/yunipals-ethereum-banner.webp"
   },
   {
     title: "Battle",
-    pages: "Arena · Adventures · Leaderboard",
+    pages: "Arena",
     art: "/images/arena/anime-background.webp"
   },
   {
-    title: "Open packs",
-    pages: "Packs · TCG",
-    art: "/images/boosters/yunipals-nightforge-pack-v2.webp"
+    title: "Go on adventures",
+    pages: "Adventures",
+    art: "/images/monster-actions/adventures-v1.webp"
+  },
+  {
+    title: "Compete",
+    pages: "Leaderboard",
+    art: "/images/adventure-crew/yunidragon-blue.webp"
   },
   {
     title: "Grade",
@@ -154,9 +173,11 @@ export function Landing() {
         <div className="max-w-3xl">
           <h2 className={HEADING}>The menu</h2>
           <p className="mt-1 text-muted">
-            Collection and Play open a panel with a short line about each page.
-            Leaderboard sits beside them, and the wallet button holds your own
-            pages. On a phone, one button opens every page as a grid of icons.
+            Packs comes first, on its own, while packs are on sale. Collection
+            and Play open a panel with a short line about each page. Leaderboard
+            sits beside them, and the wallet button holds your own pages. On a
+            phone, one button opens every page as a grid of icons, with Packs at
+            the top. The menus always mark the one page you are on.
           </p>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
@@ -192,10 +213,22 @@ export function Landing() {
             </article>
           ))}
         </div>
-        <p className="flex items-center gap-2 text-sm text-muted">
-          <Trophy aria-hidden="true" size={16} className="text-ink" />
-          Leaderboard stays one click away, outside the panels.
-        </p>
+        <ul className="space-y-2 text-sm text-muted">
+          <li className="flex items-center gap-2">
+            <Gift aria-hidden="true" size={16} className="text-ink" />
+            Packs and Leaderboard stay one click away, outside the panels.
+          </li>
+          <li className="flex items-center gap-2">
+            <Trophy aria-hidden="true" size={16} className="text-ink" />
+            The collection, Leaderboard and Arena pages share one style of tabs.
+            The Arena&rsquo;s tabs are Battles, Comics and My Arena.
+          </li>
+          <li className="flex items-center gap-2">
+            <Orbit aria-hidden="true" size={16} className="text-ink" />
+            Exomon left the top menus; the footer and the home page still list
+            it.
+          </li>
+        </ul>
       </section>
 
       <section className="space-y-5">
@@ -204,13 +237,14 @@ export function Landing() {
           <p className="mt-1 text-muted">
             A welcome with two ways in, Browse the collection and Join a battle,
             and a search for any collector by wallet or ENS name. Below it, one
-            step per thing to do. Each step switches between its pages: a
-            picture on one side, and on the other what the page offers and a
-            button to open it. The picture swaps sides from step to step. Open
-            packs and Grade appear only while those features are on.
+            step per thing to do, starting with Open packs. A step with several
+            pages switches between them: a picture on one side, shown whole on a
+            soft glow, and on the other what the page offers and a button to
+            open it. The picture swaps sides from step to step. Open packs and
+            Grade appear only while those features are on.
           </p>
         </div>
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {STEPS.map((step, index) => (
             <li
               key={step.title}
@@ -222,7 +256,10 @@ export function Landing() {
                 loading="lazy"
                 width={320}
                 height={200}
-                className="aspect-[16/10] w-full bg-lavender/40 object-cover"
+                className={cn(
+                  "aspect-[16/10] w-full bg-lavender/40",
+                  step.whole ? "object-contain p-2" : "object-cover"
+                )}
               />
               <div className="p-4">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-badge">

@@ -421,6 +421,34 @@ export function fixtureResponse(url: URL, method = "GET"): FixtureResponse {
   return error(404, "Unknown fixture route.");
 }
 
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The sample API addresses are fixed to 127.0.0.1, so a page opened at
+ * localhost calls them from another origin. Allow that for loopback pages
+ * only, so the sample site works whichever local name opened it.
+ */
+export function fixtureCorsHeaders(
+  origin: string | undefined
+): Record<string, string> {
+  if (!origin) return {};
+  let hostname: string;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "http:") return {};
+    hostname = url.hostname;
+  } catch {
+    return {};
+  }
+  if (!loopbackHosts.has(hostname)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin"
+  };
+}
+
 export function fixturePlugin(): Plugin {
   return {
     name: "yunipals-local-fixtures",
@@ -430,6 +458,15 @@ export function fixturePlugin(): Plugin {
         const url = new URL(request.url ?? "/", "http://127.0.0.1:5177");
         if (!url.pathname.startsWith("/__fixtures/")) return next();
         response.setHeader("Cache-Control", "no-store");
+        for (const [name, value] of Object.entries(
+          fixtureCorsHeaders(request.headers.origin)
+        ))
+          response.setHeader(name, value);
+        if (request.method === "OPTIONS") {
+          response.statusCode = 204;
+          response.end();
+          return;
+        }
         if (
           url.pathname === "/__fixtures/artwork.svg" &&
           request.method === "GET"
