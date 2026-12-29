@@ -123,6 +123,27 @@ export const staticPages = [
 ];
 
 export type SocialCard = keyof typeof socialCards;
+
+/** Addresses that are pages of their own, beyond the static list. */
+const extraSitemapPages = ["/leaderboard?category=og"];
+
+/**
+ * The addresses search engines should index: each one a page of its own,
+ * with no redirect and no other canonical address. Old links that now lead
+ * to a new address stay out.
+ */
+export function sitemapPaths(config: SocialConfig) {
+  return [...new Set([...staticPages, ...extraSitemapPages])].filter((path) => {
+    const url = new URL(path, config.siteOrigin);
+    const page = resolvePageMetadata(url, config);
+    return (
+      page.status === 200 &&
+      !page.redirect &&
+      page.robots === "index, follow" &&
+      page.canonical === url.href
+    );
+  });
+}
 export type SocialConfig = {
   siteOrigin: string;
   exomonEnabled: boolean;

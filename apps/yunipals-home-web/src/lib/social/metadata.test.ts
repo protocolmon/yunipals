@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   injectMetadata,
   metadataHtml,
   resolvePageMetadata,
+  sitemapPaths,
   validTokenId
 } from "./metadata";
+import { proposalPreviews } from "./proposals";
 
 const config = {
   siteOrigin: "https://example.test",
@@ -227,4 +229,59 @@ test("retired arena modes and invalid battle or comic IDs return not found", () 
     assert.equal(page.status, 404, path);
     assert.equal(page.redirect, undefined, path);
   }
+});
+
+test("the sitemap lists each page at its own address and leaves old links out", () => {
+  const paths = sitemapPaths(config);
+  for (const path of [
+    "/",
+    "/collection",
+    "/collection/og-base",
+    "/collection/tcg",
+    "/collection/islands",
+    "/collection/exomon",
+    "/leaderboard",
+    "/leaderboard?category=og",
+    "/adventures",
+    "/arena/comics",
+    "/proposals",
+    "/proposals/site-artwork"
+  ])
+    assert.ok(paths.includes(path), path);
+  for (const path of [
+    "/?edition=tcg",
+    "/?edition=airdrop",
+    "/?collection=islands",
+    "/?chain=solana",
+    "/leaderboard?chain=solana",
+    "/settings",
+    "/orders"
+  ])
+    assert.ok(!paths.includes(path), path);
+  for (const path of paths) {
+    const page = resolve(path);
+    assert.equal(page.redirect, undefined, path);
+    assert.equal(page.canonical, new URL(path, config.siteOrigin).href, path);
+  }
+  assert.ok(
+    !sitemapPaths({ ...config, exomonEnabled: false }).includes(
+      "/collection/exomon"
+    )
+  );
+});
+
+test("every proposal folder has a preview entry, and every entry a folder", () => {
+  const catalog = new URL("../../pages/proposals/catalog/", import.meta.url);
+  const folders = readdirSync(catalog, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        existsSync(new URL(`${entry.name}/index.ts`, catalog))
+    )
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(Object.keys(proposalPreviews).sort(), folders);
+  for (const slug of folders)
+    assert.equal(resolve(`/proposals/${slug}`).status, 200, slug);
+  assert.equal(resolve("/proposals/retired-idea").status, 404);
 });

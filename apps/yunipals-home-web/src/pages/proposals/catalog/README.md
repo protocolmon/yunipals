@@ -9,19 +9,26 @@ its folder and ship the site.
 
 ## The rule: one proposal, one folder
 
-A proposal is fully contained in `catalog/<slug>/`. Adding, changing or
-removing a proposal touches that folder and nothing else:
+A proposal is contained in `catalog/<slug>/`. Adding, changing or removing a
+proposal touches that folder and one shared entry, its preview:
 
-- No registration. Every folder here that has an `index.ts` is discovered
-  automatically and listed on the catalog page.
+- One entry outside the folder. The catalog page discovers every folder here
+  that has an `index.ts` on its own, but the server only serves
+  `/proposals/<slug>` for slugs listed in
+  [`src/lib/social/proposals.ts`](../../../lib/social/proposals.ts). That entry
+  holds the title, summary and picture for link previews and the sitemap.
+  Without it, the proposal shows in the catalog but its own address answers
+  404 when opened directly. A test checks that the folders and the entries
+  match.
 - No shared assets. Images, styles, components and helpers the proposal needs
   live inside its folder, not in `public/` or elsewhere in `src/`.
-- No edits to routes, the footer, the catalog page or other proposals.
+- No other edits: not to routes, the footer, the catalog page or other
+  proposals.
 
 A proposal may _use_ what the site already offers (theme tokens, `cn`,
 `@/components`, `@/lib`, existing images in `public/`), but it must not change
-any of it. If a proposal seems to need a change outside its folder, copy what
-it needs into the folder instead.
+any of it. If a proposal seems to need a change outside its folder, other than
+its preview entry, copy what it needs into the folder instead.
 
 ## Folder layout
 
@@ -85,9 +92,23 @@ The full type is `ProposalDefinition` in [`types.ts`](types.ts).
    or something interactive. Follow the repository `AGENTS.md` (Tailwind theme
    tokens, `cn`, named exports, accessible markup).
 
-4. **Describe the proposal** in `index.ts`:
+4. **Add its preview** to `src/lib/social/proposals.ts`, keyed by the slug.
+   The picture is a path from the app folder, so it can be one in `public/` or
+   in the proposal's folder:
 
    ```ts
+   "my-idea": {
+     title: "My idea",
+     description: "One or two sentences about the idea.",
+     artwork: "src/pages/proposals/catalog/my-idea/cover.webp"
+   }
+   ```
+
+5. **Describe the proposal** in `index.ts`, reusing the preview's title and
+   summary so they never disagree:
+
+   ```ts
+   import { proposalPreviews } from "@/lib/social/proposals";
    import { lazy } from "react";
 
    import type { ProposalDefinition } from "../types";
@@ -95,8 +116,8 @@ The full type is `ProposalDefinition` in [`types.ts`](types.ts).
    import cover from "./cover.webp";
 
    export const proposal: ProposalDefinition = {
-     title: "My idea",
-     summary: "One or two sentences about the idea.",
+     title: proposalPreviews["my-idea"].title,
+     summary: proposalPreviews["my-idea"].description,
      author: {
        name: "Author name",
        avatar,
@@ -111,13 +132,16 @@ The full type is `ProposalDefinition` in [`types.ts`](types.ts).
    };
    ```
 
-5. **Check it** with `pnpm typecheck`, then open `/proposals` and
-   `/proposals/<slug>` in `pnpm dev`. The change should contain files from
-   `catalog/<slug>/` only.
+6. **Check it** with `pnpm typecheck` and `pnpm test:social`, then open
+   `/proposals` and `/proposals/<slug>` in `pnpm dev`; reload the proposal's
+   own page to be sure it is served. The change should contain files from
+   `catalog/<slug>/` and the one preview entry only.
 
 ## Remove or retire a proposal
 
-Delete its folder. Its old URL then redirects to the catalog.
+Delete its folder and its entry in `src/lib/social/proposals.ts`. Its old URL
+then redirects to the catalog. Leaving the entry behind would keep the old
+address answering as a page and listed in the sitemap.
 
 ## Notes
 

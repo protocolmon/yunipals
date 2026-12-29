@@ -13,6 +13,7 @@ import {
   escapeHtml,
   injectMetadata,
   resolvePageMetadata,
+  sitemapPaths,
   socialCards,
   staticImagePath,
   staticPages,
@@ -162,19 +163,7 @@ export async function buildPages(
     join(output, ".social/social-config.json"),
     JSON.stringify(config)
   );
-  const sitemap = [
-    ...staticPages,
-    "/?edition=tcg",
-    "/?edition=airdrop",
-    "/?collection=islands",
-    ...(config.exomonEnabled
-      ? ["/?chain=solana", "/leaderboard?chain=solana"]
-      : [])
-  ].filter(
-    (path) =>
-      resolvePageMetadata(new URL(path, config.siteOrigin), config).robots ===
-      "index, follow"
-  );
+  const sitemap = sitemapPaths(config);
   await writeFile(
     join(output, "sitemap.xml"),
     `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemap.map((path) => `<url><loc>${escapeHtml(new URL(path, config.siteOrigin).href)}</loc></url>`).join("")}</urlset>`
