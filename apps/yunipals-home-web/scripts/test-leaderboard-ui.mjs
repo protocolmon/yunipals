@@ -204,6 +204,13 @@ const position = page.getByRole("region", {
   name: "Your leaderboard position"
 });
 const baseOnly = page.getByRole("switch", { name: "Base only", exact: true });
+// The switch and the address update after React renders, so wait for them.
+const switchIs = (checked) =>
+  page
+    .getByRole("switch", { name: "Base only", exact: true, checked })
+    .waitFor();
+const categoryIs = (category) =>
+  page.waitForURL((url) => url.searchParams.get("category") === category);
 const more = page.getByRole("button", {
   name: "More Leaderboard metric",
   exact: true
@@ -244,12 +251,12 @@ try {
     .click();
   // The leaderboard opens on the Base rankings; the switch turns to OG.
   await baseOnly.waitFor();
-  assert.equal(await baseOnly.getAttribute("aria-checked"), "true");
+  await switchIs(true);
   assert.equal(new URL(page.url()).search, "");
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await baseOnly.click();
-  assert.equal(await baseOnly.getAttribute("aria-checked"), "false");
-  assert.equal(new URL(page.url()).searchParams.get("category"), "og");
+  await switchIs(false);
+  await categoryIs("og");
   await page.locator('a[href^="/collector/solana/"]').first().waitFor();
   assert.equal(
     await page.getByText("Exomon · Solana", { exact: true }).count(),
@@ -341,7 +348,7 @@ try {
   // definitions, pagination, refreshes and collector links.
   await page.goto(`${app.origin}/leaderboard`);
   await connect(wallet);
-  assert.equal(await baseOnly.getAttribute("aria-checked"), "true");
+  await switchIs(true);
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByText("987", { exact: true }).waitFor();
   await position
@@ -389,7 +396,7 @@ try {
   await page.goBack();
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await page.setViewportSize({ width: 320, height: 844 });
-  assert.equal(await baseOnly.getAttribute("aria-checked"), "true");
+  await switchIs(true);
   // On a phone the score kinds that don't fit move behind More.
   await more.waitFor();
   await more.click();
@@ -417,11 +424,11 @@ try {
   await chooseMetric("Glitter count");
   await chooseMetric("Total rarity");
   await baseOnly.click();
+  await categoryIs("og");
   assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
-  assert.equal(new URL(page.url()).searchParams.get("category"), "og");
   await baseOnly.click();
+  await categoryIs("base");
   assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
-  assert.equal(new URL(page.url()).searchParams.get("category"), "base");
   await chooseMetric("Base Score");
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByRole("link").click();
@@ -485,7 +492,7 @@ try {
     .waitFor();
   await page.goto(`${app.origin}/leaderboard?chain=solana`);
   await page.locator('a[href^="/collector/solana/"]').first().waitFor();
-  assert.equal(await baseOnly.getAttribute("aria-checked"), "false");
+  await switchIs(false);
   const solanaLink = page.locator('a[href^="/collector/solana/"]').first();
   const solanaHref = await solanaLink.getAttribute("href");
   await solanaLink.click();
