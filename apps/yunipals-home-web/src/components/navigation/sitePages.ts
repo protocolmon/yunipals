@@ -2,10 +2,11 @@ import {
   BadgeCheck,
   BookOpen,
   Compass,
+  Crown,
   Gift,
-  Layers,
   Lightbulb,
   Orbit,
+  RectangleVertical,
   Sparkles,
   Swords,
   TreePalm,
@@ -47,7 +48,7 @@ const ogBase: SitePage = {
   label: "OG Base",
   to: collectionViewPaths.airdrop,
   blurb: "The Base airdrop edition of the originals",
-  Icon: Gift,
+  Icon: Crown,
   art: "/images/yunipals-base-banner.webp"
 };
 const tcg: SitePage = {
@@ -55,7 +56,7 @@ const tcg: SitePage = {
   label: "TCG",
   to: collectionViewPaths.tcg,
   blurb: "Trading cards opened from packs",
-  Icon: Layers,
+  Icon: RectangleVertical,
   art: "/images/portals/rainbow-portal-card-v3.webp"
 };
 const islands: SitePage = {

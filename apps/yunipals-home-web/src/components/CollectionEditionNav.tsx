@@ -1,4 +1,4 @@
-import { Gift, Layers, Sparkles, TreePalm } from "lucide-react";
+import { Crown, RectangleVertical, Sparkles, TreePalm } from "lucide-react";
 
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import {
@@ -10,8 +10,8 @@ import { islandsCollectionHref } from "@/lib/islandsIndexer";
 /* The same names and icons as the site menu's collection pages. */
 const tabs = {
   og: { label: "OG", Icon: Sparkles },
-  airdrop: { label: "OG Base", Icon: Gift },
-  tcg: { label: "TCG", Icon: Layers }
+  airdrop: { label: "OG Base", Icon: Crown },
+  tcg: { label: "TCG", Icon: RectangleVertical }
 };
 
 export function CollectionEditionNav({
