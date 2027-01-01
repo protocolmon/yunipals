@@ -147,6 +147,9 @@ jobs:
           python3 scripts/portals/check-release.py
           python3 scripts/portals/export-abi.py --check
           python3 scripts/evolution/export-abi.py --out out-permit --check
+      - name: Portal and pack payment quotes
+        working-directory: apps/yunipals-home-web
+        run: node --experimental-transform-types --import ./scripts/register-typescript.mjs --test src/lib/portalEth.test.ts src/lib/boosterEth.test.ts
       - name: Portal unit and recovery tests
         run: |
           pnpm --filter @protopals/yunipals-indexer test:portals
@@ -172,6 +175,10 @@ jobs:
           createdb -h 127.0.0.1 -p 55439 -U portal_test_owner yunipals_portal_shared_test
           pnpm --filter @protopals/yunipals-indexer test:portals:shared
       - name: Browser to API to ledger to contracts, 111-entry challenge
+        run: pnpm --filter @protopals/yunipals-indexer test:portals:local
+      - name: ETH grading checkout with a local swap fixture
+        env:
+          PORTALS_TEST_ETH: "true"
         run: pnpm --filter @protopals/yunipals-indexer test:portals:local
       - name: Adventures, serum generation and same-collection fusion
         run: |

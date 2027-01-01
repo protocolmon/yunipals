@@ -20,12 +20,14 @@ import {PortalGradingValidator} from "./PortalGradingValidator.sol";
 
 contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
     using SafeERC20 for IERC20;
+    error InvalidGradingSetup();
     error CompetitionConfiguration();
     error CompetitionQuote();
     error CompetitionDeposit();
     error CompetitionPolicyFrozen();
     error InternalAdmissionOnly();
     error CompetitionNotificationGas();
+    bytes32 public constant PAYMENT_ADAPTER_ROLE = keccak256("PAYMENT_ADAPTER_ROLE");
     bytes32 public constant GRADER_ROLE = keccak256("GRADER_ROLE");
     bytes32 public constant INTAKE_ROLE = keccak256("INTAKE_ROLE");
     bytes32 public constant SPELL_DOMAIN = keccak256("YunipalsPortalSpellV1");
@@ -199,9 +201,9 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
         require(
             address(cards_).code.length != 0 && address(registry_).code.length != 0
                 && address(usdc_).code.length != 0,
-            "invalid contracts"
+            InvalidGradingSetup()
         );
-        require(IERC20Metadata(address(usdc_)).decimals() == 6, "USDC decimals must be six");
+        require(IERC20Metadata(address(usdc_)).decimals() == 6, InvalidGradingSetup());
         __BoosterAdmin_init(admin);
         __ReentrancyGuard_init();
         cards = cards_;
@@ -210,7 +212,7 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
         packTypeId = packTypeId_;
         catalogHash = registry_.collection().rules().validateGradingCatalog(cards_.registry(), packTypeId_);
         _validateURI(metadataBase_);
-        require(bytes(metadataBase_)[bytes(metadataBase_).length - 1] == "/", "metadata base slash");
+        require(bytes(metadataBase_)[bytes(metadataBase_).length - 1] == "/", InvalidGradingSetup());
         metadataBaseURI = metadataBase_;
     }
 
@@ -426,13 +428,17 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
         return this.admitFor(admission, msg.sender, receipt);
     }
 
-    /// @dev Self-call keeps one admission implementation in deployed bytecode and preserves the payer.
+    /// @dev Direct admissions self-call. An authorized adapter must fund the entire
+    /// payment itself. The intake receipt binds submitter, competition and rules
+    /// for both paths, and card ownership and nonce always belong to the submitter.
     function admitFor(Admission calldata admission, address submitter, PortalGradingValidator.Receipt calldata receipt)
         external
         nonReentrant
         returns (uint256 id)
     {
-        require(msg.sender == address(this), InternalAdmissionOnly());
+        bool direct = msg.sender == address(this);
+        require(direct || hasRole(PAYMENT_ADAPTER_ROLE, msg.sender), InternalAdmissionOnly());
+        address payer = direct ? submitter : msg.sender;
         _validator.verify(submitter, keccak256(abi.encode(admission)), address(competition),
             address(competition) == address(0) ? bytes32(0) : competition.admissionHash(), receipt);
         require(!admissionsPaused, "admission paused");
@@ -485,17 +491,17 @@ contract PortalGrading is BoosterAdmin, ReentrancyGuardUpgradeable {
         request.nonce = admission.nonce;
         if (competitionFee != 0) {
             uint256 beforeCompetition = usdc.balanceOf(address(competition));
-            usdc.safeTransferFrom(submitter, address(competition), competitionFee);
+            usdc.safeTransferFrom(payer, address(competition), competitionFee);
             require(
                 usdc.balanceOf(address(competition)) == beforeCompetition + competitionFee,
                 CompetitionDeposit()
             );
             competitionCommitments[id] = competition.registerEntry(id, submitter, activeRubric);
         }
-        if (payment.aiFee != 0) usdc.safeTransferFrom(submitter, payment.aiRecipient, payment.aiFee);
+        if (payment.aiFee != 0) usdc.safeTransferFrom(payer, payment.aiRecipient, payment.aiFee);
         if (payment.portalFee != 0) {
             uint256 beforeBalance = usdc.balanceOf(address(this));
-            usdc.safeTransferFrom(submitter, address(this), payment.portalFee);
+            usdc.safeTransferFrom(payer, address(this), payment.portalFee);
             require(
                 usdc.balanceOf(address(this)) == beforeBalance + payment.portalFee, "incorrect portal deposit"
             );

@@ -426,6 +426,18 @@ export function portalImage(uri: string) {
 export function portalPrice(value: string | bigint) {
   return formatUnits(BigInt(value), 6);
 }
+export function portalSpellFee({
+  portal,
+  competition
+}: ActivePortalStatus | PortalQuote) {
+  if (!portal)
+    throw new Error("The portal window has closed. Please check again.");
+  return (
+    BigInt(portal.payment.aiFee) +
+    BigInt(portal.payment.portalFee) +
+    BigInt(competition?.fee ?? 0)
+  );
+}
 export function portalRange(start: number, length: number) {
   const end = (start + length - 1) % 264;
   return end < start
@@ -456,10 +468,7 @@ export function portalAdmission(value: PortalQuote, commitment: Hex) {
     paymentVersion: BigInt(value.portal.payment.version),
     artVersion: BigInt(value.artVersion),
     rubricId: value.rubricId as Hex,
-    maximumFee:
-      BigInt(value.portal.payment.aiFee) +
-      BigInt(value.portal.payment.portalFee) +
-      BigInt(value.competition?.fee ?? 0),
+    maximumFee: portalSpellFee(value),
     inputHash: value.input.hash as Hex,
     spellCommitment: commitment,
     nonce: BigInt(value.nonce)

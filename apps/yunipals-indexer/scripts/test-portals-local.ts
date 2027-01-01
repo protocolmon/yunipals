@@ -14,6 +14,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
   createPublicClient,
+  createTestClient,
   createWalletClient,
   encodeFunctionData,
   http,
@@ -242,6 +243,38 @@ try {
     1n,
     "https://portal.test/v1/portals/cards/"
   ]);
+  let ethAdapter: Address | undefined;
+  if (process.env.PORTALS_TEST_ETH === "true") {
+    const testClient = createTestClient({
+      mode: "anvil",
+      transport: http(rpc)
+    });
+    const weth = "0x4200000000000000000000000000000000000006";
+    const router = "0x2626664c2603336e57b271c5c0b26f421741e481";
+    const quoter = "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a";
+    const swap = await deploy("PortalSwapFixture");
+    const wrapped = await deploy("PortalSwapFixture", "PortalTestWETH");
+    const bytecode = await publicClient.getCode({ address: swap });
+    for (const address of [
+      router,
+      quoter,
+      base.contracts.gasPriceOracle.address
+    ] as const)
+      await testClient.setCode({ address, bytecode: bytecode! });
+    await testClient.setCode({
+      address: weth,
+      bytecode: (await publicClient.getCode({ address: wrapped }))!
+    });
+    ethAdapter = await deploy("PortalEthPayment", "PortalEthPayment", [
+      grading,
+      weth,
+      router
+    ]);
+    await call(grading, "PortalGrading", "grantRole", [
+      keccak256(toHex("PAYMENT_ADAPTER_ROLE")),
+      ethAdapter
+    ]);
+  }
   const competition = await proxy("PortalGradingCompetition", [
     admin.address,
     grading,
@@ -384,6 +417,7 @@ try {
     VITE_PORTALS_ENABLED: "true",
     VITE_PORTALS_API_URL: api,
     VITE_PORTALS_GRADING_ADDRESS: grading,
+    VITE_PORTALS_ETH_ADAPTER: ethAdapter ?? "",
     VITE_PORTALS_CHAIN_ID: "8453",
     VITE_BOOSTERS_ENABLED: "true",
     VITE_BOOSTER_REGISTRY: packs,
@@ -425,6 +459,7 @@ try {
         alice,
         intake,
         aliceWallet,
+        ethAdapter,
         publicClient,
         chain,
         assets,

@@ -12,6 +12,8 @@ import {PortalCollection} from "../src/PortalCollection.sol";
 import {PortalRegistry} from "../src/PortalRegistry.sol";
 import {PortalRegistryV2} from "./fixtures/registry-v2/PortalRegistryV2.sol";
 import {PortalRegistryV1} from "./fixtures/registry-v1/PortalRegistryV1.sol";
+import {PortalEthPayment} from "../src/PortalEthPayment.sol";
+import {PortalSwapFixture, PortalTestWETH} from "./PortalSwapFixture.sol";
 import {PortalGrading} from "../src/PortalGrading.sol";
 import {PortalGradingValidator} from "../src/PortalGradingValidator.sol";
 import {PortalGradingCompetition} from "../src/PortalGradingCompetition.sol";
@@ -1442,6 +1444,92 @@ contract PortalsTest is Test {
             )
         );
         grading.configureCompetition(pool);
+    }
+
+    function _ethCheckout() private returns (PortalEthPayment adapter, PortalSwapFixture router) {
+        router = new PortalSwapFixture();
+        adapter = new PortalEthPayment(grading, address(new PortalTestWETH()), address(router));
+        grading.grantRole(grading.PAYMENT_ADAPTER_ROLE(), address(adapter));
+        vm.startPrank(ALICE);
+        usdc.approve(address(grading), 0);
+        usdc.transfer(BOB, usdc.balanceOf(ALICE));
+        vm.stopPrank();
+    }
+
+    function testEthCheckoutFullCompetitionFeeAndRefund() public {
+        (PortalEthPayment adapter,) = _ethCheckout();
+        PortalGradingCompetition pool = _competition();
+        PortalGrading.Admission memory a = _admission();
+        a.maximumFee = 990_000;
+        bytes32 quote = pool.admissionHash();
+        PortalGradingValidator.Receipt memory r = _receiptFor(a, address(pool), quote, ALICE);
+        vm.deal(address(adapter), 1 ether);
+        usdc.mint(address(adapter), 7);
+        uint256 before = ALICE.balance;
+        vm.expectRevert("challenge changed");
+        vm.prank(ALICE);
+        adapter.castSpell{value: 0.001 ether}(a, r, address(pool), bytes32(0), 500, block.timestamp);
+        vm.prank(ALICE);
+        uint256 id = adapter.castSpell{value: 0.001 ether}(a, r, address(pool), quote, 500, block.timestamp);
+        assertEq(before - ALICE.balance, 0.0004 ether);
+        assertEq(address(adapter).balance, 1 ether);
+        assertEq(usdc.balanceOf(address(adapter)), 7);
+        assertEq(usdc.allowance(address(adapter), address(grading)), 0);
+        assertEq(usdc.balanceOf(ALICE), 0);
+        assertEq(usdc.balanceOf(AI_WALLET), 245_000);
+        assertEq(grading.claimable(a.portalId), 245_000);
+        assertEq(usdc.balanceOf(address(pool)), 500_000);
+        assertEq(pool.getEntry(1).submitter, ALICE);
+        assertEq(grading.getRequest(id).submitter, ALICE);
+        assertEq(grading.nonces(ALICE), 1);
+    }
+
+    function testEthCheckoutOrdinarySpellAndWrappedRefund() public {
+        (PortalEthPayment adapter,) = _ethCheckout();
+        PortalGrading.Admission memory a = _admission();
+        PortalGradingValidator.Receipt memory r = _receipt(a);
+        vm.etch(ALICE, hex"60006000fd");
+        vm.prank(ALICE);
+        uint256 id = adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 100, block.timestamp);
+        assertEq(IERC20(adapter.weth()).balanceOf(ALICE), 0.0005 ether);
+        assertEq(grading.getRequest(id).submitter, ALICE);
+        assertEq(grading.claimable(a.portalId), 245_000);
+        assertEq(usdc.balanceOf(AI_WALLET), 245_000);
+    }
+
+    function testEthCheckoutRevertsWithoutRetainingPayment() public {
+        (PortalEthPayment adapter, PortalSwapFixture router) = _ethCheckout();
+        PortalGrading.Admission memory a = _admission();
+        PortalGradingValidator.Receipt memory r = _receipt(a);
+        uint256 before = ALICE.balance;
+        vm.startPrank(ALICE);
+        vm.expectRevert("expired or empty payment");
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 500, block.timestamp - 1);
+        vm.expectRevert("over budget");
+        adapter.castSpell{value: 1}(a, r, address(0), 0, 500, block.timestamp);
+        vm.expectRevert("unsupported pool");
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 3000, block.timestamp);
+        router.setFailure(true, false);
+        vm.expectRevert("bad swap");
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 500, block.timestamp);
+        router.setFailure(false, true);
+        vm.expectRevert("missing refund");
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 500, block.timestamp);
+        router.setFailure(false, false);
+        vm.stopPrank();
+        vm.deal(BOB, 1 ether);
+        vm.expectRevert(PortalGradingValidator.InvalidIntakeReceipt.selector);
+        vm.prank(BOB);
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 500, block.timestamp);
+        grading.revokeRole(grading.PAYMENT_ADAPTER_ROLE(), address(adapter));
+        vm.expectRevert(PortalGrading.InternalAdmissionOnly.selector);
+        vm.prank(ALICE);
+        adapter.castSpell{value: 0.001 ether}(a, r, address(0), 0, 500, block.timestamp);
+        assertEq(ALICE.balance, before);
+        assertEq(address(router).balance, 0);
+        assertEq(usdc.balanceOf(AI_WALLET), 0);
+        assertEq(grading.requestCount(), 0);
+        assertEq(grading.nonces(ALICE), 0);
     }
 
     function testCompetitionExactFeesImmediateGradeAndTransfer() public {

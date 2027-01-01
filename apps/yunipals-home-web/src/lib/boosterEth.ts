@@ -28,7 +28,7 @@ const roleAbi = parseAbi([
 const v2Abi = parseAbi([
   "function getAmountsIn(uint256 amountOut,address[] path) view returns (uint256[] amounts)"
 ]);
-const quoterAbi = parseAbi([
+export const quoterAbi = parseAbi([
   "function quoteExactOutputSingle((address tokenIn,address tokenOut,uint256 amount,uint24 fee,uint160 sqrtPriceLimitX96) params) returns (uint256 amountIn,uint160 sqrtPriceX96After,uint32 initializedTicksCrossed,uint256 gasEstimate)"
 ]);
 export const baseEthRoutes = {
@@ -109,9 +109,13 @@ export function capEthPackQuote(
   route: EthPackRoute,
   price: bigint
 ): EthPackQuote {
+  return { route, price, maximum: ethSwapMaximum(price) };
+}
+
+export function ethSwapMaximum(price: bigint) {
   if (price <= 0n) throw new Error("This route has no available quote.");
   // 0.5% maximum price movement, rounded up to the next wei.
-  return { route, price, maximum: (price * 10050n + 9999n) / 10000n };
+  return (price * 10050n + 9999n) / 10000n;
 }
 
 export async function quoteEthPackRoutes(
