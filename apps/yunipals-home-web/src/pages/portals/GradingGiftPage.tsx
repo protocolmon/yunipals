@@ -47,6 +47,7 @@ import { DataTable } from "@/components/ui/table";
 import { PortalRequestError, retryGiftPreflight } from "@/lib/portalRetry";
 import { cn } from "@/lib/utils";
 import { environment } from "@/environment";
+import { giftFunding, giftShortfall } from "@/lib/giftFunding";
 import {
   fetchGift,
   fetchGiftConfig,
@@ -64,9 +65,6 @@ import { PortalCardPicker } from "./PortalCardPicker";
 import { boosterButtonClass } from "@/pages/boosters/BoosterActionButton";
 import { BoosterPackOpening } from "@/pages/boosters/BoosterPackOpening";
 import { ExpandablePackArtwork } from "@/pages/boosters/ExpandablePackArtwork";
-
-// Standard funding for gifts created through this page; recipients use the existing grading flow.
-const giftFunding = { usdc: 1_000_000n, eth: 500_000_000_000_000n } as const;
 
 const giftPackImage = "/images/boosters/yunipals-gift-pack-v1.webp";
 
@@ -184,6 +182,18 @@ export function GradingGiftPage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const shortfall =
+    balanceEnabled &&
+    !busy &&
+    chainId === environment.portalChainId &&
+    configQuery.isSuccess &&
+    config?.chainId === environment.portalChainId &&
+    config.grading.toLowerCase() === environment.portalGrading.toLowerCase() &&
+    !config.paused &&
+    usdcBalance.isSuccess &&
+    ethBalance.isSuccess
+      ? giftShortfall(config, usdcBalance.data, ethBalance.data)
+      : null;
   const [historyOpen, setHistoryOpen] = useState(false);
   // Capture the confirmed contents; indexer polling must not gate the reveal.
   const [openedGift, setOpenedGift] = useState<{
@@ -449,6 +459,16 @@ export function GradingGiftPage() {
     )
       throw new Error("This wallet does not own the card.");
     await assertGiftCardUngraded(client, config.grading as Address, tokenId);
+    // Refresh before either approval, even if the cached balances looked sufficient.
+    const [usdc, eth] = await Promise.all([
+      usdcBalance.refetch({ throwOnError: true }),
+      ethBalance.refetch({ throwOnError: true })
+    ]);
+    checkWallet();
+    if (usdc.data === undefined || eth.data === undefined)
+      throw new Error("Refresh wallet balances and try again.");
+    const gap = giftShortfall(config, usdc.data, eth.data);
+    if (gap) throw new Error(gap.message);
     await send(
       "Approve card",
       config.cards as Address,
@@ -829,6 +849,56 @@ export function GradingGiftPage() {
                   </p>
                 </div>
               </details>
+              {shortfall && (
+                <div className="space-y-2 text-sm text-muted">
+                  <p role="status">{shortfall.message}</p>
+                  {shortfall.showUsdcRoutes && (
+                    <details>
+                      <summary className="w-fit cursor-pointer font-semibold focus-visible:outline-grape">
+                        Get USDC on Base
+                      </summary>
+                      <p className="my-2">
+                        Send native USDC to this wallet on Base or review a
+                        quote on Bitpont in a new tab. Check fees and keep
+                        enough ETH for the gift and gas. Return here and refresh
+                        your balances before creating the gift.
+                      </p>
+                      <ul className="space-y-1">
+                        <li>
+                          <a
+                            href="https://www.bitpont.com/swap/base/eth/usdc/#swap-workspace"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold underline focus-visible:outline-grape"
+                          >
+                            Swap ETH for USDC on Base
+                          </a>
+                        </li>
+                        <li>
+                          <a
+                            href="https://www.bitpont.com/bridge/solana/usdc/base/usdc/#bridgeTicket"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold underline focus-visible:outline-grape"
+                          >
+                            Bridge USDC from Solana to Base
+                          </a>
+                        </li>
+                        <li>
+                          <a
+                            href="https://www.bitpont.com/bridge/ethereum/usdc/base/usdc/#bridgeTicket"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold underline focus-visible:outline-grape"
+                          >
+                            Bridge USDC from Ethereum to Base
+                          </a>
+                        </li>
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
               <button
                 className={boosterButtonClass}
                 disabled={busy || config?.paused}
