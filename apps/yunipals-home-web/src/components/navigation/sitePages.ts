@@ -79,7 +79,7 @@ const arena: SitePage = {
   key: "arena",
   label: "Arena",
   to: "/arena",
-  blurb: "Join a battle and watch it as a film",
+  blurb: "Join a battle and read the four-page comic",
   Icon: Swords,
   art: "/images/arena/anime-background.webp"
 };
@@ -87,7 +87,7 @@ const comics: SitePage = {
   key: "comics",
   label: "Comics",
   to: "/arena/comics",
-  blurb: "Arena finals, drawn as comics",
+  blurb: "Arena battles, drawn as comics",
   Icon: BookOpen,
   art: "/images/arena/anime-chick.webp"
 };

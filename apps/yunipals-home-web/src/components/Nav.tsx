@@ -499,6 +499,11 @@ function PhoneMenu({
       ref={menu}
       id="mobile-navigation"
       aria-label="Mobile navigation"
+      onClick={(event) => {
+        // Selecting the current page leaves the location unchanged.
+        if (event.target instanceof Element && event.target.closest("a[href]"))
+          onClose();
+      }}
       className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-y-auto overscroll-contain border-t border-line bg-white px-4 pb-10 lg:hidden"
     >
       {/* Lined up with the header; tablets fit a whole group in a row. */}

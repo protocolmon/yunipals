@@ -417,8 +417,7 @@ try {
     "OG",
     "OG Base",
     "TCG",
-    "Islands",
-    "Comics"
+    "Islands"
   ]);
   assert.ok(
     await page.evaluate(
@@ -450,6 +449,7 @@ try {
   assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
     "My OG collection",
     "My TCG collection",
+    "My Arena",
     "My orders",
     "Wallet settings"
   ]);

@@ -4,6 +4,7 @@ import { afterEach, test } from "node:test";
 import { environment } from "@/environment";
 import {
   collectionDefinitions,
+  editionAddress,
   collectionViewQuery,
   collectionEdition,
   collectionMigrationNotice,
@@ -175,6 +176,31 @@ test("saved filters remain independent by view and by public versus personal bro
   );
 });
 
+test("Exomon and OG restore separate filters, including legacy Solana preferences", () => {
+  environment.exomonEnabled = true;
+  const values = storage();
+  const legacy = "edition=og&chain=solana&t.Type=Exodragon";
+  values.set("yunipals.collection.filters.v3.og", legacy);
+  values.set("yunipals.collection.filters.v3", legacy);
+  assert.equal(editionAddress("og"), "/collection");
+  assert.equal(editionAddress("og", legacy), "/collection");
+  assert.equal(
+    new URLSearchParams(readSavedCollectionFilters("exomon")!).get("t.Type"),
+    "Exodragon"
+  );
+
+  saveCollectionFilters("edition=og&chain=ethereum&chain=solana");
+  saveCollectionFilters("edition=og&chain=solana&rarityCappedMin=50");
+  assert.equal(editionAddress("og"), "/collection?chain=ethereum&chain=solana");
+  saveCollectionFilters("edition=og");
+  assert.equal(
+    new URLSearchParams(readSavedCollectionFilters("exomon")!).get(
+      "rarityCappedMin"
+    ),
+    "50"
+  );
+});
+
 test("legacy Not Base preferences cannot leak into TCG or the airdrop", () => {
   const values = storage();
   values.set(
@@ -294,7 +320,7 @@ test("collector defaults and saved URLs stay EVM-only with Exomon enabled", () =
   assert.equal(collectionMigrationNotice(solana), null);
   saveCollectionFilters(solana.toString());
   assert.deepEqual(
-    new URLSearchParams(readSavedCollectionFilters("og")!).getAll("chain"),
+    new URLSearchParams(readSavedCollectionFilters("exomon")!).getAll("chain"),
     ["solana"]
   );
   // Clearing or round-tripping the full EVM selection must not add Solana or churn the URL.

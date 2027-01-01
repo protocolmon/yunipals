@@ -69,7 +69,8 @@ try {
     ["/exomon", /^\/collection\/exomon$/],
     ["/collection?edition=tcg", /^\/collection\/tcg(?:\?|$)/],
     ["/#collection", /^\/collection#collection$/],
-    ["/?utm_source=test", /^\/\?utm_source=test$/]
+    ["/?utm_source=test", /^\/\?utm_source=test$/],
+    ["/?fbclid=example&ref=discord", /^\/\?fbclid=example&ref=discord$/]
   ]) {
     await page.goto(`${app.origin}${was}`);
     await page.waitForURL((url) =>
@@ -77,6 +78,29 @@ try {
     );
     checks.push(`${was} → ${address(page)}`);
   }
+
+  // A Solana-only visit must not replace the filters on the OG link.
+  await page.goto(`${app.origin}/collection?chain=ethereum`);
+  await page
+    .getByRole("heading", { name: "OG Collection", level: 1 })
+    .waitFor();
+  await page.goto(`${app.origin}/collection/exomon?rarityCappedMin=50`);
+  const editions = page.getByRole("navigation", {
+    name: "Yunipals collections"
+  });
+  await editions.waitFor();
+  assert.equal(
+    await editions
+      .getByRole("link", { name: "OG", exact: true })
+      .getAttribute("href"),
+    "/collection?chain=ethereum#collection"
+  );
+  await page.locator('header button[aria-controls="nav-collection"]').click();
+  await page.locator('#nav-collection li a[href="/collection"]').click();
+  await page.waitForURL(`${app.origin}/collection?chain=ethereum`);
+  await page.locator('footer a[href="/collection/exomon"]').click();
+  await page.waitForURL(`${app.origin}/collection/exomon?rarityCappedMin=50`);
+  checks.push("OG and Exomon each reopen with their own filters");
 
   /* Home page ------------------------------------------------------------- */
   await page.goto(app.origin);
@@ -400,7 +424,15 @@ try {
     "",
     "the page scrolls again once the menu closes"
   );
-  checks.push("phone menu: opens as a grid, navigates and closes");
+  for (const action of ["click", "keyboard"]) {
+    await menuButton.click();
+    const current = mobile.getByRole("link", { name: "Islands", exact: true });
+    if (action === "click") await current.click();
+    else await current.press("Enter");
+    await mobile.waitFor({ state: "detached" });
+    assert.equal(await phone.evaluate(() => document.body.style.overflow), "");
+  }
+  checks.push("phone menu: closes even when reselecting the current page");
 
   // The phone menu marks one page, names the part of the site you are in,
   // and lists Proposals beside the Leaderboard.

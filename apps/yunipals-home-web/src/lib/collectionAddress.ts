@@ -97,6 +97,45 @@ export function collectionQueryFromAddress(
   return params;
 }
 
+/** Old Exomon links used rarityMin/Max for capped rarity. */
+export function exomonCollectionRedirect(search: string) {
+  const params = new URLSearchParams(search);
+  for (const key of ["chain", "excludeChain", "collection", "edition"])
+    params.delete(key);
+  for (const bound of ["Min", "Max"]) {
+    const value = params.get(`rarity${bound}`);
+    if (value !== null) {
+      params.set(`rarityCapped${bound}`, value);
+      params.delete(`rarity${bound}`);
+    }
+  }
+  return withSearch(collectionViewPaths.exomon, params);
+}
+
+// Only keys the old public collection understood identify a legacy link.
+// Island-specific filters always came with collection=islands.
+const collectionFilterKeys = new Set([
+  "collection",
+  "edition",
+  "chain",
+  "excludeChain",
+  "marketReturnChain",
+  "metadata",
+  "sort",
+  "rarityMode",
+  "rarityMin",
+  "rarityMax",
+  "rarityCappedMin",
+  "rarityCappedMax",
+  "sale",
+  "currency",
+  "priceMin",
+  "priceMax",
+  "originalOnly",
+  "sequenceMin",
+  "sequenceMax"
+]);
+
 /**
  * Whether a home page address is an old collection link. The collection used
  * to live at `/`, so `/?edition=tcg` and `/#collection` still lead there.
@@ -104,7 +143,7 @@ export function collectionQueryFromAddress(
 export function isOldCollectionLink(search: string, hash = "") {
   const keys = [...new URLSearchParams(search).keys()];
   return (
-    keys.some((key) => !key.startsWith("utm_")) ||
+    keys.some((key) => collectionFilterKeys.has(key) || key.startsWith("t.")) ||
     ["#collection", "#marketplaces", "#ethereum-collection"].includes(hash)
   );
 }

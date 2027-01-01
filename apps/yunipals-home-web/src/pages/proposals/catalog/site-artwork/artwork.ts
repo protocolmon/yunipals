@@ -254,7 +254,7 @@ export const ARTWORK: Artwork[] = [
     title: "Play menu card",
     page: "Menu",
     where:
-      'The Featured card in the Play menu, with the caption "Join a battle and watch it as a film"',
+      'The Featured card in the Play menu, with the caption "Join a battle and read the four-page comic"',
     now: { src: "/images/arena/anime-background.webp", size: "1137 × 640" },
     problem:
       "An empty Arena background, cropped by a third, with no Yunipals and nothing that says battle.",

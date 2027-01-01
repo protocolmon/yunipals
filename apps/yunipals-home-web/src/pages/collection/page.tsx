@@ -103,6 +103,7 @@ import {
   collectionMigrationNotice,
   collectorHref,
   matchesOriginalEdition,
+  collectionPreferenceView,
   collectionViewQuery,
   editionAddress,
   isPageWrittenAddress,
@@ -279,16 +280,9 @@ function CollectionExplorer() {
   // Arriving with no filters in the address reopens the view as it was
   // last left.
   const savedFilters = useMemo(() => {
-    if (
-      search ||
-      writtenHere ||
-      (pathView !== "og" && pathView !== "airdrop" && pathView !== "tcg")
-    )
+    if (search || writtenHere || !pathView || pathView === "islands")
       return null;
-    const saved = readSavedCollectionFilters(pathView);
-    return saved && collectionEdition(new URLSearchParams(saved)) === pathView
-      ? saved
-      : null;
+    return readSavedCollectionFilters(pathView);
   }, [search, writtenHere, pathView]);
   const editionFilters = useRef<Partial<Record<CollectionEdition, string>>>({});
   const collectionQuery = useMemo(
@@ -319,13 +313,21 @@ function CollectionExplorer() {
   canonicalQuery.set("edition", edition);
   const canonicalSearch = collectionViewQuery(canonicalQuery).toString();
   useEffect(() => {
-    editionFilters.current[edition] = canonicalSearch;
+    if (collectionPreferenceView(collectionQuery) !== "exomon")
+      editionFilters.current[edition] = canonicalSearch;
     saveCollectionFilters(canonicalSearch);
     // Compare addresses, not queries: the same view and filters can be
     // written in a different order.
     if (collectionAddress(canonicalSearch) !== `${pathname}${search}`)
       setSearchParams(canonicalSearch, { replace: true });
-  }, [canonicalSearch, edition, pathname, search, setSearchParams]);
+  }, [
+    canonicalSearch,
+    collectionQuery,
+    edition,
+    pathname,
+    search,
+    setSearchParams
+  ]);
   const filtersKey = collectionFiltersKey(filters);
   const visibleChains = useMemo(
     () => effectiveCollectionChains(filters),

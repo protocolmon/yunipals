@@ -732,7 +732,7 @@ try {
     0
   );
   await count(24);
-  assert.equal(new URL(page.url()).pathname, "/");
+  assert.equal(new URL(page.url()).pathname, "/collection");
   assert.equal(
     await page.getByText(/^Prices checked /).count(),
     0,
@@ -1298,12 +1298,18 @@ try {
   await page
     .getByRole("heading", { name: "Catalog ethereum 1", exact: true })
     .waitFor();
-  const price = page.getByRole("region", { name: "Price", exact: true });
-  await price.getByText("Some offers may be missing.").waitFor();
-  assert.match(await price.innerText(), /listings updating/i);
-  assert.doesNotMatch(await price.innerText(), /not listed|best offer/i);
+  // The token page lists active listings only. A partial response with
+  // an offer must not imply a sale price or an unlisted token.
+  await page.getByRole("tab", { name: "Market", exact: true }).click();
+  const listings = page.getByRole("region", { name: "Listings", exact: true });
+  await listings.getByText("Listings are updating.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("region", { name: "Price" }).count(), 0);
+  assert.doesNotMatch(
+    await listings.innerText(),
+    /no active listings|not listed|best offer|WETH/i
+  );
   pass(
-    "Partial market coverage shows an offer without claiming the best price or an unlisted token"
+    "Partial market coverage shows updating listings without advertising an offer as a price"
   );
   pass(
     "Existing chain/token links keep their identity and metadata; Back preserves home filters and legacy Ethereum token links retain query and hash"
@@ -1329,7 +1335,7 @@ try {
     0
   );
   await nav.getByRole("button", { name: "Collection", exact: true }).click();
-  await nav.locator('#nav-collection a[href="/collection"]').click();
+  await nav.locator('#nav-collection li a[href="/collection"]').click();
   await count(24);
   assert.equal(await page.title(), homeTitle);
   for (const selector of [

@@ -9,9 +9,9 @@ import { RouteMetadata } from "@/hooks/usePageMetadata";
 import { Footer } from "@/components/Footer";
 import { Nav } from "@/components/Nav";
 import { environment } from "@/environment";
-import { exomonCollectionRedirect } from "@/lib/collectionBrowserFilters";
 import {
   collectionViewFromPath,
+  exomonCollectionRedirect,
   isOldCollectionLink,
   oldCollectionLinkTarget
 } from "@/lib/collectionAddress";

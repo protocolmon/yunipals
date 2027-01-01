@@ -9,7 +9,7 @@ const steps = [
   "Confirm entry",
   "Wait for opponents",
   "Submit strategy",
-  "Watch battle"
+  "Read comic"
 ];
 
 export function ArenaJourney({
@@ -72,8 +72,8 @@ export function ArenaJourney({
             : "Review the island below, then use Plan your battle to submit before the deadline."
           : "Entry is closed for this battle. You can follow its progress here."
         : tournament.phase === "resolving"
-          ? "The result comes first, followed by the battle film. Check back here to watch."
-          : "Reveal the result and watch the film below when it is available.";
+          ? "The result comes first, followed by the four-page comic. Check back here to read it."
+          : "Reveal the result and read the comic below when it is available.";
 
   return (
     <section aria-label="Battle steps" className="my-6">

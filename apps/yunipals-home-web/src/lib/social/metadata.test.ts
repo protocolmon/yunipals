@@ -54,6 +54,10 @@ test("the home page has its own title and no collection redirect", () => {
   assert.equal(home.title, "Yunipals — Collect, battle and explore");
   assert.equal(home.canonical, "https://example.test/");
   assert.equal(resolve("/?utm_source=test").redirect, undefined);
+  assert.equal(
+    resolve("/?utm_source=test&fbclid=x&ref=discord").redirect,
+    undefined
+  );
 });
 
 test("legacy aliases preserve navigation and point to the current routes", () => {
@@ -74,6 +78,12 @@ test("legacy aliases preserve navigation and point to the current routes", () =>
   assert.equal(resolve("/?chain=solana").redirect, "/collection/exomon");
   assert.equal(resolve("/collection?edition=tcg").redirect, "/collection/tcg");
   assert.equal(resolve("/exomon").redirect, "/collection/exomon");
+  assert.equal(
+    resolve(
+      "/exomon?rarityMin=50&rarityMax=80&t.Type=Exodragon&sort=rarity-asc"
+    ).redirect,
+    "/collection/exomon?t.Type=Exodragon&sort=rarity-asc&rarityCappedMin=50&rarityCappedMax=80"
+  );
   assert.equal(resolve("/collection/123").redirect, "/collection/ethereum/123");
   assert.equal(resolve("/portals/cards/123").redirect, "/grading/cards/123");
   assert.equal(

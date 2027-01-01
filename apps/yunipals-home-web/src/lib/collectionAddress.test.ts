@@ -99,7 +99,22 @@ test("only collection list addresses are views", () => {
 test("old collection links on the home page still lead to the collection", () => {
   assert.equal(isOldCollectionLink(""), false);
   assert.equal(isOldCollectionLink("?utm_source=x"), false);
-  assert.equal(isOldCollectionLink("?edition=tcg"), true);
+  for (const search of [
+    "?fbclid=x",
+    "?gclid=x&utm_source=y",
+    "?ref=discord",
+    "?unknown=1"
+  ])
+    assert.equal(isOldCollectionLink(search), false, search);
+  for (const search of [
+    "?edition=tcg",
+    "?t.Type=Water",
+    "?sale=listed&ref=x",
+    "?sort=rarity-desc",
+    "?rarityCappedMin=1",
+    "?excludeChain=base"
+  ])
+    assert.equal(isOldCollectionLink(search), true, search);
   assert.equal(isOldCollectionLink("", "#collection"), true);
   assert.equal(
     oldCollectionLinkTarget("?edition=tcg&utm_source=x", "#collection"),

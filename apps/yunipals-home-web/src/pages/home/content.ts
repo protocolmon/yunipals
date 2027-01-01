@@ -74,18 +74,18 @@ export const stories: Record<string, PageStory> = {
   arena: {
     tagline: "Battles your Yunipal can join.",
     about:
-      "Enter one of your Yunipals into an open battle. When the queue is full, every fighter locks in a strategy, an island is drawn at random and the referee decides the fight. You watch the result as a short film, and winners claim their rewards.",
+      "Enter one of your Yunipals into an open battle. Once four fighters and the island are ready, lock in your strategy. The referee decides the results, then a four-page comic tells the story of both semifinals and the final. The champion wins the comic NFT.",
     does: [
       "Join an open battle",
       "Lock in your strategy",
-      "Watch the result as a film"
+      "Read the four-page comic"
     ],
     cta: "Join a battle"
   },
   comics: {
-    tagline: "Arena finals, drawn as comics.",
+    tagline: "Arena battles, drawn as comics.",
     about:
-      "The Arena's finals are drawn as comics. Read the latest story, catch up on every comic so far, and look out for Yunipals you know among the fighters.",
+      "Read the latest Arena comic, catch up on past battles and look out for Yunipals you know among the fighters.",
     does: ["Read the latest comic", "Catch up on every comic"],
     cta: "Read the comics"
   },
@@ -156,7 +156,7 @@ export const homeSteps: HomeStep[] = [
   {
     key: "battle",
     title: "Battle",
-    text: "Enter your Yunipal in the Arena and watch the fight as a film.",
+    text: "Enter your Yunipal in the Arena and follow the battle in a four-page comic.",
     pages: [sitePages.arena]
   },
   {

@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { environment } from "@/environment";
-import { collectionQueryFromAddress } from "@/lib/collectionAddress";
+import {
+  collectionQueryFromAddress,
+  exomonCollectionRedirect
+} from "@/lib/collectionAddress";
 import type { CollectionToken } from "@/lib/collectionBrowser";
 import type { ExomonToken } from "@/lib/solanaIndexer";
 import type { YunipalToken } from "@/lib/yunipalsIndexer";
@@ -17,7 +20,6 @@ const {
 const {
   parseCollectionFilters,
   serializeCollectionFilters,
-  exomonCollectionRedirect,
   clearMarketFilters,
   showPricedIn,
   showSale,

@@ -154,16 +154,30 @@ export function resolveCollectionQuery(
   );
 }
 
+// Exomon uses the OG data model but has its own address and preferences.
+type CollectionPreferenceView = CollectionEdition | "exomon";
+
+export function collectionPreferenceView(
+  query: URLSearchParams
+): CollectionPreferenceView {
+  const edition = collectionEdition(query);
+  const chains = query.getAll("chain");
+  return edition === "og" && chains.length === 1 && chains[0] === "solana"
+    ? "exomon"
+    : edition;
+}
+
 export function readEditionPreferences(
   key: string,
   previousKeys: string[],
-  edition?: CollectionEdition,
+  edition?: CollectionPreferenceView,
   scope: CollectionScope = "public"
 ) {
   try {
     const keys = edition
       ? [
           `${key}.${edition}`,
+          ...(edition === "exomon" ? [`${key}.og`] : []),
           key,
           ...previousKeys.flatMap((previous) => [
             `${previous}.${edition}`,
@@ -175,8 +189,8 @@ export function readEditionPreferences(
     for (const candidate of keys) {
       const saved = localStorage.getItem(candidate);
       if (!saved || saved.length > 4096) continue;
-      const query = new URLSearchParams(saved);
-      if (edition && collectionEdition(query) !== edition) continue;
+      const query = collectionViewQuery(new URLSearchParams(saved), scope);
+      if (edition && collectionPreferenceView(query) !== edition) continue;
       if (
         candidate !== key &&
         !candidate.startsWith(`${key}.`) &&
@@ -184,7 +198,7 @@ export function readEditionPreferences(
         query.get("sort") === "token-id-asc"
       )
         query.delete("sort");
-      return collectionViewQuery(query, scope).toString();
+      return query.toString();
     }
   } catch {
     // Shared URLs remain usable when storage is unavailable.
@@ -200,7 +214,7 @@ export function saveEditionPreferences(
   try {
     const normalized = collectionViewQuery(new URLSearchParams(query), scope);
     localStorage.setItem(
-      `${key}.${collectionEdition(normalized)}`,
+      `${key}.${collectionPreferenceView(normalized)}`,
       normalized.toString()
     );
     localStorage.setItem(key, normalized.toString());
@@ -224,7 +238,7 @@ export function isPageWrittenAddress(state: unknown) {
   );
 }
 
-export function readSavedCollectionFilters(edition?: CollectionEdition) {
+export function readSavedCollectionFilters(edition?: CollectionPreferenceView) {
   return readEditionPreferences(
     collectionFilterStorageKey,
     ["yunipals.collection.filters.v2", "yunipals.collection.filters.v1"],
@@ -240,7 +254,7 @@ export function editionAddress(edition: CollectionEdition, current?: string) {
   const params = new URLSearchParams(
     current ?? readSavedCollectionFilters(edition) ?? ""
   );
-  if (collectionEdition(params) !== edition)
+  if (collectionPreferenceView(params) !== edition)
     return collectionAddress(`edition=${edition}`);
   params.set("edition", edition);
   return collectionAddress(params);

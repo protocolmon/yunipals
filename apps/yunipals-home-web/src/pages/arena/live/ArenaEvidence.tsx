@@ -19,7 +19,7 @@ const labels: Record<string, string> = {
   InputFrozen: "Complete battle input locked",
   AutomaticStrategiesAssigned: "Missing strategies assigned automatic attacks",
   ResultSettled: "Tournament result fixed",
-  PayoutsReleased: "Film committed and payouts credited",
+  PayoutsReleased: "Comic published and payouts credited",
   TournamentExpired: "Tournament expired; entry refunds credited"
 };
 

@@ -431,7 +431,7 @@ function Invitation({ afterTinted }: { afterTinted: boolean }) {
             </h2>
             <p className="mt-4 leading-relaxed text-white/85 lg:text-lg">
               Start with the collection, or send a Yunipal you own into the
-              Arena and watch the fight.
+              Arena and read the battle comic.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link

@@ -56,7 +56,7 @@ export function ArenaQueuePage() {
           className="mb-6 rounded-2xl border border-lavender bg-lavender/10 p-4 text-sm text-muted"
         >
           Controlled launch · entry is currently limited to the pilot wallets.
-          Everyone can watch published battles.
+          Everyone can read published battle comics.
         </p>
       )}
       {config.data && !config.data.entriesEnabled && (

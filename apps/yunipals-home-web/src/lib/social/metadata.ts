@@ -3,6 +3,7 @@ import {
   collectionQueryFromAddress,
   collectionViewFromPath,
   collectionViewPaths,
+  exomonCollectionRedirect,
   isOldCollectionLink,
   oldCollectionLinkTarget
 } from "../collectionAddress";
@@ -200,7 +201,7 @@ export function resolvePageMetadata(
   if (path === "/portals" || path.startsWith("/portals/"))
     redirect = `${path.replace(/^\/portals/, "/grading")}${input.search}`;
   if (path === "/exomon" && config.exomonEnabled)
-    redirect = collectionViewPaths.exomon;
+    redirect = exomonCollectionRedirect(input.search);
   const legacy = /^\/collection\/([0-9]+)$/.exec(path);
   if (legacy) redirect = `/collection/ethereum/${legacy[1]}${input.search}`;
   if (path.startsWith("/collection/base-islands/"))
