@@ -391,7 +391,7 @@ export function OrdersPage() {
   );
   return (
     <main className="mx-auto min-h-[65vh] max-w-5xl px-5 py-12 sm:px-8">
-      <Link to="/" className="text-sm font-bold text-ethereum">
+      <Link to="/collection" className="text-sm font-bold text-ethereum">
         Back to collection
       </Link>
       <h1 className="display mt-6 text-4xl text-ink">My orders</h1>

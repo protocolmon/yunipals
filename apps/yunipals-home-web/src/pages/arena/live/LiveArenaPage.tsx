@@ -483,11 +483,7 @@ export function LiveArenaPage() {
             ? phases[tournament.phase]
             : "Your fighters, island and battle comic, all in one place."
         }
-        section={
-          tournament?.phase === "open" && !ownedSeats.length
-            ? "join"
-            : "battles"
-        }
+        section={ownedSeats.length ? "mine" : "battles"}
       />
       {!configured && (
         <p role="status" className="rounded-card border border-line p-6">
@@ -559,7 +555,7 @@ export function LiveArenaPage() {
                 to={`${deployment.basePath}/rewards`}
                 className="font-semibold text-grape underline"
               >
-                Rewards & claims
+                Rewards in My Arena
               </Link>
               .
             </p>

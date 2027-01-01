@@ -22,14 +22,20 @@ export function ownerLeaderboardEntry(
 
 export type LeaderboardCategory = "og" | "base";
 
+/* The chains whose Yunipals count in the OG rankings. */
+const ogChains = ["ethereum", "polygon", "bnb", "solana"];
+
+/*
+ * The leaderboard opens on the Base rankings. An address asks for the OG
+ * rankings with category=og, or with one of the OG chains.
+ */
 export function leaderboardCategory(
   params: URLSearchParams
 ): LeaderboardCategory {
-  return params.get("category") === "base" ||
-    params.get("chain") === "base" ||
-    params.get("metric") === "base-score"
-    ? "base"
-    : "og";
+  const category = params.get("category");
+  if (category === "og" || category === "base") return category;
+  const chain = params.get("chain");
+  return chain && ogChains.includes(chain) ? "og" : "base";
 }
 
 export function leaderboardQuery(category: LeaderboardCategory) {

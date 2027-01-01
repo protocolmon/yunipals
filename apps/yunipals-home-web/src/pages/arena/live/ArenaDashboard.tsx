@@ -56,10 +56,11 @@ export function ArenaDashboard({ role }: { role: "entrant" | "host" }) {
         title={role === "host" ? "Hosting history" : "My battles"}
         description={
           role === "host"
-            ? "Follow the battles your islands have hosted. Hosting rewards are managed in Rewards & claims."
+            ? "Follow the battles your islands have hosted. Hosting rewards are managed under Rewards in My Arena."
             : "Follow your fighters, lock your strategies and read the comic."
         }
-        section={role === "host" ? "rewards" : "battles"}
+        section="mine"
+        mine={role === "host" ? undefined : "battles"}
       />
       {!deployment.apiUrl ? (
         <p role="status" className="rounded-card border border-line p-6">

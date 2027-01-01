@@ -98,7 +98,7 @@ export function ContractsPage() {
   return (
     <main className="mx-auto min-h-[65vh] max-w-4xl px-4 py-12 sm:px-8 sm:py-16">
       <Link
-        to="/"
+        to="/collection"
         className="rounded-lg text-sm font-bold text-ethereum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-4"
       >
         Back to collection
@@ -187,7 +187,7 @@ export function ContractsPage() {
               to view its mint on Solscan.
             </p>
             <Link
-              to="/?chain=solana"
+              to="/collection/exomon"
               className="mt-4 inline-block rounded-lg text-sm font-bold text-ethereum underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-badge focus-visible:ring-offset-4"
             >
               Browse Exomon

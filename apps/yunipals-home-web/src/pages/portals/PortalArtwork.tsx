@@ -44,7 +44,7 @@ export function PortalHero() {
             height={1536}
             alt="A glowing rainbow portal surrounded by crystals in the Yunipals world"
             className="absolute inset-0 h-full w-full object-cover object-center"
-            fetchPriority="high"
+            {...{ fetchpriority: "high" }}
           />
           <div
             aria-hidden="true"

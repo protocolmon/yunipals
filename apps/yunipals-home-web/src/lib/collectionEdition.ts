@@ -1,5 +1,6 @@
 import type { IndexedChain } from "@protopals/yunipals-market-core/collectionTypes";
 
+import { collectionAddress } from "@/lib/collectionAddress";
 import { marketplaceChains } from "@/lib/marketplace/registry";
 import { environment } from "@/environment";
 import type { CollectionChain } from "@/lib/collectionBrowserFilters";
@@ -208,12 +209,41 @@ export function saveEditionPreferences(
   }
 }
 
+/**
+ * Navigation state on the addresses a collection page writes itself. Saved
+ * filters reopen only on arrival, so clearing the last filter on the page
+ * leaves it cleared instead of bringing the saved filters back.
+ */
+export const pageWrittenAddress = { collectionFilters: "written" } as const;
+
+export function isPageWrittenAddress(state: unknown) {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as { collectionFilters?: unknown }).collectionFilters === "written"
+  );
+}
+
 export function readSavedCollectionFilters(edition?: CollectionEdition) {
   return readEditionPreferences(
     collectionFilterStorageKey,
     ["yunipals.collection.filters.v2", "yunipals.collection.filters.v1"],
     edition
   );
+}
+
+/**
+ * An edition's address, with the filters it was last left with when they
+ * belong to that edition.
+ */
+export function editionAddress(edition: CollectionEdition, current?: string) {
+  const params = new URLSearchParams(
+    current ?? readSavedCollectionFilters(edition) ?? ""
+  );
+  if (collectionEdition(params) !== edition)
+    return collectionAddress(`edition=${edition}`);
+  params.set("edition", edition);
+  return collectionAddress(params);
 }
 
 export function saveCollectionFilters(query: string) {

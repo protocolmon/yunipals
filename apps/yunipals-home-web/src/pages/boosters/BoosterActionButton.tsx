@@ -129,7 +129,7 @@ export function BoosterActionButton({
         {review?.action.kind === "open" && (
           <div className="my-5 flex items-center gap-4 rounded-2xl border border-lavender/50 bg-panel-polygon p-4">
             <img
-              src="/images/boosters/yunipals-pack-v1.png"
+              src="/images/boosters/yunipals-pack-v1.webp"
               alt="Yunipals booster pack"
               width={64}
               height={96}

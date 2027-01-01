@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { environment } from "@/environment";
+import { collectionQueryFromAddress } from "@/lib/collectionAddress";
 import type { CollectionToken } from "@/lib/collectionBrowser";
 import type { ExomonToken } from "@/lib/solanaIndexer";
 import type { YunipalToken } from "@/lib/yunipalsIndexer";
@@ -97,7 +98,11 @@ test("Old Exomon links preserve capped rarity and traits in the common collectio
     ),
     "https://example.com"
   );
-  const filters = parseCollectionFilters(url.searchParams);
+  // Exomon has its own address, which stands for the Solana chain.
+  assert.equal(url.pathname, "/collection/exomon");
+  const filters = parseCollectionFilters(
+    collectionQueryFromAddress(url.pathname, url.search)
+  );
   assert.deepEqual(filters.chains, ["solana"]);
   assert.equal(filters.rarityMode, "capped");
   assert.equal(filters.rarityMin, "50");

@@ -131,7 +131,7 @@ try {
     )
   );
   // Fixture mode enables Exomon: prove public browsing still requests Solana.
-  await page.goto(`${app.origin}/?edition=og`);
+  await page.goto(`${app.origin}/collection`);
   await page.locator("main article").first().waitFor();
   assert.ok(
     requests.some(

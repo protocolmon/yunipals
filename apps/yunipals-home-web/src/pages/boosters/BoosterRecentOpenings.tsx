@@ -83,7 +83,7 @@ export function BoosterRecentOpenings() {
           </div>
           <div className="flex items-center gap-3">
             <Link
-              to="/?edition=tcg#collection"
+              to="/collection/tcg#collection"
               className="rounded-full px-3 py-2 text-sm font-bold text-grape underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grape"
             >
               View collection

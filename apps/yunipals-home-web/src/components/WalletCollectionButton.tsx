@@ -1,9 +1,11 @@
 import { useAccountModal } from "@rainbow-me/rainbowkit";
 import {
+  BadgeCheck,
   ChevronDown,
   ClipboardList,
   Loader2,
   Settings,
+  Swords,
   WalletCards
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,6 +30,11 @@ const menuCollectionEditions = ["og", "tcg"] as const;
 export function WalletCollectionButton() {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  // My battles, Rewards and My comics together make up My Arena.
+  const inMyArena =
+    pathname === "/arena/me" ||
+    pathname.startsWith("/arena/me/") ||
+    pathname === "/arena/rewards";
   const { address, isConnected, status } = useAccount();
   const { openConnectModal } = useAnalyticsConnectModal("navigation");
   const { openAccountModal } = useAccountModal();
@@ -182,6 +189,26 @@ export function WalletCollectionButton() {
               </Link>
             );
           })}
+          <Link
+            to="/arena/me"
+            role="menuitem"
+            aria-current={inMyArena ? "page" : undefined}
+            className={accountLinkClass(inMyArena)}
+          >
+            <Swords aria-hidden="true" size={17} />
+            My Arena
+          </Link>
+          {environment.portalsEnabled && (
+            <Link
+              to="/grading/mine"
+              role="menuitem"
+              aria-current={pathname === "/grading/mine" ? "page" : undefined}
+              className={accountLinkClass(pathname === "/grading/mine")}
+            >
+              <BadgeCheck aria-hidden="true" size={17} />
+              My graded cards
+            </Link>
+          )}
           <Link
             to="/orders"
             role="menuitem"

@@ -203,6 +203,35 @@ async function connect(address) {
 const position = page.getByRole("region", {
   name: "Your leaderboard position"
 });
+const baseOnly = page.getByRole("switch", { name: "Base only", exact: true });
+// The switch and the address update after React renders, so wait for them.
+const switchIs = (checked) =>
+  page
+    .getByRole("switch", { name: "Base only", exact: true, checked })
+    .waitFor();
+const categoryIs = (category) =>
+  page.waitForURL((url) => url.searchParams.get("category") === category);
+const more = page.getByRole("button", {
+  name: "More Leaderboard metric",
+  exact: true
+});
+// Picks a score kind from the tabs, or from behind More when the tabs
+// don't all fit.
+async function chooseMetric(label) {
+  const tab = page.getByRole("button", { name: label, exact: true });
+  if (!(await tab.isVisible())) {
+    await more.click();
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+  }
+  await tab.click();
+  // The chosen kind is pressed and in view in the row of tabs.
+  await page
+    .getByRole("group", { name: "Leaderboard metric", exact: true })
+    .getByRole("button", { name: label, exact: true, pressed: true })
+    .waitFor();
+  if (await more.count())
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+}
 try {
   await page.goto(`${app.origin}/collector/${wallet}?edition=og`);
   const browse = page.getByRole("button", { name: "Browse only", exact: true });
@@ -220,17 +249,14 @@ try {
     .getByRole("link", { name: "Leaderboard", exact: true })
     .first()
     .click();
-  const categories = page.getByRole("navigation", {
-    name: "Leaderboard category"
-  });
-  await categories.waitFor();
-  assert.equal(await categories.getByRole("link").count(), 2);
-  assert.equal(
-    await categories
-      .getByRole("link", { name: "Yunipals OG" })
-      .getAttribute("aria-current"),
-    "page"
-  );
+  // The leaderboard opens on the Base rankings; the switch turns to OG.
+  await baseOnly.waitFor();
+  await switchIs(true);
+  assert.equal(new URL(page.url()).search, "");
+  await position.getByLabel("Rank 37", { exact: true }).waitFor();
+  await baseOnly.click();
+  await switchIs(false);
+  await categoryIs("og");
   await page.locator('a[href^="/collector/solana/"]').first().waitFor();
   assert.equal(
     await page.getByText("Exomon · Solana", { exact: true }).count(),
@@ -240,8 +266,10 @@ try {
     await page.getByRole("button", { name: "Base Score", exact: true }).count(),
     0
   );
+  // This test blocks the web font, so in the wider fallback font some
+  // score kinds may sit behind More even on a wide screen.
   for (const [, label, rank, score] of metrics) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    await chooseMetric(label);
     await position.getByLabel(`Rank ${rank}`, { exact: true }).waitFor();
     await position.getByText(score, { exact: true }).waitFor();
     assert.equal(await page.getByText("You", { exact: true }).count(), 1);
@@ -320,7 +348,7 @@ try {
   // definitions, pagination, refreshes and collector links.
   await page.goto(`${app.origin}/leaderboard`);
   await connect(wallet);
-  await page.getByRole("link", { name: "Yunipals Base", exact: true }).click();
+  await switchIs(true);
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByText("987", { exact: true }).waitFor();
   await position
@@ -362,20 +390,30 @@ try {
     .waitFor({ state: "detached" });
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   assert.ok(baseRequests.length > requestCount);
-  await page.getByRole("link", { name: "Yunipals OG", exact: true }).click();
+  await baseOnly.click();
   await position.getByLabel("Rank 1234", { exact: true }).waitFor();
   await position.getByText("12,345", { exact: true }).waitFor();
   await page.goBack();
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
-  await page
-    .getByRole("option", { name: "Monster count", exact: true })
-    .click();
+  await switchIs(true);
+  // On a phone the score kinds that don't fit move behind More.
+  await more.waitFor();
+  await more.click();
+  await page.keyboard.press("Escape");
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    await more.evaluate((button) => button === document.activeElement),
+    true,
+    "Escape returns focus to More"
+  );
+  await more.click();
+  await page.mouse.click(5, 5);
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  await chooseMetric("Monster count");
   await position.getByText("7", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("category"), "base");
-  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
-  await page.getByRole("option", { name: "Base Score", exact: true }).click();
+  await chooseMetric("Base Score");
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   assert.equal(
     await page.evaluate(
@@ -383,14 +421,15 @@ try {
     ),
     false
   );
-  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
-  await page.getByRole("option", { name: "Total rarity", exact: true }).click();
-  await page.getByRole("link", { name: "Yunipals OG", exact: true }).click();
+  await chooseMetric("Glitter count");
+  await chooseMetric("Total rarity");
+  await baseOnly.click();
+  await categoryIs("og");
   assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
-  await page.getByRole("link", { name: "Yunipals Base", exact: true }).click();
+  await baseOnly.click();
+  await categoryIs("base");
   assert.equal(new URL(page.url()).searchParams.get("metric"), "total-rarity");
-  await page.getByRole("combobox", { name: "Leaderboard metric" }).click();
-  await page.getByRole("option", { name: "Base Score", exact: true }).click();
+  await chooseMetric("Base Score");
   await position.getByLabel("Rank 37", { exact: true }).waitFor();
   await position.getByRole("link").click();
   const summary = page.getByRole("region", { name: "Base Score summary" });
@@ -453,12 +492,7 @@ try {
     .waitFor();
   await page.goto(`${app.origin}/leaderboard?chain=solana`);
   await page.locator('a[href^="/collector/solana/"]').first().waitFor();
-  assert.equal(
-    await page
-      .getByRole("link", { name: "Yunipals OG", exact: true })
-      .getAttribute("aria-current"),
-    "page"
-  );
+  await switchIs(false);
   const solanaLink = page.locator('a[href^="/collector/solana/"]').first();
   const solanaHref = await solanaLink.getAttribute("href");
   await solanaLink.click();

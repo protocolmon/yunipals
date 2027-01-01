@@ -206,3 +206,16 @@ summary {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
 }
+
+/* Home page pictures: the whole picture melts into the blurred copy of
+   itself behind it, with no hard edge. Two fades, kept where both agree. */
+.fade-edges {
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent),
+    linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent, #000 7%, #000 93%, transparent),
+    linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  mask-composite: intersect;
+}

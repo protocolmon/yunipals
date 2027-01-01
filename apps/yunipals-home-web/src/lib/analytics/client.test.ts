@@ -111,7 +111,12 @@ test("Exomon routes use collection labels and never expose Solana wallet or mint
   assert.equal(detail?.collection, "exomon");
   assert.equal(detail?.chain, "solana");
   assert.equal(JSON.stringify(detail).includes(address), false);
-  assert.equal(analyticsPage("/", "?chain=solana")?.collection, "exomon");
+  assert.equal(analyticsPage("/collection/exomon", "")?.collection, "exomon");
+  assert.deepEqual(analyticsPage("/", ""), { page: "home", route: "/" });
+  assert.equal(
+    analyticsPage("/collection/tcg", "")?.route,
+    "/collection/:view"
+  );
   assert.equal(analyticsPage("/leaderboard", "?chain=solana")?.chain, "solana");
 });
 
@@ -390,7 +395,7 @@ test("normalization and final payload allowlists exclude addresses, titles, inpu
   assert.equal(JSON.stringify(clean).includes(sensitive), false);
   assert.equal(clean.properties.route, "/collector/:address");
   assert.equal(
-    analyticsPage("/", "?collection=islands&owner=secret")?.collection,
+    analyticsPage("/collection/islands", "?owner=secret")?.collection,
     "islands"
   );
   assert.equal(analyticsPage("/race-lab", ""), null);

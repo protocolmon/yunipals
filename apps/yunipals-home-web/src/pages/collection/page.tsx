@@ -16,8 +16,7 @@ import {
   Navigate,
   useLocation,
   useNavigate,
-  useParams,
-  useSearchParams
+  useParams
 } from "react-router-dom";
 
 import { useAccount } from "wagmi";
@@ -85,13 +84,18 @@ import {
 } from "@/lib/yunipalsIndexer";
 
 import { boosterAddresses } from "@/lib/boosters";
-import { CollectionEmptyState } from "@/components/CollectionEmptyState";
+import {
+  CollectionEmptyState,
+  emptyStateButtonClass
+} from "@/components/CollectionEmptyState";
 import { CollectionEditionNav } from "@/components/CollectionEditionNav";
+import { TabsDivider } from "@/components/ui/segmented-tabs";
 import { parseTcgCollectionFilters } from "@/lib/tcgCollectionFilters";
 import { CollectionPackCard } from "@/components/CollectionPackCard";
 import { CollectionDailyPulls } from "@/components/CollectionDailyPulls";
 import { CollectionPackPagination } from "@/components/CollectionPackPagination";
 import { useBoosterCollectionCards } from "@/hooks/useBoosterCollectionCards";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import {
   collectionDefinitions,
   collectionEditionChains,
@@ -100,11 +104,19 @@ import {
   collectorHref,
   matchesOriginalEdition,
   collectionViewQuery,
+  editionAddress,
+  isPageWrittenAddress,
+  pageWrittenAddress,
   readSavedCollectionFilters,
   resolveCollectionQuery,
   saveCollectionFilters,
   type CollectionEdition
 } from "@/lib/collectionEdition";
+import {
+  collectionAddress,
+  collectionQueryFromAddress,
+  collectionViewFromPath
+} from "@/lib/collectionAddress";
 import {
   collectionGridIdentity,
   mergeCollectionGrid,
@@ -244,14 +256,47 @@ const COLLECTION_PRESENTATION: Record<
 function CollectionExplorer() {
   const { requestTradingConsent } = useTradingConsent();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const savedFilters = useMemo(
-    () => (searchParams.size ? null : readSavedCollectionFilters()),
-    [searchParams]
+  // The view lives in the address (/collection/tcg) and the filters in its
+  // query. The page works with one query, so the two are read together and
+  // written back through collectionAddress.
+  const { pathname, search, state: locationState } = useLocation();
+  const searchParams = useMemo(
+    () => collectionQueryFromAddress(pathname, search),
+    [pathname, search]
   );
+  // Addresses the page writes itself are marked, so clearing the last
+  // filter is not mistaken for arriving with none.
+  const setSearchParams = useCallback(
+    (query: URLSearchParams | string, options?: { replace?: boolean }) =>
+      navigate(collectionAddress(query), {
+        ...options,
+        state: pageWrittenAddress
+      }),
+    [navigate]
+  );
+  const writtenHere = isPageWrittenAddress(locationState);
+  const pathView = collectionViewFromPath(pathname);
+  // Arriving with no filters in the address reopens the view as it was
+  // last left.
+  const savedFilters = useMemo(() => {
+    if (
+      search ||
+      writtenHere ||
+      (pathView !== "og" && pathView !== "airdrop" && pathView !== "tcg")
+    )
+      return null;
+    const saved = readSavedCollectionFilters(pathView);
+    return saved && collectionEdition(new URLSearchParams(saved)) === pathView
+      ? saved
+      : null;
+  }, [search, writtenHere, pathView]);
   const editionFilters = useRef<Partial<Record<CollectionEdition, string>>>({});
   const collectionQuery = useMemo(
-    () => resolveCollectionQuery(searchParams, savedFilters),
+    () =>
+      resolveCollectionQuery(
+        savedFilters ? new URLSearchParams() : searchParams,
+        savedFilters
+      ),
     [searchParams, savedFilters]
   );
   const edition = collectionEdition(collectionQuery);
@@ -276,9 +321,11 @@ function CollectionExplorer() {
   useEffect(() => {
     editionFilters.current[edition] = canonicalSearch;
     saveCollectionFilters(canonicalSearch);
-    if (searchParams.toString() !== canonicalSearch)
+    // Compare addresses, not queries: the same view and filters can be
+    // written in a different order.
+    if (collectionAddress(canonicalSearch) !== `${pathname}${search}`)
       setSearchParams(canonicalSearch, { replace: true });
-  }, [canonicalSearch, edition, searchParams, setSearchParams]);
+  }, [canonicalSearch, edition, pathname, search, setSearchParams]);
   const filtersKey = collectionFiltersKey(filters);
   const visibleChains = useMemo(
     () => effectiveCollectionChains(filters),
@@ -314,6 +361,8 @@ function CollectionExplorer() {
     };
   }, [visibleChains, edition, definition]);
   const [lookup, setLookup] = useState("");
+  // A phone shows a shorter hint so it isn't cut off.
+  const wideSearch = useMediaQuery("(min-width: 640px)");
   const [lookupError, setLookupError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const { address } = useAccount();
@@ -352,7 +401,7 @@ function CollectionExplorer() {
     [setSearchParams, filters, edition]
   );
   const editionHref = (nextEdition: CollectionEdition) =>
-    `/?${editionFilters.current[nextEdition] ?? readSavedCollectionFilters(nextEdition) ?? `edition=${nextEdition}`}#collection`;
+    `${editionAddress(nextEdition, editionFilters.current[nextEdition])}#collection`;
 
   usePageMetadata(presentation.pageTitle, presentation.pageDescription);
 
@@ -727,7 +776,7 @@ function CollectionExplorer() {
                 ? "Listings are temporarily unavailable."
                 : isTcg && packCards.query.hasNextPage
                   ? "No matches in the loaded cards yet."
-                  : "No Yunipals match this combination."
+                  : "No Yunipals match these filters"
           }
           description={
             isTcg && !packCards.enabled
@@ -736,7 +785,7 @@ function CollectionExplorer() {
                 ? "Please try again shortly. Your filters are still applied."
                 : isTcg
                   ? "Remove a trait filter or load more cards to continue exploring."
-                  : "Try clearing a filter or choose another collection."
+                  : "Try removing a filter."
           }
           action={
             <button
@@ -746,9 +795,9 @@ function CollectionExplorer() {
                   ? refreshCatalog
                   : () => setFilters(clearCollectionFilters(filters))
               }
-              className="min-h-11 rounded-full bg-grape px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+              className={emptyStateButtonClass}
             >
-              {incompleteEmptyResults ? "Try again" : "Clear all filters"}
+              {incompleteEmptyResults ? "Try again" : "Clear filters"}
             </button>
           }
         />
@@ -790,7 +839,7 @@ function CollectionExplorer() {
                             canBuy={
                               Boolean(
                                 capabilities.data?.[token.chain]?.read &&
-                                  capabilities.data?.[token.chain]?.buy
+                                capabilities.data?.[token.chain]?.buy
                               ) && !capabilities.isError
                             }
                             onBuy={(order, trigger) =>
@@ -881,11 +930,11 @@ function CollectionExplorer() {
               {migrationNotice}
             </p>
           )}
-          <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <CollectionEditionNav
               edition={edition}
               href={editionHref}
-              className="mb-0 lg:shrink-0 lg:pt-1"
+              className="lg:shrink-0"
             />
             <form
               onSubmit={submitLookup}
@@ -911,7 +960,9 @@ function CollectionExplorer() {
                   }}
                   placeholder={
                     environment.exomonEnabled
-                      ? "Token ID, mint address, or name.eth"
+                      ? wideSearch
+                        ? "Token ID, mint address, or name.eth"
+                        : "ID, mint or name.eth"
                       : "2000, 0x…, or name.eth"
                   }
                   autoComplete="off"
@@ -935,6 +986,7 @@ function CollectionExplorer() {
               )}
             </form>
           </div>
+          <TabsDivider />
           <h2 ref={heading} tabIndex={-1} className="sr-only">
             {isTcg
               ? "Yunipals TCG collection"
@@ -1002,7 +1054,7 @@ function CollectionExplorer() {
 
 export function CollectionPage() {
   const { chain, tokenId } = useParams();
-  const { search, hash } = useLocation();
+  const { pathname, search, hash } = useLocation();
 
   if (chain === "base-islands" && tokenId) {
     return (
@@ -1013,10 +1065,18 @@ export function CollectionPage() {
     );
   }
 
+  // Old links chose Islands in the query; Islands have their own address now.
+  if (
+    !tokenId &&
+    collectionViewFromPath(pathname) !== "islands" &&
+    new URLSearchParams(search).get("collection") === "islands"
+  )
+    return <Navigate to={`${collectionAddress(search)}${hash}`} replace />;
+
   const islandsSelected =
     chain === "ethereum-islands" ||
     chain === "base-islands-v2" ||
-    (!tokenId && new URLSearchParams(search).get("collection") === "islands");
+    (!tokenId && collectionViewFromPath(pathname) === "islands");
 
   if (islandsSelected) {
     return (
@@ -1050,7 +1110,7 @@ export function CollectionPage() {
       />
     );
   }
-  if (!isIndexedChain(chain)) return <Navigate to="/" replace />;
+  if (!isIndexedChain(chain)) return <Navigate to="/collection" replace />;
 
   return <TokenDetail chain={chain} tokenId={tokenId} />;
 }

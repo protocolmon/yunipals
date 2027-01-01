@@ -35,10 +35,11 @@ try {
       : route.abort()
   );
   const visit = async (query) => {
-    await page.goto(`${app.origin}/?${query}`);
+    await page.goto(`${app.origin}/collection?${query}`);
     await page.locator("article").first().waitFor();
     assert.equal(
       await page
+        .getByRole("navigation", { name: "Yunipals collections", exact: true })
         .getByRole("link", { name: /^OG(?: Collection)?$/, exact: true })
         .getAttribute("aria-current"),
       "page"
@@ -48,10 +49,23 @@ try {
       0
     );
   };
+  // The address's chains, reading /collection/exomon as `chain=solana`:
+  // Solana on its own is the Exomon view, which has its own address.
+  const chains = () => {
+    const url = new URL(page.url());
+    return [
+      ...url.searchParams.getAll("chain"),
+      ...(url.pathname === "/collection/exomon" ? ["solana"] : [])
+    ];
+  };
   const waitQuery = async (key, value) =>
     page.waitForFunction(
-      ({ key, value }) =>
-        new URLSearchParams(location.search).get(key) === value,
+      ({ key, value }) => {
+        const query = new URLSearchParams(location.search);
+        if (location.pathname === "/collection/exomon")
+          query.append("chain", "solana");
+        return query.get(key) === value;
+      },
       { key, value }
     );
   const select = async (locator, option) => {
@@ -107,8 +121,10 @@ try {
   await chain("Ethereum");
   await page.waitForFunction(
     () =>
-      new URLSearchParams(location.search).getAll("chain").join(",") ===
-      "ethereum,solana"
+      [
+        ...new URLSearchParams(location.search).getAll("chain"),
+        ...(location.pathname === "/collection/exomon" ? ["solana"] : [])
+      ].join(",") === "ethereum,solana"
   );
 
   // A currency narrows to its chain at once; a range applies in it, and
@@ -119,9 +135,7 @@ try {
       .click();
   await price("ETH on Ethereum");
   await waitQuery("currency", "native");
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "ethereum"
-  ]);
+  assert.deepEqual(chains(), ["ethereum"]);
   assert.equal(await page.locator("dialog[open]").count(), 0, "no dialog");
   const priceMenu = await popover("Price", "Price");
   await priceMenu
@@ -139,8 +153,10 @@ try {
     .click();
   await page.waitForFunction(
     () =>
-      new URLSearchParams(location.search).getAll("chain").join(",") ===
-      "ethereum,solana"
+      [
+        ...new URLSearchParams(location.search).getAll("chain"),
+        ...(location.pathname === "/collection/exomon" ? ["solana"] : [])
+      ].join(",") === "ethereum,solana"
   );
 
   // For sale is one tap over every chain; a chain picked by hand afterwards
@@ -151,20 +167,13 @@ try {
     .getByRole("button", { name: "For sale", exact: true })
     .click();
   await waitQuery("sale", "listed");
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "ethereum",
-    "polygon",
-    "bnb"
-  ]);
+  assert.deepEqual(chains(), ["ethereum", "polygon", "bnb"]);
   await chain("Ethereum");
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();
   await waitQuery("sale", null);
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), [
-    "polygon",
-    "bnb"
-  ]);
+  assert.deepEqual(chains(), ["polygon", "bnb"]);
 
   // A price sort over every chain asks which currency, without choosing one.
   await visit("edition=og");
@@ -180,7 +189,7 @@ try {
     .click();
   await waitQuery("sort", "price-asc");
   assert.equal(new URL(page.url()).searchParams.get("currency"), "native");
-  assert.deepEqual(new URL(page.url()).searchParams.getAll("chain"), ["bnb"]);
+  assert.deepEqual(chains(), ["bnb"]);
   await question.waitFor({ state: "detached" });
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
@@ -203,10 +212,7 @@ try {
     .getByRole("button", { name: "For sale", exact: true })
     .click();
   await waitQuery("sale", "listed");
-  assert.equal(
-    new URL(page.url()).searchParams.getAll("chain").includes("solana"),
-    false
-  );
+  assert.equal(chains().includes("solana"), false);
   await page
     .getByRole("button", { name: "Remove sale and price filters" })
     .click();

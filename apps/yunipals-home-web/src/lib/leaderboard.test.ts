@@ -14,12 +14,30 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("legacy leaderboard links select the corresponding collection category", () => {
-  for (const query of ["", "chain=solana", "category=og"]) {
-    assert.equal(leaderboardCategory(new URLSearchParams(query)), "og");
+test("the leaderboard opens on Base, and OG links keep the OG rankings", () => {
+  for (const query of [
+    "",
+    "category=base",
+    "chain=base",
+    "metric=base-score",
+    "metric=total-rarity",
+    "category=other"
+  ]) {
+    assert.equal(
+      leaderboardCategory(new URLSearchParams(query)),
+      "base",
+      query
+    );
   }
-  for (const query of ["category=base", "chain=base", "metric=base-score"]) {
-    assert.equal(leaderboardCategory(new URLSearchParams(query)), "base");
+  for (const query of [
+    "category=og",
+    "chain=solana",
+    "chain=ethereum",
+    "chain=polygon",
+    "chain=bnb",
+    "category=og&chain=base"
+  ]) {
+    assert.equal(leaderboardCategory(new URLSearchParams(query)), "og", query);
   }
 });
 

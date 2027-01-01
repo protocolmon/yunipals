@@ -97,7 +97,7 @@ export function BoosterPackSection() {
           <article className="grid overflow-hidden rounded-card border border-line bg-white shadow-card md:grid-cols-2">
             <div className="flex items-center justify-center bg-gradient-to-br from-lavender/60 via-lavender/20 to-sky/40 px-8 py-10 sm:py-12">
               <ExpandablePackArtwork
-                image="/images/boosters/yunipals-pack-v1.png"
+                image="/images/boosters/yunipals-pack-v1.webp"
                 label="Yunipals booster pack"
                 alt="Lavender Yunipals booster pack featuring a blue Yunidragon with a golden spiral horn"
                 priority
@@ -178,7 +178,7 @@ export function BoosterPackSection() {
                   aria-hidden="true"
                 />
                 <ExpandablePackArtwork
-                  image="/images/boosters/yunipals-pack-v1.png"
+                  image="/images/boosters/yunipals-pack-v1.webp"
                   label="Yunipals booster pack"
                   alt="Sealed lavender Yunipals booster pack featuring a blue Yunidragon with a golden spiral horn"
                   priority

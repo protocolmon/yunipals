@@ -36,7 +36,7 @@ import {
 } from "@/lib/solanaIndexer";
 import { cn } from "@/lib/utils";
 
-const EXOMON_COLLECTION = "/?chain=solana";
+const EXOMON_COLLECTION = "/collection/exomon";
 const HIDDEN_TRAITS = [
   "rarity points",
   "rarity points capped",

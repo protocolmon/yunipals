@@ -17,7 +17,7 @@ export function TermsPage() {
 
   return (
     <main className="mx-auto min-h-[65vh] max-w-3xl px-5 py-12 sm:px-8">
-      <Link to="/" className="text-sm font-bold text-ethereum">
+      <Link to="/collection" className="text-sm font-bold text-ethereum">
         Back to collection
       </Link>
       <p className="mt-8 text-xs font-bold uppercase tracking-[0.2em] text-badge">
