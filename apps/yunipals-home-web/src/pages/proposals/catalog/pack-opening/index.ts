@@ -13,7 +13,7 @@ export const proposal: ProposalDefinition = {
   },
   publishedAt: "2026-11-11",
   status: "accepted",
-  cover: "/images/boosters/yunipals-pack-v1.png",
+  cover: "/images/boosters/yunipals-pack-v1.webp",
   optionCount: 11,
   Landing: lazy(() =>
     import("./Landing").then((module) => ({ default: module.Landing }))

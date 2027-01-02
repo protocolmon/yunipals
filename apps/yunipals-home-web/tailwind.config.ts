@@ -68,13 +68,18 @@ export default {
         drift: {
           "0%, 100%": { transform: "translate3d(0, 0, 0)" },
           "50%": { transform: "translate3d(10px, -8px, 0)" }
+        },
+        "fade-in": {
+          from: { opacity: "0", transform: "scale(1.02)" },
+          to: { opacity: "1", transform: "none" }
         }
       },
       animation: {
         "card-twinkle": "card-twinkle 2.2s ease-in-out infinite",
         "spell-orbit": "spell-orbit 12s linear infinite",
         float: "float 6s ease-in-out infinite",
-        drift: "drift 8s ease-in-out infinite"
+        drift: "drift 8s ease-in-out infinite",
+        "fade-in": "fade-in 400ms ease-out"
       }
     }
   },

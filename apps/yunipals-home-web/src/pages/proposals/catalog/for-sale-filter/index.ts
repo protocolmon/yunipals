@@ -2,6 +2,9 @@ import { lazy } from "react";
 
 import type { ProposalDefinition } from "../types";
 import avatar from "./avatar.webp";
+// The collection with For sale on, from the live site; the wallet address
+// in the account button is painted out.
+import cover from "./cover.webp";
 
 export const proposal: ProposalDefinition = {
   title: "Find what is for sale in one tap",
@@ -12,6 +15,7 @@ export const proposal: ProposalDefinition = {
     avatar
   },
   publishedAt: "2026-12-16",
+  cover,
   status: "accepted",
   optionCount: 3,
   Landing: lazy(() =>

@@ -4,16 +4,46 @@
     <loc>https://www.yunipals.com/</loc>
   </url>
   <url>
+    <loc>https://www.yunipals.com/collection</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/collection/og-base</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/collection/tcg</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/collection/islands</loc>
+  </url>
+  <url>
     <loc>https://www.yunipals.com/boosters</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/boosters/why-packs</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/adventures</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/grading</loc>
   </url>
   <url>
     <loc>https://www.yunipals.com/arena</loc>
   </url>
   <url>
+    <loc>https://www.yunipals.com/arena/comics</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/arena/rules</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/arena/rewards</loc>
+  </url>
+  <url>
     <loc>https://www.yunipals.com/leaderboard</loc>
   </url>
   <url>
-    <loc>https://www.yunipals.com/terms</loc>
+    <loc>https://www.yunipals.com/proposals</loc>
   </url>
   <url>
     <loc>https://www.yunipals.com/brandkit</loc>
@@ -22,6 +52,39 @@
     <loc>https://www.yunipals.com/contracts</loc>
   </url>
   <url>
+    <loc>https://www.yunipals.com/wrap</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/terms</loc>
+  </url>
+  <url>
     <loc>https://www.yunipals.com/privacy</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/collection-card</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/pack-opening</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/yunipal-page</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/collection-filters</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/for-sale-filter</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/site-navigation</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/proposals/site-artwork</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/grading/gifts</loc>
+  </url>
+  <url>
+    <loc>https://www.yunipals.com/leaderboard?category=og</loc>
   </url>
 </urlset>

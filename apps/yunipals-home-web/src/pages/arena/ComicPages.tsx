@@ -5,13 +5,14 @@ import { useAccount } from "wagmi";
 import { parseArenaComic } from "@protopals/yunipals-market-core/arenaComic";
 import { ComicReader } from "@/components/ComicReader";
 import { BackButton, FRAME, SHELL } from "@/components/detail/layout";
-import { CollectionEditionNav } from "@/components/CollectionEditionNav";
 import { QueryError, TokenGridSkeleton } from "@/components/QueryState";
 import { TokenArtwork } from "@/components/TokenArtwork";
 import { dialogButtonVariants } from "@/components/ui/dialog";
 import { useArenaDeployment, useArenaRequest } from "@/lib/arenaDeployment";
+import { shortAddress } from "@/lib/format";
 import { ArenaBattleReview } from "./live/ArenaBattleReview";
 import { arenaArtifactPath, type ArenaMediaStatus } from "@/lib/arenaMedia";
+import { ArenaConnectPrompt } from "./live/ArenaConnectPrompt";
 import { ArenaPageHeader } from "./live/ArenaPageHeader";
 
 type Media = ArenaMediaStatus;
@@ -85,7 +86,7 @@ export function ArenaComic({ id }: { id: string }) {
           : "Comic ready. Waiting for indexed confirmation of the NFT award and rewards."}
       </p>
       <Link className="font-semibold text-grape underline" to="/arena/rewards">
-        Rewards & claims
+        Rewards in My Arena
       </Link>
     </div>
   );
@@ -125,12 +126,19 @@ type ComicItem = {
   incarnation: string;
 };
 type ComicPage = { items: ComicItem[]; nextCursor: string | null };
-export function ArenaComicsCollection() {
+/*
+ * Every published comic, or with `mine` the comics in your own wallet under
+ * My Arena. The public page still honours an old `?owner=` link, with a way
+ * back to every comic.
+ */
+export function ArenaComicsCollection({ mine = false }: { mine?: boolean }) {
   const request = useArenaRequest(),
     deployment = useArenaDeployment();
   const { address } = useAccount();
-  const [params, setParams] = useSearchParams();
-  const owner = params.get("owner")?.toLowerCase();
+  const [params] = useSearchParams();
+  const owner = mine
+    ? address?.toLowerCase()
+    : params.get("owner")?.toLowerCase();
   const query = useInfiniteQuery({
     queryKey: ["arena-live", deployment.scope, "comics", owner],
     initialPageParam: undefined as string | undefined,
@@ -139,46 +147,55 @@ export function ArenaComicsCollection() {
         `/comics?${new URLSearchParams({ ...(owner ? { owner } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`
       ),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    enabled: !!deployment.apiUrl,
+    enabled: !!deployment.apiUrl && (!mine || !!owner),
     refetchInterval: 15000
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
-  return (
-    <main className="mx-auto max-w-6xl px-5 pb-20 pt-8">
-      <ArenaPageHeader
-        title="Arena Comics"
-        description="Every tournament becomes a four-page story. Collect the champion’s edition, or read any comic for free."
-      />
-      <CollectionEditionNav
-        comics
-        href={(edition) => `/?edition=${edition}#collection`}
-      />
-      <div className="mb-6 flex flex-wrap gap-3">
-        <button
-          className={dialogButtonVariants({
-            variant: owner ? "secondary" : "primary"
-          })}
-          onClick={() => setParams({})}
-        >
-          All comics
-        </button>
-        {address && (
-          <button
-            className={dialogButtonVariants({
-              variant: owner === address.toLowerCase() ? "primary" : "secondary"
-            })}
-            onClick={() => setParams({ owner: address.toLowerCase() })}
-          >
-            My comics
-          </button>
+  if (mine && (!deployment.apiUrl || !address))
+    return (
+      <main className="mx-auto max-w-6xl px-5 pb-20 pt-8 sm:pt-10">
+        <ArenaPageHeader
+          title="My comics"
+          description="The comic NFTs in your wallet. Each battle's champion receives its comic."
+          mine="comics"
+        />
+        {!deployment.apiUrl ? (
+          <p role="status" className="rounded-card border border-line p-6">
+            This Arena is being prepared.
+          </p>
+        ) : (
+          <ArenaConnectPrompt description="Connect your wallet to see the comics your champions have won." />
         )}
-        <Link
-          className={dialogButtonVariants({ variant: "secondary" })}
-          to="/arena"
+      </main>
+    );
+  return (
+    <main className="mx-auto max-w-6xl px-5 pb-20 pt-8 sm:pt-10">
+      {mine ? (
+        <ArenaPageHeader
+          title="My comics"
+          description="The comic NFTs in your wallet. Each battle's champion receives its comic."
+          mine="comics"
+        />
+      ) : (
+        <ArenaPageHeader
+          title="Arena Comics"
+          description="Every tournament becomes a four-page story. Collect the champion’s edition, or read any comic for free."
+        />
+      )}
+      {!mine && owner && (
+        <p
+          role="status"
+          className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line bg-white px-4 py-3 text-sm text-muted"
         >
-          Enter a battle
-        </Link>
-      </div>
+          Showing the comics of {shortAddress(owner)}.
+          <Link
+            to={`${deployment.basePath}/comics`}
+            className="rounded font-bold text-grape underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
+          >
+            Show all comics
+          </Link>
+        </p>
+      )}
       {query.isError ? (
         <QueryError onRetry={() => void query.refetch()} />
       ) : query.isPending && deployment.apiUrl ? (
@@ -197,13 +214,15 @@ export function ArenaComicsCollection() {
               The next story starts in the arena
             </h2>
             <p className="mt-3 text-muted">
-              {owner
-                ? "This wallet has no comic NFTs yet."
-                : "Published comics will appear here after their NFT awards are indexed."}
+              {mine
+                ? "Your wallet has no comic NFTs yet. Win a battle to receive its comic."
+                : owner
+                  ? "This wallet has no comic NFTs yet."
+                  : "Published comics will appear here after their NFT awards are indexed."}
             </p>
             <Link
               className="mt-5 inline-block font-bold text-grape underline"
-              to="/arena"
+              to={deployment.basePath}
             >
               Choose your fighter
             </Link>

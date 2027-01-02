@@ -109,7 +109,7 @@ function OpeningRun(
   const ownCollection = Boolean(
     recipient && address?.toLowerCase() === recipient.toLowerCase()
   );
-  const packImage = props.packImage ?? "/images/boosters/yunipals-pack-v1.png";
+  const packImage = props.packImage ?? "/images/boosters/yunipals-pack-v1.webp";
   const [phase, setPhase] = useState<Phase>("opening");
   const [hint, setHint] = useState("");
   const [cardIndex, setCardIndex] = useState(0);
@@ -479,7 +479,7 @@ function OpeningRun(
                   to={
                     recipient && !demo
                       ? collectorHref(recipient, "tcg")
-                      : "/?edition=tcg#collection"
+                      : "/collection/tcg#collection"
                   }
                 >
                   {ownCollection

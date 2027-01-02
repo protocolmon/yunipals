@@ -225,7 +225,13 @@ try {
   assert.equal(requests.length - beforeSearch, 1);
   assert.ok((await hrefs()).every((href) => href.endsWith("/32")));
   await page.getByRole("searchbox").fill("no such creature");
-  await page.getByText("No matches", { exact: true }).waitFor();
+  await page
+    .getByRole("heading", { name: "No Yunipals match these filters" })
+    .waitFor();
+  await page
+    .locator("main")
+    .getByRole("button", { name: "Clear filters", exact: true })
+    .waitFor();
   await page.goBack();
   await expectCards(3);
   assert.equal(await page.getByRole("searchbox").inputValue(), "32");

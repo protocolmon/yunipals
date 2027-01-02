@@ -22,7 +22,7 @@ export function arenaStatusLabel(t: ArenaTournamentSummary) {
       ? "Comic ready · payouts unlocked"
       : t.videoReady
         ? "Comic ready · payouts unlocking"
-        : "Video in production";
+        : "Comic in production";
   if (t.phase === "resolving") return "Referee deciding";
   if (t.phase === "strategies") return "Strategies open";
   return `Gathering fighters · ${t.fighters.length}/4`;

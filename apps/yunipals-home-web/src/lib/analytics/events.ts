@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { analyticsCountry, analyticsWalletId } from "@/lib/analytics/identity";
+import { collectionViewFromPath } from "@/lib/collectionAddress";
 
 export const analyticsChainSchema = z.enum([
   "ethereum",
@@ -34,6 +35,7 @@ export const analyticsOnchainAction = z.enum([
 const onchain = { action: analyticsOnchainAction, chain: analyticsChainSchema };
 const collection = z.enum(["yunipals", "islands", "exomon"]);
 const page = z.enum([
+  "home",
   "collection",
   "collectible",
   "collector",
@@ -76,6 +78,8 @@ export const analyticsEventSchemas = {
     page,
     route: z.enum([
       "/",
+      "/collection",
+      "/collection/:view",
       "/collection/:chain/:tokenId",
       "/collection/:tokenId",
       "/collector/:address",
@@ -269,14 +273,17 @@ export function analyticsPage(
   if (pathname === "/contracts")
     return { page: "contracts", route: "/contracts" };
   if (pathname === "/brandkit") return { page: "brandkit", route: "/brandkit" };
-  if (!parts.length)
+  if (!parts.length) return { page: "home", route: "/" };
+  const view = collectionViewFromPath(pathname);
+  if (view)
     return {
       page: "collection",
-      route: "/",
+      route: view === "og" ? "/collection" : "/collection/:view",
       collection:
-        params.get("collection") === "islands"
+        view === "islands"
           ? "islands"
-          : params.getAll("chain").join(",") === "solana"
+          : view === "exomon" ||
+              (view === "og" && params.getAll("chain").join(",") === "solana")
             ? "exomon"
             : "yunipals"
     };

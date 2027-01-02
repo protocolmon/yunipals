@@ -237,7 +237,7 @@ export function OrderRecoveryPage() {
   }
   return (
     <main className="mx-auto min-h-[60vh] max-w-4xl px-5 py-12 sm:px-8">
-      <Link to="/" className="text-sm font-bold text-ethereum">
+      <Link to="/collection" className="text-sm font-bold text-ethereum">
         Back to collection
       </Link>
       <Link to="/orders" className="ml-5 text-sm font-bold text-ethereum">

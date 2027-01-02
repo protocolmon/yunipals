@@ -43,7 +43,7 @@ const count = (n) =>
     n
   );
 try {
-  await page.goto(app.origin);
+  await page.goto(`${app.origin}/collection`);
   const browse = page.getByRole("button", { name: "Browse only", exact: true });
   if (await browse.isVisible()) await browse.click();
   await page
@@ -75,7 +75,7 @@ try {
   assert(!new URL(page.url()).searchParams.has("excludeChain"));
   await page.reload();
   assert(!new URL(page.url()).searchParams.has("excludeChain"));
-  await page.goto(app.origin);
+  await page.goto(`${app.origin}/collection`);
   await count(24);
   assert(
     !new URL(page.url()).searchParams.has("excludeChain"),
@@ -86,7 +86,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("chain"), "base");
   await page.getByRole("button", { name: "Exclude Base", exact: true }).click();
   await page
-    .getByText("No Yunipals match this combination.", { exact: false })
+    .getByText("No Yunipals match these filters", { exact: false })
     .waitFor();
   await page
     .getByRole("button", { name: "Remove Base exclusion", exact: true })
@@ -97,12 +97,12 @@ try {
     .click();
   await count(12);
   assert.equal(new URL(page.url()).searchParams.get("excludeChain"), "solana");
-  await page.goto(`${app.origin}/?edition=og&chain=base&excludeChain=base`);
+  await page.goto(`${app.origin}/collection?chain=base&excludeChain=base`);
   await page
-    .getByText("No Yunipals match this combination.", { exact: false })
+    .getByText("No Yunipals match these filters", { exact: false })
     .waitFor();
   assert.equal(await cards.count(), 0);
-  await page.goto(`${app.origin}/?edition=tcg`);
+  await page.goto(`${app.origin}/collection/tcg`);
   assert(!new URL(page.url()).searchParams.has("excludeChain"));
   await page.goto(`${app.origin}/collection/base/1`);
   await page
@@ -130,7 +130,9 @@ try {
     0
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${app.origin}/?excludeChain=base&excludeChain=polygon`);
+  await page.goto(
+    `${app.origin}/collection?excludeChain=base&excludeChain=polygon`
+  );
   await count(24);
   assert(
     await page.evaluate(

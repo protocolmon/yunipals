@@ -714,7 +714,7 @@ try {
         const offer = page.locator("#booster-packs article").first();
         await offer.waitFor();
         const art = offer.locator(
-          'img[src="/images/boosters/yunipals-pack-v1.png"]'
+          'img[src="/images/boosters/yunipals-pack-v1.webp"]'
         );
         await art.evaluate((image) => image.decode());
         assert(

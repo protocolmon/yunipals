@@ -131,7 +131,7 @@ export function YpalWrapPage() {
             className="group flex items-center gap-4 rounded-card border border-lavender/40 bg-lavender/10 p-4 transition-colors hover:bg-lavender/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-grape"
           >
             <img
-              src="/images/boosters/yunipals-pack-v1.png"
+              src="/images/boosters/yunipals-pack-v1.webp"
               alt="Yunipals booster pack"
               width={48}
               height={72}

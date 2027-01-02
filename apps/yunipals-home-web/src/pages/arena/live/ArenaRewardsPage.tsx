@@ -106,7 +106,7 @@ export function ArenaRewardsPage() {
       <ArenaPageHeader
         title="Rewards & claims"
         description="Your winnings, hosting rewards and refunds. Check your balance and claim it to your wallet."
-        section="rewards"
+        mine="rewards"
       />
       {!deployment.apiUrl ? (
         <p role="status" className="rounded-card border border-line p-6">

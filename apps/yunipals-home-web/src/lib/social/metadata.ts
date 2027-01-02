@@ -1,6 +1,19 @@
+import {
+  collectionAddress,
+  collectionQueryFromAddress,
+  collectionViewFromPath,
+  collectionViewPaths,
+  exomonCollectionRedirect,
+  isOldCollectionLink,
+  oldCollectionLinkTarget
+} from "../collectionAddress";
+import { leaderboardCategory } from "../leaderboard";
 import { proposalPreviews } from "./proposals";
 
 export const DEFAULT_TITLE = "Yunipals — Explore the Collection";
+const HOME_TITLE = "Yunipals — Collect, battle and explore";
+const HOME_DESCRIPTION =
+  "Collect the original Yunipals, battle in the Arena and explore the islands Yunipals call home.";
 export const DEFAULT_DESCRIPTION =
   "Explore Yunipals across Ethereum, Base, Polygon, and BNB Chain. Discover traits, rarity, token histories, and collector profiles.";
 export const TEMPLATE_VERSION = "2";
@@ -75,6 +88,7 @@ export const socialCards = {
 
 export const staticPages = [
   "/",
+  ...Object.values(collectionViewPaths),
   "/boosters",
   "/boosters/why-packs",
   "/adventures",
@@ -84,6 +98,7 @@ export const staticPages = [
   "/arena/rules",
   "/arena/rewards",
   "/arena/me",
+  "/arena/me/comics",
   "/leaderboard",
   "/proposals",
   "/brandkit",
@@ -109,6 +124,27 @@ export const staticPages = [
 ];
 
 export type SocialCard = keyof typeof socialCards;
+
+/** Addresses that are pages of their own, beyond the static list. */
+const extraSitemapPages = ["/leaderboard?category=og"];
+
+/**
+ * The addresses search engines should index: each one a page of its own,
+ * with no redirect and no other canonical address. Old links that now lead
+ * to a new address stay out.
+ */
+export function sitemapPaths(config: SocialConfig) {
+  return [...new Set([...staticPages, ...extraSitemapPages])].filter((path) => {
+    const url = new URL(path, config.siteOrigin);
+    const page = resolvePageMetadata(url, config);
+    return (
+      page.status === 200 &&
+      !page.redirect &&
+      page.robots === "index, follow" &&
+      page.canonical === url.href
+    );
+  });
+}
 export type SocialConfig = {
   siteOrigin: string;
   exomonEnabled: boolean;
@@ -158,38 +194,34 @@ export function resolvePageMetadata(
     /(?:^\/orders(?:\/|$)|^\/settings$|\/(?:setup|admin|airdrop|studio|pilot|hosting|me|mine)(?:\/|$)|^\/arena-lab$)/.test(
       path
     );
-  if (path === "/collection") redirect = `/${input.search}`;
+  // The collection used to live at `/`: its old links lead to its new
+  // addresses.
+  if (path === "/" && isOldCollectionLink(input.search))
+    redirect = oldCollectionLinkTarget(input.search);
   if (path === "/portals" || path.startsWith("/portals/"))
     redirect = `${path.replace(/^\/portals/, "/grading")}${input.search}`;
-  if (path === "/exomon" && config.exomonEnabled) redirect = "/?chain=solana";
+  if (path === "/exomon" && config.exomonEnabled)
+    redirect = exomonCollectionRedirect(input.search);
   const legacy = /^\/collection\/([0-9]+)$/.exec(path);
   if (legacy) redirect = `/collection/ethereum/${legacy[1]}${input.search}`;
   if (path.startsWith("/collection/base-islands/"))
     redirect = `${path.replace("/base-islands/", "/base-islands-v2/")}${input.search}`;
-  if (path === "/" || path === "/collection" || path === "/exomon") {
+  const view = collectionViewFromPath(path);
+  // A view named in the query (/collection?edition=tcg) moves to its path.
+  if (view && !redirect) {
+    const target = collectionAddress(
+      collectionQueryFromAddress(path, input.search)
+    );
+    if (target.split("?")[0] !== path) redirect = target;
+  }
+  if (view) {
     card =
-      query.get("collection") === "islands"
-        ? "islands"
-        : query.get("edition") === "tcg"
-          ? "tcg"
-          : query.get("edition") === "airdrop" ||
-              (query.getAll("chain").length > 0 &&
-                query.getAll("chain").every((v) => v === "base"))
-            ? "airdrop"
-            : config.exomonEnabled &&
-                (path === "/exomon" ||
-                  query.getAll("chain").join(",") === "solana")
-              ? "exomon"
-              : "collection";
-    const variant =
-      card === "islands"
-        ? "?collection=islands"
-        : card === "exomon"
-          ? "?chain=solana"
-          : card === "tcg" || card === "airdrop"
-            ? `?edition=${card}`
-            : "";
-    canonicalPath = `/${variant}`;
+      view === "og"
+        ? "collection"
+        : view === "exomon" && !config.exomonEnabled
+          ? "collection"
+          : view;
+    canonicalPath = collectionViewPaths[card === "collection" ? "og" : view];
   } else if (path === "/adventures" || path.startsWith("/adventures/"))
     card = "tcg";
   else if (path.startsWith("/boosters")) card = "boosters";
@@ -198,12 +230,8 @@ export function resolvePageMetadata(
   else if (path.startsWith("/arena")) card = "arena";
   else if (path === "/leaderboard") {
     card = "leaderboard";
-    if (
-      query.get("category") === "base" ||
-      query.get("chain") === "base" ||
-      query.get("metric") === "base-score"
-    )
-      canonicalPath += "?category=base";
+    // The Base rankings live at the bare address, the OG ones beside it.
+    if (leaderboardCategory(query) === "og") canonicalPath += "?category=og";
   } else if (path.startsWith("/collector/")) card = "collector";
   else if (path.startsWith("/proposals")) card = "proposals";
   else if (path === "/brandkit") card = "brandkit";
@@ -242,7 +270,8 @@ export function resolvePageMetadata(
       id: graded[2]
     };
     card = "grading";
-  } else if (/^\/(?:collection|monsters)\//.test(path) || graded) status = 404;
+  } else if ((/^\/(?:collection|monsters)\//.test(path) && !view) || graded)
+    status = 404;
   const adventure = /^\/adventures\/cards\/([^/]+)$/.exec(path);
   const adventureCardId =
     adventure && validTokenId(adventure[1]) ? adventure[1] : undefined;
@@ -269,6 +298,10 @@ export function resolvePageMetadata(
       .filter(Boolean)
       .map((s) => s[0].toUpperCase() + s.slice(1))
       .join(" · ")} — Yunipals`;
+  if (path === "/") {
+    title = HOME_TITLE;
+    description = HOME_DESCRIPTION;
+  }
   if (asset) {
     const label =
       asset.kind === "portal-token"

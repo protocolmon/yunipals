@@ -911,7 +911,7 @@ try {
     .scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const image = document.querySelector(
-      'img[src="/images/boosters/yunipals-pack-v1.png"]'
+      'img[src="/images/boosters/yunipals-pack-v1.webp"]'
     );
     return image?.complete && image.naturalWidth > 0;
   });

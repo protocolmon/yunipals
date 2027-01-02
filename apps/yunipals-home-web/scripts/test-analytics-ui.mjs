@@ -221,7 +221,7 @@ try {
     1
   );
   tests.push("Successful detail view emits one collectible event");
-  await page.goto(`${app.origin}/`);
+  await page.goto(`${app.origin}/collection`);
   await page
     .getByLabel("Token ID, wallet, or ENS name", { exact: true })
     .fill(sensitive);

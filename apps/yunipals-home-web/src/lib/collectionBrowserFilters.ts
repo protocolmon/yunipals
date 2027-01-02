@@ -236,20 +236,3 @@ export function countCollectionFilters(filters: CollectionFilters) {
     (filters.originalOnly || filters.sequenceMin || filters.sequenceMax ? 1 : 0)
   );
 }
-
-/** Old Exomon links used rarityMin/Max for capped rarity. Preserve that meaning. */
-export function exomonCollectionRedirect(search: string) {
-  const params = new URLSearchParams(search);
-  params.delete("chain");
-  params.delete("excludeChain");
-  params.delete("collection");
-  params.append("chain", "solana");
-  for (const bound of ["Min", "Max"]) {
-    const value = params.get(`rarity${bound}`);
-    if (value !== null) {
-      params.set(`rarityCapped${bound}`, value);
-      params.delete(`rarity${bound}`);
-    }
-  }
-  return `/?${params}`;
-}

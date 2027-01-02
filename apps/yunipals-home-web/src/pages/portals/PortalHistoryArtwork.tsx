@@ -42,7 +42,7 @@ export function PortalHistoryArtwork({
         width={720}
         height={1360}
         loading={priority ? "eager" : "lazy"}
-        fetchPriority={priority ? "high" : "auto"}
+        {...{ fetchpriority: priority ? "high" : "auto" }}
         decoding="async"
         onLoad={() => setLoaded(source)}
         onError={() =>

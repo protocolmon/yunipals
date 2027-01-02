@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   injectMetadata,
   metadataHtml,
   resolvePageMetadata,
+  sitemapPaths,
   validTokenId
 } from "./metadata";
+import { proposalPreviews } from "./proposals";
 
 const config = {
   siteOrigin: "https://example.test",
@@ -19,35 +21,82 @@ const resolve = (path: string) =>
 
 test("collection variants have distinct images and stable canonical URLs", () => {
   const paths = [
-    "/",
-    "/?edition=tcg",
-    "/?edition=airdrop",
-    "/?collection=islands",
-    "/?chain=solana"
+    "/collection",
+    "/collection/tcg",
+    "/collection/og-base",
+    "/collection/islands",
+    "/collection/exomon"
   ];
   assert.equal(new Set(paths.map((p) => resolve(p).image)).size, paths.length);
+  for (const path of paths) assert.equal(resolve(path).status, 200, path);
   assert.equal(
-    resolve("/?edition=tcg&sort=rarity-desc&utm_source=test").canonical,
-    "https://example.test/?edition=tcg"
-  );
-  assert.equal(
-    resolve("/?chain=base").canonical,
-    "https://example.test/?edition=airdrop"
+    resolve("/collection/tcg?sort=rarity-desc&utm_source=test").canonical,
+    "https://example.test/collection/tcg"
   );
   assert.equal(
     resolve("/leaderboard?chain=solana&other=x").canonical,
+    "https://example.test/leaderboard?category=og"
+  );
+  assert.equal(
+    resolve("/leaderboard?category=base&metric=total-rarity").canonical,
+    "https://example.test/leaderboard"
+  );
+  assert.equal(
+    resolve("/leaderboard").canonical,
     "https://example.test/leaderboard"
   );
 });
 
+test("the home page has its own title and no collection redirect", () => {
+  const home = resolve("/");
+  assert.equal(home.status, 200);
+  assert.equal(home.redirect, undefined);
+  assert.equal(home.title, "Yunipals — Collect, battle and explore");
+  assert.equal(home.canonical, "https://example.test/");
+  assert.equal(resolve("/?utm_source=test").redirect, undefined);
+  assert.equal(
+    resolve("/?utm_source=test&fbclid=x&ref=discord").redirect,
+    undefined
+  );
+});
+
 test("legacy aliases preserve navigation and point to the current routes", () => {
-  assert.equal(resolve("/collection?edition=tcg").redirect, "/?edition=tcg");
+  // The collection used to live at `/`.
+  assert.equal(resolve("/?edition=tcg").redirect, "/collection/tcg");
+  assert.equal(
+    resolve("/?edition=tcg&sort=rarity-desc").redirect,
+    "/collection/tcg?sort=rarity-desc"
+  );
+  assert.equal(
+    resolve("/?chain=base").redirect,
+    "/collection/og-base?chain=base"
+  );
+  assert.equal(
+    resolve("/?collection=islands&owner=0xabc").redirect,
+    "/collection/islands?owner=0xabc"
+  );
+  assert.equal(resolve("/?chain=solana").redirect, "/collection/exomon");
+  assert.equal(resolve("/collection?edition=tcg").redirect, "/collection/tcg");
+  assert.equal(resolve("/exomon").redirect, "/collection/exomon");
+  assert.equal(
+    resolve(
+      "/exomon?rarityMin=50&rarityMax=80&t.Type=Exodragon&sort=rarity-asc"
+    ).redirect,
+    "/collection/exomon?t.Type=Exodragon&sort=rarity-asc&rarityCappedMin=50&rarityCappedMax=80"
+  );
   assert.equal(resolve("/collection/123").redirect, "/collection/ethereum/123");
   assert.equal(resolve("/portals/cards/123").redirect, "/grading/cards/123");
   assert.equal(
     resolve("/collection/base-islands/12").redirect,
     "/collection/base-islands-v2/12"
   );
+  // With Exomon off the app itself leads on to the collection.
+  const exomonOff = resolvePageMetadata(
+    new URL("/collection/exomon", config.siteOrigin),
+    { ...config, exomonEnabled: false }
+  );
+  assert.equal(exomonOff.redirect, undefined);
+  assert.equal(exomonOff.canonical, "https://example.test/collection");
 });
 
 test("detail URLs validate uint256 IDs, collections and Solana feature gating", () => {
@@ -154,7 +203,6 @@ test("direct gift links serve the application without putting claim secrets in m
   }
 });
 
-
 test("comic arena direct links retain their routes and return page metadata", () => {
   for (const path of [
     "/arena",
@@ -163,6 +211,7 @@ test("comic arena direct links retain their routes and return page metadata", ()
     "/arena/comics/1",
     "/arena/rules",
     "/arena/me",
+    "/arena/me/comics",
     "/arena/rewards"
   ]) {
     const page = resolve(path);
@@ -190,4 +239,59 @@ test("retired arena modes and invalid battle or comic IDs return not found", () 
     assert.equal(page.status, 404, path);
     assert.equal(page.redirect, undefined, path);
   }
+});
+
+test("the sitemap lists each page at its own address and leaves old links out", () => {
+  const paths = sitemapPaths(config);
+  for (const path of [
+    "/",
+    "/collection",
+    "/collection/og-base",
+    "/collection/tcg",
+    "/collection/islands",
+    "/collection/exomon",
+    "/leaderboard",
+    "/leaderboard?category=og",
+    "/adventures",
+    "/arena/comics",
+    "/proposals",
+    "/proposals/site-artwork"
+  ])
+    assert.ok(paths.includes(path), path);
+  for (const path of [
+    "/?edition=tcg",
+    "/?edition=airdrop",
+    "/?collection=islands",
+    "/?chain=solana",
+    "/leaderboard?chain=solana",
+    "/settings",
+    "/orders"
+  ])
+    assert.ok(!paths.includes(path), path);
+  for (const path of paths) {
+    const page = resolve(path);
+    assert.equal(page.redirect, undefined, path);
+    assert.equal(page.canonical, new URL(path, config.siteOrigin).href, path);
+  }
+  assert.ok(
+    !sitemapPaths({ ...config, exomonEnabled: false }).includes(
+      "/collection/exomon"
+    )
+  );
+});
+
+test("every proposal folder has a preview entry, and every entry a folder", () => {
+  const catalog = new URL("../../pages/proposals/catalog/", import.meta.url);
+  const folders = readdirSync(catalog, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        existsSync(new URL(`${entry.name}/index.ts`, catalog))
+    )
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(Object.keys(proposalPreviews).sort(), folders);
+  for (const slug of folders)
+    assert.equal(resolve(`/proposals/${slug}`).status, 200, slug);
+  assert.equal(resolve("/proposals/retired-idea").status, 404);
 });

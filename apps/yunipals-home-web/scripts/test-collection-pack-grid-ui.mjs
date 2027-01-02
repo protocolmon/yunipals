@@ -249,7 +249,7 @@ const originalVisible = (chain) =>
 const editions = () =>
   page.getByRole("navigation", { name: "Yunipals collections", exact: true });
 try {
-  await page.goto(app.href);
+  await page.goto(new URL("/collection", app).href);
   const browseOnly = page.getByRole("button", {
     name: "Browse only",
     exact: true
@@ -290,7 +290,7 @@ try {
     "public OG, airdrop and TCG membership; same token ID stays distinct; numeric TCG pagination"
   );
 
-  await page.goto(`${app.origin}/?edition=tcg&t.Type=Yuniturtle`);
+  await page.goto(`${app.origin}/collection/tcg?t.Type=Yuniturtle`);
   await page
     .getByText("No matches in the loaded cards yet.", { exact: true })
     .waitFor();
@@ -417,8 +417,7 @@ try {
     "OG",
     "OG Base",
     "TCG",
-    "Islands",
-    "Comics"
+    "Islands"
   ]);
   assert.ok(
     await page.evaluate(
@@ -450,6 +449,7 @@ try {
   assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
     "My OG collection",
     "My TCG collection",
+    "My Arena",
     "My orders",
     "Wallet settings"
   ]);

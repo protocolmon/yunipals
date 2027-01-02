@@ -39,7 +39,7 @@ export function BoosterPhilosophyPage() {
                 </p>
               </div>
               <img
-                src="/images/boosters/yunipals-pack-v1.png"
+                src="/images/boosters/yunipals-pack-v1.webp"
                 alt="Lavender Yunipals pack featuring a blue Yunidragon"
                 width={1024}
                 height={1536}

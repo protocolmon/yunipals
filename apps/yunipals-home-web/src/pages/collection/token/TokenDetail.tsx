@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
+import { collectionAddress } from "@/lib/collectionAddress";
 import { TokenArtwork } from "@/components/TokenArtwork";
 import { TokenVersionInfo } from "@/components/TokenVersions";
 import { OrderCancellationDialog } from "@/components/marketplace/OrderCancellationDialog";
@@ -302,7 +303,7 @@ function YunipalPage({
   return (
     <main ref={pageRef} tabIndex={-1} className={cn(SHELL, "outline-none")}>
       <article className={FRAME}>
-        <BackButton fallback={`/?chain=${token.chain}`} />
+        <BackButton fallback={collectionAddress(`chain=${token.chain}`)} />
 
         <div className={cn(COLUMNS, "mt-5")}>
           <div
@@ -514,7 +515,7 @@ export function TokenDetail({
 
   const backToCollection = (
     <Link
-      to={`/?chain=${chain}`}
+      to={collectionAddress(`chain=${chain}`)}
       className={cn(PILL, "border border-ink/15 bg-white text-ink")}
     >
       Back to the collection

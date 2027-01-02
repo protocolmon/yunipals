@@ -9,7 +9,7 @@ const steps = [
   "Confirm entry",
   "Wait for opponents",
   "Submit strategy",
-  "Watch battle"
+  "Read comic"
 ];
 
 export function ArenaJourney({
@@ -59,9 +59,9 @@ export function ArenaJourney({
   const description =
     tournament.phase === "open"
       ? entered
-        ? "Wait for all four fighters and the island to be ready. Then return to My battles to submit your strategy."
+        ? "Wait for all four fighters and the island to be ready. Then return to My battles in My Arena to submit your strategy."
         : full
-          ? "All four slots are taken. Choose another battle from Join a battle, or follow this one here."
+          ? "All four slots are taken. Choose another battle under Battles, or follow this one here."
           : confirming
             ? "Follow the wallet prompts for approval and entry. Wait for your entry to be confirmed here before leaving."
             : "Four fighters share each battle. Choose one below; other players can fill the remaining slots."
@@ -72,8 +72,8 @@ export function ArenaJourney({
             : "Review the island below, then use Plan your battle to submit before the deadline."
           : "Entry is closed for this battle. You can follow its progress here."
         : tournament.phase === "resolving"
-          ? "The result comes first, followed by the battle film. Check back here to watch."
-          : "Reveal the result and watch the film below when it is available.";
+          ? "The result comes first, followed by the four-page comic. Check back here to read it."
+          : "Reveal the result and read the comic below when it is available.";
 
   return (
     <section aria-label="Battle steps" className="my-6">

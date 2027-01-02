@@ -1,5 +1,6 @@
 import type { IndexedChain } from "@protopals/yunipals-market-core/collectionTypes";
 
+import { collectionAddress } from "@/lib/collectionAddress";
 import { marketplaceChains } from "@/lib/marketplace/registry";
 import { environment } from "@/environment";
 import type { CollectionChain } from "@/lib/collectionBrowserFilters";
@@ -153,16 +154,30 @@ export function resolveCollectionQuery(
   );
 }
 
+// Exomon uses the OG data model but has its own address and preferences.
+type CollectionPreferenceView = CollectionEdition | "exomon";
+
+export function collectionPreferenceView(
+  query: URLSearchParams
+): CollectionPreferenceView {
+  const edition = collectionEdition(query);
+  const chains = query.getAll("chain");
+  return edition === "og" && chains.length === 1 && chains[0] === "solana"
+    ? "exomon"
+    : edition;
+}
+
 export function readEditionPreferences(
   key: string,
   previousKeys: string[],
-  edition?: CollectionEdition,
+  edition?: CollectionPreferenceView,
   scope: CollectionScope = "public"
 ) {
   try {
     const keys = edition
       ? [
           `${key}.${edition}`,
+          ...(edition === "exomon" ? [`${key}.og`] : []),
           key,
           ...previousKeys.flatMap((previous) => [
             `${previous}.${edition}`,
@@ -174,8 +189,8 @@ export function readEditionPreferences(
     for (const candidate of keys) {
       const saved = localStorage.getItem(candidate);
       if (!saved || saved.length > 4096) continue;
-      const query = new URLSearchParams(saved);
-      if (edition && collectionEdition(query) !== edition) continue;
+      const query = collectionViewQuery(new URLSearchParams(saved), scope);
+      if (edition && collectionPreferenceView(query) !== edition) continue;
       if (
         candidate !== key &&
         !candidate.startsWith(`${key}.`) &&
@@ -183,7 +198,7 @@ export function readEditionPreferences(
         query.get("sort") === "token-id-asc"
       )
         query.delete("sort");
-      return collectionViewQuery(query, scope).toString();
+      return query.toString();
     }
   } catch {
     // Shared URLs remain usable when storage is unavailable.
@@ -199,7 +214,7 @@ export function saveEditionPreferences(
   try {
     const normalized = collectionViewQuery(new URLSearchParams(query), scope);
     localStorage.setItem(
-      `${key}.${collectionEdition(normalized)}`,
+      `${key}.${collectionPreferenceView(normalized)}`,
       normalized.toString()
     );
     localStorage.setItem(key, normalized.toString());
@@ -208,12 +223,41 @@ export function saveEditionPreferences(
   }
 }
 
-export function readSavedCollectionFilters(edition?: CollectionEdition) {
+/**
+ * Navigation state on the addresses a collection page writes itself. Saved
+ * filters reopen only on arrival, so clearing the last filter on the page
+ * leaves it cleared instead of bringing the saved filters back.
+ */
+export const pageWrittenAddress = { collectionFilters: "written" } as const;
+
+export function isPageWrittenAddress(state: unknown) {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as { collectionFilters?: unknown }).collectionFilters === "written"
+  );
+}
+
+export function readSavedCollectionFilters(edition?: CollectionPreferenceView) {
   return readEditionPreferences(
     collectionFilterStorageKey,
     ["yunipals.collection.filters.v2", "yunipals.collection.filters.v1"],
     edition
   );
+}
+
+/**
+ * An edition's address, with the filters it was last left with when they
+ * belong to that edition.
+ */
+export function editionAddress(edition: CollectionEdition, current?: string) {
+  const params = new URLSearchParams(
+    current ?? readSavedCollectionFilters(edition) ?? ""
+  );
+  if (collectionPreferenceView(params) !== edition)
+    return collectionAddress(`edition=${edition}`);
+  params.set("edition", edition);
+  return collectionAddress(params);
 }
 
 export function saveCollectionFilters(query: string) {

@@ -22,7 +22,7 @@ test("island IDs stay separate from monster routes and preserve uint256 precisio
     "9007199254740993"
   );
   assert.equal(islandDetailHref("1"), "/collection/ethereum-islands/1");
-  assert.equal(islandOwnerHref(owner), `/?collection=islands&owner=${owner}`);
+  assert.equal(islandOwnerHref(owner), `/collection/islands?owner=${owner}`);
   assert.equal(
     normalizeIslandTokenId((2n ** 256n - 1n).toString()),
     (2n ** 256n - 1n).toString()
@@ -46,7 +46,7 @@ test("Base routes, origin labels, and search filters keep same-number NFTs separ
   );
   assert.equal(
     islandOwnerHref(owner, "base-islands-v2"),
-    `/?collection=islands&owner=${owner}&origin=airdrop`
+    `/collection/islands?owner=${owner}&origin=airdrop`
   );
   assert.equal(
     islandOriginLabel({ collectionId: "base-islands-v2" }),
