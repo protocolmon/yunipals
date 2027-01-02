@@ -27,7 +27,7 @@ const secret = `0x${"0".repeat(63)}1`,
 const config = {
   chainId: 8453,
   cards: addr(1),
-  usdc: addr(2),
+  usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   grading: addr(3),
   registry: addr(4),
   collection: addr(5),
@@ -596,6 +596,40 @@ try {
     window.__rejectWallet = true;
   }, addr(9));
   await page.getByLabel("TCG card ID", { exact: true }).fill("506");
+  // The balance can fall after the page loads. Stop before asking for card approval.
+  await page.getByText("Balance: 25.5 USDC", { exact: true }).waitFor();
+  const quotes = page.locator('a[href^="https://www.bitpont.com/"]');
+  assert.equal(await quotes.count(), 0);
+  await page.evaluate(() => {
+    window.__originalBalance = window.__readGiftBalance;
+    window.__readGiftBalance = async (symbol) =>
+      symbol === "USDC" ? 999999n : 12345000000000000n;
+  });
+  await page.getByRole("button", { name: "Create gift", exact: true }).click();
+  await dialog.getByText(/You need 0\.000001 USDC more/).waitFor();
+  assert.equal(await page.evaluate(() => window.__sent.length), 0);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByText("Get USDC on Base", { exact: true }).click();
+  assert.deepEqual(
+    await quotes.evaluateAll((links) => links.map((link) => link.href)),
+    [
+      "https://www.bitpont.com/swap/base/eth/usdc/#swap-workspace",
+      "https://www.bitpont.com/bridge/solana/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/ethereum/usdc/base/usdc/#bridgeTicket"
+    ]
+  );
+  await page.evaluate(() => {
+    window.__readGiftBalance = async () => 0n;
+  });
+  await refresh.click();
+  await page.getByText(/You need 1 USDC and 0\.0005 ETH more/).waitFor();
+  assert.equal(await quotes.count(), 0);
+  await page.evaluate(() => {
+    window.__readGiftBalance = window.__originalBalance;
+  });
+  await refresh.click();
+  await page.getByText("Balance: 25.5 USDC", { exact: true }).waitFor();
+  assert.equal(await quotes.count(), 0);
   await page.getByRole("button", { name: "Create gift", exact: true }).click();
   await dialog.getByText("Transaction cancelled in your wallet.").waitFor();
   assert.equal(await page.evaluate(() => window.__sent.length), 0);
